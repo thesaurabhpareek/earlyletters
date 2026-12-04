@@ -28,11 +28,18 @@
  *   F14-REQ-039, schema 1.6.0) go in waiting/ and data/waiting.json: the person's own words (typed, or
  *   exactly as heard) and the original recording, byte for byte. Never a machine-tidied version: nothing
  *   was kept, so there is no verified edit set. Free in every plan state, like the rest of the export.
+ * - A letter's picture (1.7.0, ADR 0028 D2) goes in photos/<entry id>/<media id>.jpg: the stored copy, byte for byte,
+ *   which already carries no metadata. The letter's words and its text file never change because of it.
+ *   pack.ts holds back any picture whose bytes are not the stored copy or carry metadata (NS-01-R6, BL-1410).
+ * - Recordings on this phone in no letter or draft (1.8.0, BL-388; the sweep's `orphan_audio`) go in not-in-the-book/,
+ *   byte for byte, and data/not_in_the_book.json; one no longer on this phone is listed with no file. They have no
+ *   author, so who gets them is decided when the snapshot is taken; this planner plans what it is given.
  */
 import { brand } from '@scribe/brand';
 import { book as bookWords } from '@scribe/content';
 import { ageOn, chapterOf, renderTemplate } from '@scribe/core';
 import { containerOfRecording, RECORDING_FILES } from '../capture/recording-file';
+import type { RECORDING_EXTENSIONS } from '../capture/sweep.logic';
 import { childLabel, copy } from '../copy';
 import { pageProvenanceKey } from '../provenance';
 import { dayDate, entryDayDate, entryLetterDateline, isMonthOnly, isoOf } from '../dates';
@@ -54,6 +61,7 @@ import {
   type ExportMachineEdit,
   type OtherVersionsFile,
   type ExportPhoneConsent,
+  type NotInTheBookFile,
   type ExportWaitingLetter,
   type WaitingFile,
   type WaitingReason,
@@ -72,6 +80,25 @@ export interface SnapshotEntry extends Entry {
   audioOnPhone: boolean;
   /** Its size on disk, when known (progress and space checks). */
   audioSizeOnPhone: number | null;
+  /** The letter's kept picture on this phone (1.7.0), or null/absent when it has none. */
+  photo?: SnapshotPhoto | null;
+}
+
+/** A letter's picture as the phone keeps it (the `entry_media` row and its file; ADR 0028 D1). */
+export interface SnapshotPhoto {
+  mediaId: string;
+  /** Where the stored copy is on this phone. */
+  uri: string;
+  /** The file exists on this phone. */
+  onPhone: boolean;
+  /** Size and SHA-256 of the stored copy when it was kept (`entry_media.bytes`, `.sha256`). */
+  bytes: number;
+  sha256: string;
+  width: number | null;
+  height: number | null;
+  /** The parent's own words and place for the picture, as typed. */
+  text: string | null;
+  place: string | null;
 }
 
 /** A version of an own letter's words kept on this phone that the letter does not show (a conflict copy). */
@@ -93,6 +120,18 @@ export interface SnapshotWaiting extends Draft {
   changedWords?: string | null;
 }
 
+/** A recording on this phone in no letter or draft (the sweep's `orphan_audio` row and its file; 1.8.0, BL-388). */
+export interface SnapshotOrphan {
+  fileName: string;
+  /** Its size as the sweep noted it when it found the file (`orphan_audio.bytes`). */
+  bytes: number | null;
+  foundAt: string;
+  /** Where it is on this phone (a folder the sweep lists), or null when none holds it now. */
+  uri: string | null;
+  /** The file exists on this phone. */
+  onPhone: boolean;
+}
+
 /** The phone's consent choices for account.json (schema 1.1.0). */
 export function phoneConsent(ageConfirmed: boolean, usage: string | null | undefined): ExportPhoneConsent {
   return { age_confirmed: ageConfirmed, usage_sharing: usage === 'granted' || usage === 'denied' ? usage : 'not_answered' };
@@ -111,6 +150,8 @@ export interface ExportSnapshot {
   entries: SnapshotEntry[];
   /** Letters that are waiting (1.6.0, PL-2). Absent or empty: no waiting/ folder and no waiting.json. */
   waiting?: SnapshotWaiting[];
+  /** Recordings in no letter or draft (1.8.0). Absent or empty: no not-in-the-book/, no json, no README section. */
+  orphans?: SnapshotOrphan[];
   /** Conflict copies (F16-REQ-023). Absent or empty: no other-versions file. */
   otherVersions?: SnapshotOtherVersion[];
   /** For account.json: the consent choices this phone holds (never a server record). */
@@ -145,6 +186,30 @@ export interface AudioJob {
   sizeHint: number | null;
 }
 
+/** One picture to copy into the export (1.7.0). */
+export interface PhotoJob {
+  entryId: string;
+  uri: string;
+  path: string;
+  /** The stored copy's hash from `entry_media`: the exported bytes must match it, or the picture is held back. */
+  storedSha256: string;
+  sizeHint: number;
+  width: number | null;
+  height: number | null;
+  text: string | null;
+  place: string | null;
+}
+
+/** One recording in no letter or draft to copy into not-in-the-book/ (1.8.0). */
+export interface OrphanJob {
+  fileName: string;
+  uri: string;
+  path: string;
+  /** From the file's extension: a stray file may be any container the sweep counts as a recording. */
+  mediaType: string;
+  sizeHint: number | null;
+}
+
 export interface BookJob {
   childId: string;
   path: string;
@@ -159,12 +224,28 @@ export interface AudioResult {
 }
 
 export interface ExportPlan {
-  /** Written first: README, schema, letters, index.html, then waiting/ text files. */
+  /** Written first: README, schema, letters, then waiting/ text files. index.html is planned here but written after the pictures (`readerFor`). */
   textFiles: TextFile[];
   books: BookJob[];
   audio: AudioJob[];
   /** Recordings of waiting letters (1.6.0), under waiting/; `entryId` is the draft id. */
   waitingAudio: AudioJob[];
+  /** Letters' pictures (1.7.0), under photos/. */
+  photos: PhotoJob[];
+  /** Recordings in no letter or draft (1.8.0), under not-in-the-book/. */
+  orphanAudio: OrphanJob[];
+  /**
+   * The offline reader showing only the pictures actually written (entry ids). `textFiles` holds the reader as planned,
+   * with every picture; pack.ts writes this one instead, after the pictures, so a picture held back at the last guard
+   * (NS-01-R6) never leaves a broken image in index.html.
+   */
+  readerFor: (written: ReadonlySet<string>) => string;
+  /**
+   * The README with or without the PICTURES section. `textFiles` holds it as planned; pack.ts writes this one, with the
+   * section only when a picture has already passed the last guard, so the README never describes a photos/ folder
+   * that is not in the export.
+   */
+  readmeFor: (withPhotos: boolean) => string;
 }
 
 export const MEDIA = {
@@ -214,6 +295,15 @@ export const audioPath = (entryId: string, audioUri?: string | null) => `audio/$
 /** A waiting letter's files (1.6.0). */
 export const waitingAudioPath = (draftId: string, audioUri?: string | null) => `waiting/${draftId}${recordingFileOf(audioUri).extension}`;
 export const waitingTextPath = (draftId: string) => `waiting/${draftId}.txt`;
+
+/** A picture's place in the export (ADR 0028 D2 and Q3): one folder per letter, the picture named by its own id. */
+/** A pixel size the schema can state: a whole number of at least 1, else unknown (a JPEG may declare 0). */
+const pixels = (n: number | null): number | null => (Number.isInteger(n) && (n as number) >= 1 ? n : null);
+
+export const exportPhotoPath = (entryId: string, mediaId: string) => `photos/${entryId}/${mediaId}.jpg`;
+
+/** The picture goes in when the letter has one and its stored copy is on this phone. */
+const photoOf = (e: SnapshotEntry): SnapshotPhoto | null => (e.photo && e.photo.onPhone ? e.photo : null);
 
 export function letterPath(folder: string, e: Pick<Entry, 'id' | 'occurredOn' | 'occurredPrecision'>): string {
   // A month-only letter's name carries no day: its stored day is only where its month of age starts (1.5.0).
@@ -361,6 +451,31 @@ function waitingText(d: SnapshotWaiting, child: SnapshotChild, locale: string): 
   return `${lines.join('\n')}\n${parts.length ? `\n${parts.join('\n\n')}\n` : ''}`;
 }
 
+// ── Recordings not in the book (1.8.0, BL-388) ──────────────────────────
+
+const binary = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+/** Oldest found first, then by name: plain `<`, the store's binary `ORDER BY found_at, file_name` for any ASCII name. */
+export const orphansOf = (snapshot: Pick<ExportSnapshot, 'orphans'>): SnapshotOrphan[] =>
+  [...(snapshot.orphans ?? [])].sort((a, b) => binary(a.foundAt, b.foundAt) || binary(a.fileName, b.fileName));
+
+const ORPHAN_MEDIA = {
+  m4a: 'audio/mp4', mp4: 'audio/mp4', aac: 'audio/aac', caf: 'audio/x-caf', wav: 'audio/wav', '3gp': 'audio/3gpp', webm: 'audio/webm',
+} as const satisfies Record<(typeof RECORDING_EXTENSIONS)[number], string>;
+export const orphanMediaType = (name: string): string =>
+  ORPHAN_MEDIA[(/\.([^./]+)$/.exec(name)?.[1].toLowerCase() ?? '') as keyof typeof ORPHAN_MEDIA] ?? 'application/octet-stream';
+
+/**
+ * not-in-the-book/<file name>: the name as stored (`recording-<UUID>.m4a`), with any character a computer cannot use
+ * in a name replaced, and a number added before the extension if two names would be the same file (`used`, any case).
+ */
+export function notInTheBookPath(fileName: string, used: Set<string>): string {
+  const safe = fileName.normalize('NFC').replace(/[\u0000-\u001f\u007f/\\:*?"<>|]/g, '_').replace(/^\./, '_') || 'recording';
+  let name = safe;
+  for (let n = 2; used.has(name.toLowerCase()); n++) name = safe.replace(/(\.[^.]*)?$/, `-${n}$1`);
+  used.add(name.toLowerCase());
+  return `not-in-the-book/${name}`;
+}
+
 // ── HTML helpers ─────────────────────────────────────────────────────────
 
 export function escapeHtml(s: string): string {
@@ -392,9 +507,20 @@ function chaptersOf(child: SnapshotChild, entries: SnapshotEntry[]): { month: nu
   return [...groups.values()].sort((a, b) => (a.month ?? -1) - (b.month ?? -1));
 }
 
+/**
+ * ` lang="xx"` for a letter written in another language (D-056), so the reader and the print
+ * engine pick the right font and line breaking per letter. The page itself stays lang="en".
+ * Only a well-formed BCP-47 tag is written; anything else (or no language) adds nothing, so a
+ * stored value can never break out of the attribute.
+ */
+export function langAttr(e: { language?: string | null }): string {
+  const tag = e.language?.trim();
+  return tag && /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(tag) ? ` lang="${tag}"` : '';
+}
+
 // ── The offline reader (index.html) ──────────────────────────────────────
 
-function indexHtml(snapshot: ExportSnapshot, folders: Map<string, string>): string {
+function indexHtml(snapshot: ExportSnapshot, folders: Map<string, string>, written?: ReadonlySet<string>): string {
   const r = exportCopy.reader;
   const c = brand.colors;
   const sections = snapshot.children
@@ -419,9 +545,9 @@ function indexHtml(snapshot: ExportSnapshot, folders: Map<string, string>): stri
                     ? `<p class="note">${escapeHtml(r.recordingNotHere)}</p>`
                     : '';
               const body = waiting(e) ? `<p class="note">${escapeHtml(exportCopy.letterFile.waitingForWords)}</p>` : paragraphs(e.finalText);
-              return `<article>
+              return `<article${langAttr(e)}>
 <p class="date">${escapeHtml(entryDayDate(child, e, snapshot.locale))}${e.inBook ? '' : ` <span class="tag">${escapeHtml(r.privateLabel)}</span>`}</p>
-${body}
+${!written || written.has(e.id) ? figure(e) : ''}${body}
 <p class="sig" dir="auto">${escapeHtml(fill(copy.book.signature, { signsAs: signsAsOf(e, child) }))}</p>
 ${audio}
 <p class="file"><a href="${encodeURI(letterPath(folders.get(child.id)!, e))}">${escapeHtml(letterPath(folders.get(child.id)!, e))}</a></p>
@@ -445,9 +571,10 @@ body{margin:0 auto;max-width:42rem;padding:2rem 1.25rem 4rem;background:${c.pape
 h1,h2,h3{font-weight:500;line-height:1.25}h1{font-size:2rem}h2{font-size:1.6rem;margin-top:3rem}h3{font-size:1.2rem;color:${c.accent};margin-top:2.5rem}
 article{border-top:1px solid ${c.line};padding:1.25rem 0}article.mark{padding:.5rem 0}article.mark p{margin:.15rem 0}
 .date,.note,.file,.intro{font-family:${SANS};font-size:.85rem;color:${c.inkMuted}}
-.tag{border:1px solid ${c.line};border-radius:999px;padding:0 .5rem;margin-left:.5rem}
+.tag{border:1px solid ${c.line};border-radius:999px;padding:0 .5rem;margin-inline-start:.5rem}
 .sig{text-align:end;font-style:italic}
 audio{width:100%;margin:.5rem 0}
+figure{margin:.75rem 0}figure img{display:block;max-width:100%;height:auto;border-radius:.5rem}figcaption{font-family:${SANS};font-size:.85rem;color:${c.inkMuted};margin-top:.35rem}
 a{color:${c.accent}}
 @media (prefers-color-scheme: dark){body{background:${c.paperDark};color:${c.inkDark}}article{border-color:${c.lineDark}}.date,.note,.file,.intro{color:${c.inkMutedDark}}h3,a{color:${c.accentDark}}}
 </style>
@@ -459,6 +586,17 @@ ${sections}
 </body>
 </html>
 `;
+}
+
+/**
+ * The picture above the letter in the offline reader (1.7.0): the file in photos/, with the parent's own words and place
+ * under it when they typed any. Nothing else is said about it.
+ */
+function figure(e: SnapshotEntry): string {
+  const p = photoOf(e);
+  if (!p) return '';
+  const caption = [p.text, p.place].filter((s): s is string => has(s)).map(escapeHtml).join(' &middot; ');
+  return `<figure><img src="${encodeURI(exportPhotoPath(e.id, p.mediaId))}" alt="${escapeHtml(p.text ?? '')}">${caption ? `<figcaption dir="auto">${caption}</figcaption>` : ''}</figure>\n`;
 }
 
 // ── The printable book (expo-print HTML) ─────────────────────────────────
@@ -494,7 +632,7 @@ export function bookHtml(child: SnapshotChild, entries: SnapshotEntry[], locale:
       lastYear = year;
       const letters = ch.entries
         .map(
-          (e) => `<article>
+          (e) => `<article${langAttr(e)}>
 <p class="date">${escapeHtml(entryLetterDateline(child, e, locale))}</p>
 ${paragraphs(e.finalText)}
 <p class="sig" dir="auto">${escapeHtml(fill(copy.book.signature, { signsAs: signsAsOf(e, child) }))}</p>
@@ -547,9 +685,20 @@ ${body}
 
 // ── Plan and data files ──────────────────────────────────────────────────
 
-function readme(snapshot: ExportSnapshot): string {
+function readme(snapshot: ExportSnapshot, withPhotos: boolean): string {
+  // The pictures section only when this export holds a picture, so an export with none reads as it did before 1.7.0.
+  // It goes before KEEPING IT SAFE, so the README still ends on the format line.
+  // The recordings not in the book (1.8.0) the same way, only when the phone lists one, after the pictures.
+  const lines: string[] = [...exportCopy.readme];
+  const before = (section: readonly string[]) => {
+    const at = lines.indexOf('KEEPING IT SAFE');
+    if (at < 1) throw new Error('export README: the KEEPING IT SAFE heading a section goes before is missing');
+    lines.splice(at - 1, 0, ...section);
+  };
+  if (withPhotos) before(exportCopy.readmePhotos);
+  if (orphansOf(snapshot).length > 0) before(exportCopy.readmeNotInTheBook);
   return (
-    exportCopy.readme
+    lines
       .map((line) =>
         fill(line, {
           date: dayDate(snapshot.generatedAt.slice(0, 10), snapshot.locale),
@@ -567,8 +716,14 @@ export function planExport(snapshot: ExportSnapshot): ExportPlan {
   const byChild = new Map(snapshot.children.map((c) => [c.id, c]));
   const entries = oldestFirst(snapshot.entries.filter((e) => e.childId && byChild.has(e.childId)));
 
+  const photos: PhotoJob[] = entries.flatMap((e) => {
+    const p = photoOf(e);
+    if (!p) return [];
+    return [{ entryId: e.id, uri: p.uri, path: exportPhotoPath(e.id, p.mediaId), storedSha256: p.sha256, sizeHint: p.bytes, width: p.width, height: p.height, text: p.text, place: p.place }];
+  });
+
   const textFiles: TextFile[] = [
-    { path: 'README.txt', text: readme(snapshot), mediaType: MEDIA.txt },
+    { path: 'README.txt', text: readme(snapshot, photos.length > 0), mediaType: MEDIA.txt },
     { path: 'schema/export-v1.schema.json', text: `${JSON.stringify(exportJsonSchema, null, 2)}\n`, mediaType: MEDIA.json },
   ];
   for (const e of entries) {
@@ -576,6 +731,7 @@ export function planExport(snapshot: ExportSnapshot): ExportPlan {
     textFiles.push({ path: letterPath(folders.get(child.id)!, e), text: letterText(e, child, snapshot.locale), mediaType: MEDIA.txt });
   }
   textFiles.push({ path: 'index.html', text: indexHtml({ ...snapshot, entries }, folders), mediaType: MEDIA.html });
+  const readerFor = (written: ReadonlySet<string>) => indexHtml({ ...snapshot, entries }, folders, written);
   const waitingLetters = waitingOf(snapshot);
   for (const d of waitingLetters) {
     textFiles.push({ path: waitingTextPath(d.id), text: waitingText(d, byChild.get(d.childId)!, snapshot.locale), mediaType: MEDIA.txt });
@@ -610,7 +766,13 @@ export function planExport(snapshot: ExportSnapshot): ExportPlan {
     sizeHint: d.audioSizeOnPhone ?? d.audioBytes ?? null,
   }));
 
-  return { textFiles, books, audio, waitingAudio };
+  const used = new Set<string>();
+  const orphanAudio: OrphanJob[] = orphansOf(snapshot)
+    .filter((o) => o.onPhone && o.uri)
+    .map((o) => ({ fileName: o.fileName, uri: o.uri!, path: notInTheBookPath(o.fileName, used), mediaType: orphanMediaType(o.fileName), sizeHint: o.bytes }));
+
+  const readmeFor = (withPhotos: boolean) => readme(snapshot, withPhotos);
+  return { textFiles, books, audio, waitingAudio, photos, orphanAudio, readerFor, readmeFor };
 }
 
 /** One recording as a data file writes it, with the hash of the file actually exported. */
@@ -638,10 +800,15 @@ export async function dataFiles(
   sha256Text: (text: string) => Promise<string>,
   /** Recordings of waiting letters actually written, by draft id (1.6.0). */
   waitingResults: Map<string, AudioResult> = new Map(),
+  /** Pictures actually written, by entry id (1.7.0). */
+  photoResults: Map<string, AudioResult> = new Map(),
+  /** Recordings in no letter actually written, by file name (1.8.0). */
+  orphanResults: Map<string, AudioResult> = new Map(),
 ): Promise<{ files: TextFile[]; audioMissing: number }> {
   const folders = childFolders(snapshot.children);
   const byChild = new Map(snapshot.children.map((c) => [c.id, c]));
   const jobs = new Map(plan.audio.map((j) => [j.entryId, j]));
+  const photoJobs = new Map(plan.photos.map((j) => [j.entryId, j]));
   const books = new Map(plan.books.map((b) => [b.childId, b.path]));
   const entries = oldestFirst(snapshot.entries.filter((e) => e.childId && byChild.has(e.childId)));
 
@@ -653,6 +820,13 @@ export async function dataFiles(
     const audio: ExportAudio | null = job && result ? exportedAudio(job, result) : null;
     // A planned recording that could not be read at packing time is "not on this device" too.
     const missing = audio ? null : job ? 'not_on_this_device' : audioMissingReason(e);
+    // A picture is described only when its file went in; one that was held back or could not be read is null.
+    const photoJob = photoJobs.get(e.id);
+    const photoResult = photoResults.get(e.id);
+    const photo: ExportEntry['photo'] =
+      photoJob && photoResult
+        ? { file: photoJob.path, bytes: photoResult.bytes, sha256: photoResult.sha256, width: pixels(photoJob.width), height: pixels(photoJob.height), text: photoJob.text, place: photoJob.place }
+        : null;
     const row: ExportEntry = {
       id: e.id,
       child_id: child.id,
@@ -668,7 +842,7 @@ export async function dataFiles(
       final_text: wordsOf(e),
       in_book: e.inBook,
       text_file: letterPath(folders.get(child.id)!, e),
-      photo: null,
+      photo,
       audio,
       audio_missing: missing ? { reason: missing } : null,
     };
@@ -771,6 +945,24 @@ export async function dataFiles(
     });
     const waitingFile: WaitingFile = { schema_version: EXPORT_SCHEMA_VERSION, format: EXPORT_FORMAT, waiting: rows };
     files.push({ path: 'data/waiting.json', text: json(waitingFile), mediaType: MEDIA.json });
+  }
+  const orphans = orphansOf(snapshot);
+  if (orphans.length > 0) {
+    // By file name: the `orphan_audio` primary key, so each name is one row (device.ts).
+    const orphanJobs = new Map(plan.orphanAudio.map((j) => [j.fileName, j]));
+    const notInTheBook: NotInTheBookFile = {
+      schema_version: EXPORT_SCHEMA_VERSION,
+      format: EXPORT_FORMAT,
+      // A file planned but not readable at packing time is listed like one no longer on this phone: no file.
+      recordings: orphans.map((o) => {
+        const job = orphanJobs.get(o.fileName);
+        const r = orphanResults.get(o.fileName);
+        return job && r
+          ? { file_name: o.fileName, path: job.path, bytes: r.bytes, sha256: r.sha256, found_at: o.foundAt }
+          : { file_name: o.fileName, path: null, bytes: o.bytes, sha256: null, found_at: o.foundAt };
+      }),
+    };
+    files.push({ path: 'data/not_in_the_book.json', text: json(notInTheBook), mediaType: MEDIA.json });
   }
   return {
     files,

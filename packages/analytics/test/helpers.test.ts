@@ -6,6 +6,7 @@ import {
   audioBucket,
   childOrdinal,
   createAnalytics,
+  createBasics,
   createLifecycle,
   createTrackers,
   daysBucket,
@@ -15,6 +16,7 @@ import {
   lettersBucket,
   MAX_ANALYTICS_CONSENT_OFFERS,
   memoryStorage,
+  msBucket,
   recordingProvider,
   ROUTE_MAP,
   routeForSegments,
@@ -60,6 +62,12 @@ describe('buckets', () => {
     ]);
   });
 
+  it('maps perf_measured times to MS_BUCKET edges, never the number (BL-2122)', () => {
+    expect([Number.NaN, -5, 0, 99, 100, 299, 300, 999, 1000, 2999, 3000, 9999, 10_000].map(msBucket)).toEqual([
+      'lt_100ms', 'lt_100ms', 'lt_100ms', 'lt_100ms', '100_300ms', '100_300ms', '300ms_1s', '300ms_1s', '1_3s', '1_3s', '3_10s', '3_10s', 'gt_10s',
+    ]);
+  });
+
   it('never throws on bad clocks or NaN', () => {
     expect(audioBucket(Number.NaN)).toBe('lt_15s');
     expect(daysBucket(-1000)).toBe('d0');
@@ -69,6 +77,45 @@ describe('buckets', () => {
   it('normalises language codes to the seven v1.0 languages only', () => {
     expect(['en', 'EN-us', 'hi-IN', 'es_MX', 'zh-Hans', 'cmn', 'fr-CA', 'ar', 'pt-BR'].map(toV1Lang)).toEqual(['en', 'en', 'hi', 'es', 'zh', 'zh', 'fr', 'ar', 'pt']);
     for (const code of ['de', 'ta', 'auto', '', null, undefined, 'Asha']) expect(toV1Lang(code), String(code)).toBeNull();
+  });
+});
+
+describe('basics helpers (BL-2122)', () => {
+  async function basicsAfterYes() {
+    const provider = recordingProvider();
+    const analytics = createAnalytics({ provider, randomId: () => '00000000-0000-4000-8000-000000000001', flushIntervalMs: 0 });
+    await analytics.init();
+    let clock = 1_000;
+    const basics = createBasics(analytics, () => clock);
+    const sent = async () => (await analytics.flush(), provider.captured());
+    return { analytics, basics, sent, tick: (ms: number) => void (clock += ms) };
+  }
+
+  it('sends registered ids only, with the time bucketed, and an impression once per surface per session', async () => {
+    const { analytics, basics, sent, tick } = await basicsAfterYes();
+    // An impression dropped before the yes does not count as seen.
+    expect(basics.impress('tonight_prompt', 'tonight')).toBe('dropped_no_consent');
+    await analytics.grant();
+    expect(basics.tap('tonight_speak', 'tonight')).toBe('queued');
+    expect(basics.impress('tonight_prompt', 'tonight', 2)).toBe('queued');
+    expect(basics.impress('tonight_prompt', 'tonight')).toBe('deduped');
+    expect(basics.impress('keep_sheet', 'tonight', 12)).toBe('queued');
+    basics.newSession();
+    expect(basics.impress('tonight_prompt', 'book')).toBe('queued');
+    const stop = basics.startPerf('save_commit');
+    tick(450);
+    expect(stop(false)).toBe('queued');
+    expect(stop()).toBe('dropped_invalid');
+    // BL-1250 (#2106) adds build_kind and is_internal to every event; this test's client is a dev build.
+    const BUILD = { build_kind: 'dev', is_internal: false };
+    expect((await sent()).map((c) => [c.event, c.properties])).toEqual([
+      ['control_tapped', { control: 'tonight_speak', route: 'tonight', ...BUILD, schema_version: SCHEMA_VERSION }],
+      ['surface_impressed', { surface: 'tonight_prompt', route: 'tonight', rank: 2, ...BUILD, schema_version: SCHEMA_VERSION }],
+      // A rank outside 1 to 9 is left off, not sent and not a reason to lose the impression.
+      ['surface_impressed', { surface: 'keep_sheet', route: 'tonight', ...BUILD, schema_version: SCHEMA_VERSION }],
+      ['surface_impressed', { surface: 'tonight_prompt', route: 'book', ...BUILD, schema_version: SCHEMA_VERSION }],
+      ['perf_measured', { metric: 'save_commit', ms_bucket: '300ms_1s', ok: false, ...BUILD, schema_version: SCHEMA_VERSION }],
+    ]);
   });
 });
 
@@ -109,7 +156,7 @@ describe('trackers', () => {
     t.trackPackDownload({ packId: 'speech-model.whisper-large-v3-turbo-q5_0', version: 5000, stage: 'completed', failure: 'offline', network: 'wifi' });
     t.trackPackDownload({ packId: 'text-rules.de', version: null, stage: 'started', network: 'unknown' });
     const [lang, failed, done, other] = await sent();
-    expect(lang).toEqual({ event: 'language_set', properties: { lang: 'pt', action: 'added', schema_version: SCHEMA_VERSION } });
+    expect(lang).toEqual({ event: 'me:language_update', properties: { lang: 'pt', action: 'added', schema_version: SCHEMA_VERSION } });
     expect(failed.properties).toEqual({ pack: 'rules_hi', lang: 'hi', pack_version: 3, stage: 'failed', failure: 'hash_mismatch', network: 'cellular', schema_version: SCHEMA_VERSION });
     expect(done.properties).toEqual({ pack: 'model_turbo', pack_version: 1000, stage: 'completed', network: 'wifi', schema_version: SCHEMA_VERSION });
     expect(other.properties).toMatchObject({ pack: 'other', pack_version: 1 });
@@ -171,13 +218,11 @@ describe('trackers', () => {
     t.trackCaptureStarted({ mode: 'spoken', source: 'tonight', promptKind: 'opening', childIndex: 0, role: 'parent' });
     t.trackCaptureDiscarded({ mode: 'spoken', stage: 'listening', audioMs: 3000 });
     t.trackTranscriptionCompleted({ engine: 'on_device', modelId: 'speech-model.whisper-large-v3-turbo-q5_0', audioMs: 1, latencyMs: 1, outcome: 'ok' });
-    t.trackBookOpened({ childIndex: 0, letters: 3, role: 'parent' });
     t.trackReadTogetherStarted({ childIndex: 0, access: 'free', letters: 3 });
     t.trackReadTogetherEnded({ reason: 'finished', durationMs: 1, lettersHeard: 1 });
     t.trackExportStarted({ letters: 3 });
     t.trackExportCompleted({ bytes: 1, durationMs: 1 });
     t.trackExportFailed({ reason: 'low_space' });
-    t.trackColdStart({ ttfiMs: 800 });
     for (const n of names) expect(Object.keys(EVENTS)).toContain(n);
   });
 });
@@ -249,7 +294,7 @@ describe('route map', () => {
 });
 
 describe('lifecycle', () => {
-  it('sends app_opened at launch and after 30 minutes away, and the session bucket on background (held events, recorded as intents until P7)', async () => {
+  it('sends system:app_open at launch and after 30 minutes away, and nothing on background or cold start (app_backgrounded and app_cold_start are retired, BL-2175)', async () => {
     const { analytics, sent } = await granted();
     const storage = memoryStorage();
     let t = Date.UTC(2026, 9, 3, 18);
@@ -266,11 +311,8 @@ describe('lifecycle', () => {
     expect(lc.session().index).toBe(2);
     const events = (await sent()).map((e) => [e.event, e.properties]);
     expect(events).toEqual([
-      ['app_cold_start', { ttfi_bucket: 'lt_1s', schema_version: SCHEMA_VERSION }],
-      ['app_opened', { source: 'cold', days_since_last_open: 'd0', schema_version: SCHEMA_VERSION }],
-      ['app_backgrounded', { session_bucket: '1_5m', schema_version: SCHEMA_VERSION }],
-      ['app_backgrounded', { session_bucket: '5_15m', schema_version: SCHEMA_VERSION }],
-      ['app_opened', { source: 'notification', days_since_last_open: 'd2_7', schema_version: SCHEMA_VERSION }],
+      ['system:app_open', { source: 'cold', days_since_last_open: 'd0', schema_version: SCHEMA_VERSION }],
+      ['system:app_open', { source: 'notification', days_since_last_open: 'd2_7', schema_version: SCHEMA_VERSION }],
     ]);
     expect(Number(storage.dump()[LIFECYCLE_KEYS.firstLaunchAt])).toBe(Date.UTC(2026, 9, 3, 18));
   });

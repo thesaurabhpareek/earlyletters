@@ -7,7 +7,9 @@
  * - Day One "On This Day": a month-old letter of the person's own, never a count.
  * - Airbnb sticky CTA: Speak and Type as equal twins, pinned in the thumb zone.
  *
- * Layout: the dateline ("Asha · 7 months", read aloud as "Asha, 7 months"); the greeting in title2, two tones; the
+ * Layout: with two or more books, the one child switcher ("For Asha", the Book's own) above the dateline, so the parent
+ * sees whose book a new letter goes to before they speak (NS-14); with one book nothing, not even its space. Then the
+ * dateline ("Asha · 7 months", read aloud as "Asha, 7 months"); the greeting in title2, two tones; the
  * prompt as the one literary line (promptHero), on the paper with no card, its caps label now only its accessibility
  * hint; "Another thought"; then one card per draft from listDrafts, newest first, no totals, except that two or more
  * letters held at the Keep step fold into one row that opens their list (F14-REQ-041) (or, when none is waiting,
@@ -47,6 +49,8 @@ import Animated, { FadeIn, FadeInDown, FadeOut, ReduceMotion } from 'react-nativ
 import { selectPrompt } from '@scribe/core';
 import { PROMPT_LIBRARY_VERSION, PROMPTS } from '@scribe/content';
 import { tokens } from '@scribe/design-tokens';
+import { ChildSwitcher } from '@/components/child/child-switcher';
+import { useChildren } from '@/components/child/use-children';
 import { CardSource, useHiddenBehindCardPage } from '@/components/motion/card-transition';
 import { DraftCard } from '@/components/tonight/draft-card';
 import { HeldRow } from '@/components/tonight/held-row';
@@ -56,14 +60,14 @@ import {
   draftCards,
   greetingParts,
   resumed,
-  resurfaced,
   roomClock,
   tonightArrival,
   tonightDateline,
   tonightLampIntensity,
 } from '@/components/tonight/draft-card.logic';
+import { chooseSlip } from '@/components/tonight/slip-registry';
 import { tonightPromptInput, tonightStageLabel } from '@/components/tonight/prompt.logic';
-import { heldCountOf, plusLineShows, tonightRows } from '@/components/tonight/tonight-plus.logic';
+import { heldCountOf, plusLineShows } from '@/components/tonight/tonight-plus.logic';
 import { QuietDayInline } from '@/components/tonight/quiet-day-inline';
 import { ResurfacedCard } from '@/components/tonight/resurfaced-card';
 import { Button, ButtonRow } from '@/components/ui/button';
@@ -83,6 +87,7 @@ import {
   deleteEntry,
   getActiveChild,
   getActiveChildId,
+  getEntry,
   getFamily,
   listDrafts,
   readTonight,
@@ -148,6 +153,9 @@ export default function Tonight() {
   const [lettersKept, setLettersKept] = useState<number | null>(null);
   // Two or more held letters fold into one row (F14-REQ-041); the row opens their list in place.
   const [heldOpen, setHeldOpen] = useState(false);
+  // The visible books, for the switcher only (NS-14-R1, R9: a hidden book is not listed). A switch writes the one
+  // selection, and the store event it raises re-reads the room for the new book (the subscribe below).
+  const { children } = useChildren();
 
   const load = useCallback(() => setRoom(readRoom()), []);
   const focused = useRef(false);
@@ -205,19 +213,18 @@ export default function Tonight() {
   );
 
   const cards = useMemo(() => draftCards(room?.drafts ?? [], room?.at), [room?.drafts, room?.at]);
-  const rows = useMemo(() => tonightRows(cards), [cards]);
+  // The one slip Home shows, in the one fixed order (BL-963, [FRAME-SLIP]): the waiting set, else one past letter. A
+  // quieted book brings no past letter back (NS-23-R8, J-N19).
+  const slip = useMemo(
+    () => chooseSlip({ cards, window: room?.window ?? [], today, quiet: !!room?.quiet }),
+    [cards, room?.window, room?.quiet, today],
+  );
   // A new held letter, or one kept or let go, closes the held list; the row shows the new count, closed.
-  const heldCount = heldCountOf(rows);
+  const heldCount = slip?.type === 'waiting' ? heldCountOf(slip.rows) : 0;
   useEffect(() => setHeldOpen(false), [heldCount]);
   // The held list also closes when the person leaves Tonight (blur).
   useFocusEffect(useCallback(() => () => setHeldOpen(false), []));
   const showPlusLine = plusLineShows({ plan: plan.view, now: new Date().toISOString(), lettersKept, allowance: freeLettersAllowance(), alpha: PLUS_ALPHA });
-  // A quieted book brings nothing back (NS-23-R8, J-N19).
-  const monthAgo = useMemo(
-    () => resurfaced(room?.window ?? [], today, cards.length, { quiet: !!room?.quiet }),
-    [room?.window, room?.quiet, today, cards.length],
-  );
-
   // Photo-first (NS-01, behind EXPO_PUBLIC_PHOTOS): the one place a photo can start a letter, through the one capture
   // entry once the system picker has returned a picture. Absent when off.
   const photoStart = usePhotoStart(() => startCapture({ source: 'photo', prompt: { key: prompt.key, libraryVersion: PROMPT_LIBRARY_VERSION } }));
@@ -258,12 +265,13 @@ export default function Tonight() {
     if (kept.kind !== 'quietDay') return;
     setNotSaved(false);
     haptic('soft');
-    announce(copy.notMuch.savedToast);
+    // QuietDayInline says "Marked as a quiet day." when it appears (PER4-018); a call here would say it twice.
     setKeptMark(kept.markId);
   };
 
   const undoNotMuch = () => {
-    if (keptMark) deleteEntry(keptMark);
+    // The mark stays when the store refused the delete (a left book, BL-1959), so the line is not cleared over it.
+    if (keptMark && !deleteEntry(keptMark) && getEntry(keptMark)) return;
     setKeptMark(null);
   };
 
@@ -300,6 +308,8 @@ export default function Tonight() {
       <Lamp scene="tonight" daypart={daypart} persistKey="tabs" intensity={lampLevel} />
       <ScrollView className="flex-1" contentContainerClassName="px-5 pb-6 pt-5">
         <Animated.View entering={enter(0)}>
+          {/* Inside the dateline's own view, so it enters with it and one book leaves no gap (NS-14-R2). */}
+          {children.length > 1 ? <ChildSwitcher surface="tonight" /> : null}
           <Text variant="letterDateline" caps accessibilityLabel={dateline.a11y}>
             {dateline.text}
           </Text>
@@ -338,9 +348,9 @@ export default function Tonight() {
         {/* Dynamic Type at accessibility sizes: the actions scroll with the page, under the question, before the cards. */}
         {inlineActions ? actions : null}
 
-        {cards.length > 0 ? (
+        {slip?.type === 'waiting' ? (
           <View className="mt-8 gap-3">
-            {rows.map((row, i) =>
+            {slip.rows.map((row, i) =>
               row.kind === 'held' ? (
                 <Animated.View key={row.id} entering={enter(3 + i)}>
                   <HeldRow row={row} open={heldOpen} onToggle={() => setHeldOpen((o) => !o)} onOpenCard={(card) => router.push(card.route)} />
@@ -352,10 +362,10 @@ export default function Tonight() {
               ),
             )}
           </View>
-        ) : monthAgo ? (
+        ) : slip?.type === 'pastLetter' ? (
           <Animated.View entering={enter(3)} className="mt-8">
-            <CardSource id={monthAgo.id}>
-              <ResurfacedCard card={monthAgo} onPress={() => router.push({ pathname: '/letter/[id]', params: { id: monthAgo.id } })} />
+            <CardSource id={slip.card.id}>
+              <ResurfacedCard card={slip.card} onPress={() => router.push({ pathname: '/letter/[id]', params: { id: slip.card.id } })} />
             </CardSource>
           </Animated.View>
         ) : null}

@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { accountDeletionCopy as c } from '@scribe/content';
-import { bookRowKey, bookRowLabel, canDelete, confirmDay, failureLine, HELD, scheduledDay, whatHappens } from '@/components/settings/delete-account.logic';
+import { afterCancel, bookRowKey, bookRowLabel, cancelFailureLine, cancelPressedThisSession, canDelete, confirmDay, failureLine, HELD, loadFailureLine, scheduledDay, whatHappens } from '@/components/settings/delete-account.logic';
 import { bookImpacts, impactLines, localDay, type SyncBook } from '@/lib/account-deletion/logic';
 
 const SRC = join(__dirname, '..', 'src');
@@ -109,6 +109,71 @@ describe('[S64] failures and the typed word', () => {
     for (const kind of ['offline', 'failed'] as const) expect(failureLine(kind)).toContain('Nothing has changed.');
   });
 
+  it('[BL-491 point 5] a failed Cancel deletion says it may not have cancelled, offline or failed; a failed request keeps its line (CDesO-46)', () => {
+    expect(cancelFailureLine(null, true, false)).toBeNull();
+    for (const kind of ['offline', 'failed'] as const) {
+      expect(cancelFailureLine(kind, true, false), kind).toBe("It's not clear yet if the deletion was canceled. Tap Cancel deletion again.");
+      expect(cancelFailureLine(kind, true, false), kind).toBe(c.errors.cancelFailed);
+      expect(cancelFailureLine(kind, true, false), kind).not.toMatch(/nothing has changed/i);
+    }
+    // The request's own failure is unchanged.
+    expect(failureLine('offline')).toBe('Nothing has changed. Deleting an account needs a connection.');
+    expect(failureLine('failed')).toBe(c.errors.failed);
+  });
+
+  it('[CDesO-58] a Cancel deletion refused by the daily limit (SCRAT) says it was not canceled and when to try again', () => {
+    expect(cancelFailureLine('limited', true, false)).toBe("The deletion wasn't canceled. There have been too many cancellations in the last day. Try again in 24 hours.");
+    expect(cancelFailureLine('limited', true, false)).toBe(c.errors.cancelLimited);
+  });
+
+  it('[CDesO-59] a cancel still refused for auth on a signed-in phone says nothing has changed; signed out, no line at all', () => {
+    expect(cancelFailureLine('auth', true, false)).toBe('That did not go through. Nothing has changed.');
+    expect(cancelFailureLine('auth', true, false)).toBe(c.errors.failed);
+    // The refresh removed the session: the signed-out view, beside its Sign in button, is the only place the sign-in
+    // words show, so no failure line carries them or anything else.
+    for (const kind of ['auth', 'limited', 'offline', 'failed'] as const) {
+      expect(cancelFailureLine(kind, false, false), kind).toBeNull();
+      expect(cancelFailureLine(kind, false, true), kind).toBeNull();
+    }
+  });
+
+  it('[CDesO-64] after an earlier press whose outcome is unknown, an auth refusal says the outcome is not known yet', () => {
+    // The earlier press may have cancelled, so "Nothing has changed" would state what the phone does not know.
+    expect(cancelFailureLine('auth', true, true)).toBe("It's not clear yet if the deletion was canceled. Tap Cancel deletion again.");
+    expect(cancelFailureLine('auth', true, true)).toBe(c.errors.cancelFailed);
+    expect(cancelFailureLine('auth', true, true)).not.toMatch(/nothing has changed/i);
+    // The mark changes only the auth line: the others keep their own.
+    expect(cancelFailureLine('limited', true, true)).toBe(c.errors.cancelLimited);
+    for (const kind of ['offline', 'failed'] as const) expect(cancelFailureLine(kind, true, true), kind).toBe(c.errors.cancelFailed);
+    expect(cancelFailureLine(null, true, true)).toBeNull();
+  });
+
+  it('[BL-491 point 5] the scheduled page shows the cancel line only once Cancel deletion was pressed; step 2 keeps the request line', () => {
+    const s = STATE.scheduled();
+    expect(page).toContain('const cancelFailure = <ErrorLine message={cancelFailureLine(d.error, d.signedIn, d.outcomeUnknown)} />;');
+    expect(s).toContain('{cancelTried ? cancelFailure : failure}');
+    // Marked before the call, so the hook's error after a failed cancel is read as the cancel's.
+    expect(s).toMatch(/onPress=\{async \(\) => \{\s*setCancelTriedIn\(d\.session\);\s*if \(await d\.cancel\(\)\) \{/);
+    expect(STATE.confirm()).toContain('{tried ? failure : null}');
+    expect(STATE.confirm()).not.toContain('cancelFailure');
+  });
+
+  it('[BL-491 point 5] the scheduled page starts with no Cancel deletion pressed, so a failed read keeps its own line', () => {
+    expect(page).toContain('const [cancelTriedIn, setCancelTriedIn] = useState<number | null>(null);');
+    expect(page.match(/setCancelTriedIn\(/g)).toHaveLength(1);
+    expect(page).toContain('setCancelTriedIn(d.session);');
+  });
+
+  it('[BL-491] a Cancel deletion pressed before a sign-out and sign-in is not this session\'s, so its line does not come back (review follow-up on #2166)', () => {
+    expect(cancelPressedThisSession(null, 0)).toBe(false);
+    expect(cancelPressedThisSession(0, 0)).toBe(true);
+    // Pressed in session 0; signed out (1) and back in (2): a read that fails now keeps the page's own line.
+    expect(cancelPressedThisSession(0, 1)).toBe(false);
+    expect(cancelPressedThisSession(0, 2)).toBe(false);
+    expect(cancelPressedThisSession(2, 2)).toBe(true);
+    expect(page).toContain('const cancelTried = cancelPressedThisSession(cancelTriedIn, d.session);');
+  });
+
   it('enables Delete account only for the typed word, and never while a request is on its way', () => {
     expect(canDelete('delete', false)).toBe(true);
     expect(canDelete('  DELETE ', false)).toBe(true);
@@ -150,16 +215,23 @@ describe('[S64] the page', () => {
 
   it('step 1 says what happens to the letters on this phone (critics\' pass S4), only what the code does, and only when there are books', () => {
     const s = STATE.review();
-    expect(s).toContain('{list.books.length > 0 ? <Text variant="body">{c.what.onThisPhone}</Text> : null}');
-    expect(s.indexOf('{list.empty}')).toBeLessThan(s.indexOf('{c.what.onThisPhone}'));
-    expect(s.indexOf('{c.what.onThisPhone}')).toBeLessThan(s.indexOf('{list.copies}'));
+    const draw = '{phoneLine(shelfActions({ sync: capabilities.sync, serverErase: capabilities.serverErase }).eraseNow)}';
+    expect(s).toContain(`{list.books.length > 0 ? <Text variant="body">${draw}</Text> : null}`);
+    expect(s.indexOf('{list.empty}')).toBeLessThan(s.indexOf(draw));
+    expect(s.indexOf(draw)).toBeLessThan(s.indexOf('{list.copies}'));
     // The next pull moves the letters the account holds to Recently deleted; a letter that never reached the server is
     // not touched, and a sole parent's closed book is hidden, not emptied (merge.ts closeBook). In a sync build the
-    // phone's own launch sweep leaves a letter the server holds alone (entries.expiredLocalOnlyIds), so no date and no
-    // erase are promised: a later pull that says the server no longer holds it is what erases it, and after the purge
-    // the account is gone, so whether the phone gets that signal is unverified (S03). The line is true of both kinds.
-    expect(c.what.onThisPhone).toBe('On this phone, your letters stay. The ones already saved to your account move to Recently deleted.');
-    expect(c.what.onThisPhone).not.toMatch(/\{date\}|\buntil\b|\bon the day\b|\bafter\b|\b30 days\b|\berase/i);
+    // phone's own launch sweep leaves a letter the server holds alone (entries.expiredLocalOnlyIds), so no date is
+    // promised. After the purge the phone never learns the server's copies are gone (PR #2090), so they stay: the third
+    // sentence (CPrivO-56) names erasing only where the shelf shows Erase now, and says "on this phone" everywhere else.
+    expect(c.what.onThisPhone).toBe(
+      'On this phone, your letters stay. The ones already saved to your account move to Recently deleted. After your account is deleted, they stay there until you erase them.',
+    );
+    expect(c.what.onThisPhoneNoErase).toBe(
+      'On this phone, your letters stay. The ones already saved to your account move to Recently deleted. After your account is deleted, they stay on this phone.',
+    );
+    for (const line of [c.what.onThisPhone, c.what.onThisPhoneNoErase]) expect(line).not.toMatch(/\{date\}|\bon the day\b|\b30 days\b/i);
+    expect(c.what.onThisPhoneNoErase).not.toMatch(/\buntil\b|\berase/i);
   });
 
   it('step 1: "Keep a copy first" is a card with FileText and "Export everything" bordered', () => {
@@ -167,7 +239,7 @@ describe('[S64] the page', () => {
     expect(card).toContain('{c.exportFirst.heading}');
     expect(card).toContain('{c.exportFirst.body}');
     expect(card).toMatch(/variant="outline"[\s\S]*label=\{c\.exportFirst\.button\}/);
-    expect(card).toMatch(/d\.trackStage\('export_offered'\), router\.push\('\/settings\/export'\)/);
+    expect(card).toMatch(/onPress=\{\(\) => router\.push\('\/settings\/export'\)\}/);
   });
 
   it('step 1: the Plus card, with CreditCard, shows only when Plus will renew', () => {
@@ -180,7 +252,7 @@ describe('[S64] the page', () => {
 
   it('step 1: Continue opens step 2, only once every book\'s outcome is on the page; a page that could not list them says so', () => {
     expect(STATE.review()).toContain("<Button variant=\"outline\" size=\"lg\" fullWidth disabled={!list.known} label={c.continueButton} testID=\"deleteAccount.continue\" onPress={() => setWanted('confirm')} />");
-    expect(between('{list.known ? null : (', ')}')).toMatch(/<ErrorLine message=\{c\.errors\.failed\} \/>\s*\{tryAgain\}/);
+    expect(between('{list.known ? null : (', ')}')).toMatch(/\{loadFailure\}\s*\{tryAgain\}/);
   });
 
   it('step 1: each book is one element, read as its line and note, keyed by its place (logic pinned above)', () => {
@@ -216,10 +288,10 @@ describe('[S64] the page', () => {
     expect(button).toContain("<Text tone={ready ? 'onDestructive' : 'muted'}>{c.confirm.button}</Text>");
   });
 
-  it('step 2: the final confirm plays warning once, and a request that went through leaves step 2 behind', () => {
+  it('step 2: the final confirm plays warning once per visit (an offline retry stays quiet, BL-492 point 5), and a request that went through leaves step 2 behind', () => {
     expect(page.match(/haptic\('warning'\)/g)).toHaveLength(1);
     const press = between('variant="destructive"', '</Button>');
-    expect(press).toMatch(/setTried\(true\);\s*haptic\('warning'\);\s*if \(await d\.request\(\)\) keep\(\);/);
+    expect(press).toMatch(/if \(!tried\) haptic\('warning'\);\s*setTried\(true\);\s*if \(await d\.request\(\)\) keep\(\);/);
     expect(STATE.confirm()).toContain("const keep = () => (setWanted('review'), setTyped(''), setTried(false));");
   });
 
@@ -253,9 +325,10 @@ describe('[S64] the page', () => {
     expect(page).not.toMatch(/c\.scheduled\.exportNote/);
   });
 
-  it('cancelled: a toast says so once the cancel went through, with the success haptic', () => {
+  it('cancelled: a toast says so once the cancel went through, with the success haptic, and the page goes back to Settings (BL-492 point 2)', () => {
     const s = STATE.scheduled();
-    expect(s).toMatch(/if \(await d\.cancel\(\)\) \{\s*haptic\('success'\);\s*toast\.show\(\{ message: c\.scheduled\.cancelled \}\);\s*\}/);
+    expect(s).toMatch(/if \(await d\.cancel\(\)\) \{\s*haptic\('success'\);\s*toast\.show\(\{ message: c\.scheduled\.cancelled \}\);/);
+    expect(s).toMatch(/if \(afterCancel\(router\.canGoBack\(\)\) === 'back'\) router\.back\(\);\s*else router\.replace\('\/settings'\);/);
     expect(page).not.toMatch(/\bd\.cancelled\b/);
   });
 
@@ -272,8 +345,8 @@ describe('[S64] the page', () => {
   it('every failure is one ErrorLine (WarningCircle, announced), never red text alone', () => {
     expect(page).toContain('const failure = <ErrorLine message={failureLine(d.error)} />;');
     expect(page).not.toMatch(/text-destructive|tone="destructive"/);
-    expect(STATE.scheduled()).toContain('{failure}');
-    expect(STATE.loading()).toMatch(/\{d\.error \? \(\s*<>\s*\{failure\}\s*\{tryAgain\}/);
+    expect(STATE.scheduled()).toContain('{cancelTried ? cancelFailure : failure}');
+    expect(STATE.loading()).toMatch(/\{d\.error \? \(\s*<>\s*\{loadFailure\}\s*\{tryAgain\}/);
   });
 
   it('the kill path says only its line; signed out offers Sign in, which opens Account', () => {
@@ -282,11 +355,9 @@ describe('[S64] the page', () => {
     expect(s).toContain("{d.configured ? <Button size=\"lg\" className=\"self-start\" label={c.signedOut.button} onPress={() => router.push('/settings/account')} /> : null}");
   });
 
-  it('analytics carry only the stage: started once per visit, and export_offered', () => {
-    const tracked = [...page.matchAll(/trackStage\(([^)]*)\)/g)].map((m) => m[1]);
-    expect(tracked.sort()).toEqual(["'export_offered'", "'started'"]);
-    expect(page).toMatch(/if \(d\.signedIn && first\) d\.trackStage\('started'\);/);
-    expect(page).toMatch(/<DeleteAccountPage key=\{attempt\} first=\{attempt === 0\} onRetry=/);
+  it('the page sends no analytics event (PM3 IN-K3, R-K3): no track call, no stage, and Try again still remounts the page', () => {
+    expect(page).not.toMatch(/track|analytics/i);
+    expect(page).toMatch(/<DeleteAccountPage key=\{attempt\} onRetry=/);
   });
 });
 
@@ -308,5 +379,28 @@ describe('[BL-455] the test ids the E2E-09 flow needs', () => {
     expect(STATE.scheduled()).toContain('testID="deleteAccount.signOut"');
     expect(STATE.confirm()).toContain('testID="deleteAccount.confirm.input"');
     expect(STATE.confirm()).toContain('testID="deleteAccount.confirm.button"');
+  });
+});
+
+describe('[BL-492] the Later items of the 30 Oct critics\' pass', () => {
+  it('point 2: after a cancel the page goes back to Settings, or to Settings when there is nothing to go back to', () => {
+    expect(afterCancel(true)).toBe('back');
+    expect(afterCancel(false)).toBe('settings');
+  });
+
+  it('point 3: the loading spinner has a name a screen reader reads', () => {
+    expect(STATE.loading()).toContain('<ActivityIndicator color={colors.accent} accessibilityLabel={c.open.checking} />');
+  });
+
+  it('point 4: a page that could not load says so, and does not say that nothing has changed (nothing was tried)', () => {
+    expect(loadFailureLine('failed')).toBe(c.errors.loadFailed);
+    expect(loadFailureLine(null)).toBe(c.errors.loadFailed);
+    expect(loadFailureLine('failed')).not.toMatch(/nothing has changed/i);
+    // Offline keeps its own line, which is true on a page that loads too.
+    expect(loadFailureLine('offline')).toBe(c.errors.offline);
+    // Step 1 with no book lines uses it; a failed press on step 2 and on the scheduled page still uses `failure`.
+    expect(STATE.review()).toContain('{loadFailure}');
+    expect(STATE.review()).not.toContain('c.errors.failed');
+    expect(failureLine('failed')).toBe(c.errors.failed);
   });
 });

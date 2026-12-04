@@ -5,17 +5,18 @@ import { AppState, Linking, Platform, Pressable, ScrollView, View } from 'react-
 import Animated, { FadeIn, FadeOut, LinearTransition, ReduceMotion } from 'react-native-reanimated';
 import { tokens } from '@scribe/design-tokens';
 import { NotificationPreview } from '@/components/settings/notification-preview';
+import { RemindersSwitch } from '@/components/settings/reminders-switch';
 import {
+  choicesShown,
   monthRowNote,
   namesRow,
   nextLine,
   previewOf,
-  remindersSwitchOn,
+  remindersSwitchShown,
   remindersTurnedOnInSettings,
   SAVED_ANNOUNCE_MS,
   savedAnnouncement,
   showNotificationsOff,
-  switchFooter,
   turnOnOutcome,
 } from '@/components/settings/reminders.logic';
 import { Chip, ChipGroup, ChoiceGroup } from '@/components/ui/choice-group';
@@ -57,11 +58,14 @@ type OnCadence = Exclude<Cadence, 'off'>;
  * ruled: CDesO-3, CCO-10, CPO-3). Local notifications only.
  *
  * No sheet in front of the iOS alert (CDesO-3): the footer under the switch explains first (CCO-10, LEGAL-REQ-007),
- * and turning the switch on writes `enabled` before iOS asks, so the switch stays on. The choices reveal inline
- * under it: How it will look (the real words of the first planned notification), Next (from the planner), How
- * often, Which evenings, Time, Month and birthday messages, Names in notifications. Changes save as they are made;
- * the page says so once, the Next line cross-fades on every change (none under Reduce Motion), and VoiceOver hears
- * "Saved. Next: ..." 600 ms after the last change. A scheduling failure shows with Try again.
+ * and turning the switch on writes `enabled` before iOS asks, so the switch stays on behind the alert. Once iOS has
+ * answered, the switch draws on only while notifications are allowed (BL-428): denied or not yet answered, it draws off
+ * with "Not sending yet." and the intent is kept; denied also shows the Notifications are off card with Open Settings.
+ * The choices reveal inline under it while reminders are on, waiting for permission included: How it will look (the
+ * real words of the first planned notification), Next (from the planner), How often, Which evenings, Time, Month and
+ * birthday messages, Names in notifications. Changes save as they are made; the page says so once, the Next line
+ * cross-fades on every change (none under Reduce Motion), and VoiceOver hears "Saved. Next: ..." 600 ms after the last
+ * change. A scheduling failure shows with Try again.
  */
 export default function Reminders() {
   const c = useTheme().c;
@@ -86,7 +90,11 @@ export default function Reminders() {
   useEffect(() => subscribe(() => setPrefs(readPrefs())), []);
   useEffect(() => subscribeScheduleResult((res) => setScheduleOk(res.ok)), []);
 
-  const on = remindersSwitchOn(prefs);
+  // What the switch draws: never on while the OS permission is missing (BL-428); the intent stays in prefs.
+  const on = remindersSwitchShown(prefs, permission, busy);
+  // The choices follow the intent, so they stay editable while the switch waits for permission (BL-428 follow-up).
+  // The Next line, the preview and the failure card stay on `on`: "Not sending yet." shows once, on the switch row.
+  const choices = choicesShown(prefs);
   // Recomputed on every change: prefs, a book's birth date (the store listener renews prefs), the permission.
   const next = useMemo(() => (on ? nextReminder() : null), [prefs, permission, on]); // eslint-disable-line react-hooks/exhaustive-deps
   const line = nextLine({ on, permission, next, formatTime: formatReminderTime });
@@ -143,7 +151,7 @@ export default function Reminders() {
         const res = await turnOnReminders();
         if (res.asked) {
           noteAskShown();
-          track('os_permission_result', { granted: res.permission === 'granted', platform: Platform.OS === 'android' ? 'android' : 'ios' });
+          track('notifications:permission_submit', { granted: res.permission === 'granted', platform: Platform.OS === 'android' ? 'android' : 'ios' });
         }
         seen.current = res.permission;
         setPermission(res.permission);
@@ -201,10 +209,8 @@ export default function Reminders() {
 
   return (
     <ScrollView contentContainerClassName="gap-7 px-5 pb-12 pt-4" contentInsetAdjustmentBehavior="automatic">
-      {/* The explanation is the footer, on screen before the switch is ever turned on (CCO-10, LEGAL-REQ-007). */}
-      <ListSection footer={switchFooter(on)}>
-        <ToggleRow title={s.enabledLabel} value={on} disabled={busy} onValueChange={(v) => void toggle(v)} testID="reminders.switch" />
-      </ListSection>
+      {/* The explanation is the switch's footer, on screen before it is ever turned on (CCO-10, LEGAL-REQ-007). */}
+      <RemindersSwitch prefs={prefs} permission={permission} busy={busy} onValueChange={(v) => void toggle(v)} />
 
       {showNotificationsOff(prefs, permission) && (
         <Animated.View exiting={motion.reduced ? undefined : FadeOut.duration(tokens.motion.exitMs).reduceMotion(ReduceMotion.Never)} accessible={false} className="gap-3 rounded-[14px] bg-secondary p-4" testID="reminders.denied">
@@ -231,7 +237,7 @@ export default function Reminders() {
         </View>
       )}
 
-      {on && (
+      {choices && (
         <Animated.View entering={motion.enter()} layout={layout} className="gap-7">
           <View className="gap-3">
             {preview && (
@@ -325,7 +331,7 @@ export default function Reminders() {
               disabled={lockOn}
               onValueChange={(v) => {
                 update({ namesOnLockScreen: v });
-                track('settings_changed', { key: 'lock_screen_names' });
+                track('me:setting_update', { key: 'lock_screen_names' });
               }}
             />
           </ListSection>

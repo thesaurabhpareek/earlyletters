@@ -43,6 +43,7 @@ const TITLES = {
   crash: 'Crash (fault injected)',
   'co-parent-sharing': 'Two parents: invite, join, and the Family tab (server features on)',
   'sign-in': 'Sign in and Account (server features on)',
+  'missing-screens': 'Missing screens: spoken language and legal',
 };
 
 const MAX_NAMED = 20;
@@ -72,6 +73,10 @@ function main(argv) {
   const stepsDir = path.join(out, 'steps');
   if (!fs.existsSync(stepsDir)) {
     console.error(`build-index: no steps folder at ${stepsDir}. Run the flows first (npm run e2e:web:journey -w @scribe/mobile).`);
+    return 1;
+  }
+  if (!fs.statSync(stepsDir).isDirectory()) {
+    console.error(`build-index: ${stepsDir} is not a folder. It should be the folder of step files the flows write; move the file away and run the flows (npm run e2e:web:journey -w @scribe/mobile).`);
     return 1;
   }
   const steps = [];
@@ -170,7 +175,7 @@ These exist in the iOS app and could not be shown by the web build. Where a clos
 - **Add a child form** (empty name error, long name): it sits behind the Plus gate for a second book, which cannot be passed without StoreKit. The empty-name and long-name rules are shown in first run instead (J01-05, J01-06).
 - **Notifications**: the iOS alert straight from the switch, the schedule, delivery and tapping a reminder. Web lands on the "notifications are off" state (J13-02).
 - **Export success**: building the ZIP and the iOS share sheet need the file system; web shows the failure card (J15-02).
-- **Spoken language and Storage settings screens, language pack downloads**: these use \`expo-file-system\`, which throws on web (\`this.validatePath is not a function\`) and leaves a blank page, so they are not captured. The language picker sheet in first run (J01-12) and the Recordings screen (J14-01) are.
+- **Language pack downloads**: web has no pack folder, so nothing downloads and Storage shows the empty line. The Spoken language and Storage screens render on web and are checked by the J26 flow; the language picker sheet in first run (J01-15) and the two Recordings screens, Where your letters live (J14-01) and Your words (J14-02), are captured.
 - **Sharing sheets and external links**: Terms, Privacy Policy and the Help mail open Safari or Mail.
 - **Haptics, VoiceOver announcements, Dynamic Type, Large Content Viewer, keyboard autocorrect.**
 - **Interruptions and recovery**: a phone call or Siri during recording, the app going to the background, a kill mid-recording and the launch sweep that keeps stray takes.

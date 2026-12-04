@@ -17,6 +17,7 @@
  * | `asks.lastAskDay` | local day (YYYY-MM-DD) the two counts below belong to; a different day means both are 0 (reset at local midnight) |
  * | `asks.asksToday` | setup asks shown on that day (cap MAX_ASKS_PER_DAY, BL-1784) |
  * | `asks.osAsksToday` | OS-alert or consent asks shown on that day (cap MAX_OS_ASKS_PER_DAY, BL-1784) |
+ * | `asks.keptLetterSessions`, `asks.lastKeptSession` | sessions that ended in a kept letter (./kept-sessions; stays on the phone) |
  *
  * Sessions are tracked here, not by the analytics lifecycle, because analytics is off in the whole 1.0 line
  * (D-124 item 3) and its lifecycle never starts then. A session is a process start, or a return to the
@@ -26,11 +27,15 @@ import { AppState } from 'react-native';
 import { noteAskShown } from '@/lib/analytics/ask';
 import { getSetting, listChildren, listEntriesForChild, listHiddenChildren, setSetting } from '@/lib/store';
 import { readPrefs } from '@/lib/reminders/prefs';
+import { createKeptSessionCounter } from './kept-sessions';
 import { recordDayAsk, todayCounts } from './day-store';
-import { firstMonthDone, nextAsk, reminderPrimeSource, sessionAfterForeground, type AskKind, type NextAsk } from './next-ask.logic';
+import { surfaceBusy } from './surface';
+import { firstMonthDone, keepBookTrigger as keepBookTriggerFor, nextAsk, reminderPrimeSource, sessionAfterForeground, type AskKind, type NextAsk } from './next-ask.logic';
 
 type ReminderPrimeSource = ReturnType<typeof reminderPrimeSource>;
 
+export { setSurfaceBusy, surfaceBusy, type BusySurface } from './surface';
+export { KEPT_SESSIONS_KEY, LAST_KEPT_SESSION_KEY, type KeptSessionCounter } from './kept-sessions';
 export { MAX_ASKS_PER_DAY, MAX_OS_ASKS_PER_DAY, MAX_REMINDER_PRIMES, nextAsk, primeAllowed, type AskFacts, type NextAsk } from './next-ask.logic';
 
 const K = {
@@ -67,6 +72,20 @@ function lettersOnPhone(): number {
   return n;
 }
 
+const keptSessions = createKeptSessionCounter({ get: getSetting, set: setSetting });
+
+/**
+ * Sessions that ended in at least one kept letter, counted on this phone only (NX-31-R14). For the lock and reminder
+ * sequencer to come; nothing reads it yet, and nothing about it is sent or tracked.
+ */
+export function keptLetterSessions(): number {
+  try {
+    return keptSessions.keptLetterSessions();
+  } catch {
+    return 0;
+  }
+}
+
 /** Any ask appeared now: no other ask this session, and it counts toward the day totals (BL-1784). */
 export function noteAsked(kind: AskKind, now = Date.now()): void {
   askSession = session;
@@ -92,9 +111,17 @@ export function noteReminderPrimeYes(): void {
 
 /**
  * Call once right after a letter is kept, with `firstLetter` true when the phone had no letter before it.
- * Returns the one ask due, and records it as shown when it is the account sheet (the card records itself when it appears).
+ * Returns the one ask due. Nothing is recorded here: the card records itself when it appears, and the account sheet is
+ * recorded by `fireDelayedAsk` when it is actually opened, so an ask skipped because a take or an export began is not
+ * counted as shown and comes back at the next save (BL-1985).
+ * `surfaceBusy` defaults to the phone's own read (a take recording or an export running), so a caller cannot forget it.
  */
 export function askAfterSave(input: { firstLetter: boolean; signInOffered: boolean; surfaceBusy?: boolean }, now = Date.now()): NextAsk {
+  try {
+    keptSessions.noteLetterKept(session);
+  } catch {
+    // a count is never worth an error after a save
+  }
   try {
     if (input.firstLetter && getSetting(K.firstLetterSession) === null) setSetting(K.firstLetterSession, String(session));
     if (input.firstLetter && getSetting(K.firstLetterAt) === null) setSetting(K.firstLetterAt, String(now));
@@ -115,17 +142,46 @@ export function askAfterSave(input: { firstLetter: boolean; signInOffered: boole
       askShownThisSession: askSession === session,
       asksShownToday: today.asks,
       osAsksShownToday: today.osAsks,
-      surfaceBusy: input.surfaceBusy,
+      surfaceBusy: input.surfaceBusy ?? surfaceBusy(),
       firstMonthDone: firstMonthDone(Number.isFinite(at) && at > 0 ? at : null, now),
     });
-    if (ask === 'keep_book') {
-      if (getSetting(K.keepBook) === 'on') setSetting(K.keepBookReoffer, 'on');
-      setSetting(K.keepBook, 'on');
-      noteAsked('keep_book', now);
-    }
     return ask;
   } catch {
     return null; // an ask is never worth an error after a save
+  }
+}
+
+/**
+ * The account sheet is about to open: records it as shown (and the one re-offer, BL-519), as it was when the ask was decided.
+ * Called from `fireDelayedAsk` only.
+ */
+function noteKeepBookShown(now = Date.now()): void {
+  if (getSetting(K.keepBook) === 'on') setSetting(K.keepBookReoffer, 'on');
+  setSetting(K.keepBook, 'on');
+  noteAsked('keep_book', now);
+}
+
+/**
+ * Review's delayed ask fires (the timer after the Book lands). Re-reads the busy surfaces: if a take started or an
+ * export began in the delay, nothing shows and nothing is counted (BL-1985). Returns whether the ask was shown.
+ */
+export function fireDelayedAsk(kind: 'keep_book' | 'reminder_prime', show: () => void, now = Date.now()): boolean {
+  if (surfaceBusy()) return false;
+  if (kind === 'keep_book') noteKeepBookShown(now);
+  show();
+  return true;
+}
+
+/**
+ * The sign-in trigger for the Keep the book sheet `askAfterSave` returned: `third_letter` for the one re-offer,
+ * `first_letter` for the first offer (BL-1562). Reads the mark `noteKeepBookShown` sets, so call it only after
+ * `fireDelayedAsk` has marked the sheet shown (inside its `show` callback). An unreadable store gives `first_letter`.
+ */
+export function keepBookTrigger(): 'first_letter' | 'third_letter' {
+  try {
+    return keepBookTriggerFor(getSetting(K.keepBookReoffer) === 'on');
+  } catch {
+    return 'first_letter';
   }
 }
 

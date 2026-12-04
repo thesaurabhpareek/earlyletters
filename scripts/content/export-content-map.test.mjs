@@ -2,11 +2,11 @@
 // Wired into the root `npm test` list (BL-1880), so a stale map fails CI.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, existsSync, mkdirSync, writeFileSync, rmSync, mkdtempSync } from 'node:fs';
+import { readFileSync, existsSync, mkdirSync, writeFileSync, rmSync, mkdtempSync, readdirSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildMap, render, COLUMNS } from './export-content-map.mjs';
+import { buildMap, render, COLUMNS, countBy } from './export-content-map.mjs';
 
 const dir = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'docs', 'content', 'map');
 const map = buildMap();
@@ -22,6 +22,19 @@ test('output is deterministic and sorted, ids are unique', () => {
   assert.equal(render(buildMap()).json, render(map).json);
   assert.equal(new Set(map.rows.map((r) => r.id)).size, map.rows.length);
   for (const r of map.rows) assert.deepEqual(Object.keys(r), COLUMNS);
+});
+// CR-237: nothing in the map moves when an unrelated string moves, so two content PRs only conflict on rows they share.
+test('no line numbers and no counts: the fields that changed on every unrelated string edit are gone', () => {
+  assert.equal(COLUMNS.includes('line'), false);
+  assert.deepEqual(Object.keys(map.meta).sort(), ['columns', 'note']);
+  assert.ok(map.rows.every((r) => !('line' in r)));
+  assert.ok(map.rows.every((r) => !/#L\d+(~\d+)?$/.test(r.id)), 'an id built from a line number would move with the line');
+  assert.equal(Object.values(countBy(map.rows, 'surface')).reduce((a, b) => a + b, 0), map.rows.length);
+});
+test('the JSON holds one row per line, so git merges it row by row like the CSV', () => {
+  const lines = render(map).json.split('\n');
+  assert.equal(lines.filter((l) => l.startsWith('  {"id":')).length, map.rows.length);
+  assert.deepEqual(JSON.parse(render(map).json), map);
 });
 test('the protected lines are flagged and no text is empty', () => {
   assert.ok(map.rows.some((r) => r.hold === 'protected' && /D-133/.test(r.hold_reason)));
@@ -47,7 +60,7 @@ test('[BL-1883] build-dependent privacy lines name the build they are true for',
     'strings.en.ts#en.settings.privacy.keptOnPhone': 'servers off', 'strings.en.ts#en.settings.privacy.keptSynced': 'servers on',
     'strings.en.ts#en.whereLive.onPhone': 'servers off', 'strings.en.ts#en.whereLive.onPhoneSynced': 'servers on',
     'strings.en.ts#en.settings.erase.onThisPhone': 'servers off', 'features/account-deletion.en.ts#accountDeletionCopy.what.intro': 'servers on',
-    'store.en.ts#storeListing.reviewNotes': 'servers off', 'release/app-review.en.ts#notesServersOn': 'servers on',
+    'store.en.ts#storeListing.reviewNotes': 'servers on', 'release/app-review.en.ts#notesServersOn': 'servers on',
   };
   for (const [id, v] of Object.entries(want)) assert.equal(bdOf(byId(id)), v, id);
   // a flag does not replace a hold: the erase line is both
@@ -75,4 +88,37 @@ test('[BL-1880] a planted stale map fails --check and a current one passes', () 
     writeFileSync(join(tmp, 'content-map.json'), out.json.replace('"', '"x', 1));
     assert.equal(run().status, 1);
   } finally { rmSync(tmp, { recursive: true, force: true }); }
+});
+
+// [BL-1932] The CSV is compared on its own: a map whose JSON is current but whose CSV is stale must fail, and the
+// message must name the CSV only. A check that skipped the CSV compare would pass this planted case.
+test('[BL-1932] a stale CSV alone fails --check and names only the CSV', () => {
+  const root = join(dir, '..', '..', '..');
+  const tmp = mkdtempSync(join(root, '.map-check-'));
+  const rel = tmp.slice(root.length + 1);
+  const run = () => spawnSync(process.execPath, [join(root, 'scripts/content/export-content-map.mjs'), '--check', '--out', rel], { encoding: 'utf8' });
+  try {
+    const out = render(map);
+    writeFileSync(join(tmp, 'content-map.json'), out.json);
+    writeFileSync(join(tmp, 'content-map.csv'), out.csv + 'planted,stale,row\n');
+    const r = run();
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /stale: content-map\.csv\./);
+    assert.doesNotMatch(r.stderr, /content-map\.json/);
+  } finally { rmSync(tmp, { recursive: true, force: true }); }
+});
+
+// [BL-1932] A killed run can leave a .map-check-* directory in the repo root; git must not offer it for a commit.
+test('[BL-1932] .gitignore covers the .map-check-* scratch directories', () => {
+  const root = join(dir, '..', '..', '..');
+  const r = spawnSync('git', ['check-ignore', '-q', '.map-check-planted/content-map.json'], { cwd: root });
+  assert.equal(r.status, 0, '.map-check-* is not ignored');
+});
+
+test('[BL-1932] the --check run leaves no scratch directory behind', () => {
+  const root = join(dir, '..', '..', '..');
+  const scratch = () => readdirSync(root).filter((n) => n.startsWith('.map-check-'));
+  assert.deepEqual(scratch(), [], 'an earlier check run left a scratch directory');
+  spawnSync(process.execPath, [join(root, 'scripts/content/export-content-map.mjs'), '--check'], { encoding: 'utf8' });
+  assert.deepEqual(scratch(), []);
 });

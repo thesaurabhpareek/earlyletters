@@ -2,8 +2,7 @@
 /**
  * Words for the family page (a pushed page, not a tab) and co-parent sharing (PRD V2 F11; PRD B F5). Co-parent only at
  * launch (B1), so Family roles stay hidden. With server features on (D-100, drafted as D-089)
- * these drive invite, join and leave; with them off, `soon` is the one presentation (the kill
- * path). The content rules test scans this file. Placeholders: {child}, {signsAs}, {inviter},
+ * these drive invite, join and leave; with them off, the family routes send the person Home. The content rules test scans this file. Placeholders: {child}, {signsAs}, {inviter},
  * {coParent}, {date}.
  *
  * F11 names some keys in a `coParent.*` namespace; they live here: coParent.invite.fullNote is
@@ -110,6 +109,11 @@ export const familyCopy = {
     signIn: 'Sign in',
     joining: 'Joining the book',
     joinedTitle: "You're in {child}'s book",
+    /**
+     * PROPOSED (BL-460 point 3): needs the exec reading under D-172 (CR-178 item 2) before it counts as final.
+     * The title when the child's name could not be read after joining; not shown until JOINED_TITLE_UNKNOWN_READ is true.
+     */
+    joinedTitleUnknown: "You're in the book",
     /** The flyleaf, in words: {inviter} is the inviter's sign-off from the peek. */
     joinedBody: "Your letters and {inviter}'s sit side by side, each signed.",
     /** The same line when the inviter set no sign-off. */
@@ -132,6 +136,31 @@ export const familyCopy = {
     tryLater: 'Wait a little while, then try again.',
   },
 
+  /**
+   * BL-524 (approach: exec ruling CDesO-19; words: CDesO-54): joining with a typed 8-character code through
+   * `invite-redeem` (F11-REQ-002, F11-REQ-007). Keys only: no screen reads them until BL-445's flag flips. Only the
+   * answers whose link words would be untrue for a code are here; every other answer reuses a key above, and
+   * test/typed-code-answers.test.ts maps each answer the endpoint can give to its key.
+   * The code path never says why a code failed (expired, used, cancelled and wrong all read as `not_found`), so these
+   * lines never guess a reason and never blame the person. Shown before joining, so they never name the child.
+   */
+  code: {
+    // Exec reading CDesO-54 (BL-524): approved as written.
+    /** The peek answered: the ask, in place of accept.askBody (which says "this link"). */
+    askBody: "You'll both read every letter in the book. Join only if you know who gave you this code.",
+    errors: {
+      // Exec reading CDesO-54 (BL-524): approved as written.
+      /** invite_unusable, detail not_found: a wrong, expired, used or cancelled code, all one answer on purpose. */
+      not_found: "That code doesn't open an invite. Check it and try again, or ask for a new one.",
+      // Exec reading CDesO-54 (BL-524): approved as written.
+      /** rate_limited with no detail: this person, phone or network has met its limit for the hour (B-NFR-004). */
+      rate_limited: "Codes can't be checked for a while. Try again later, or ask the person who invited you for the link.",
+      // Exec reading CDesO-54 (BL-524): approved as written.
+      /** rate_limited, detail codes_paused: the global brake for everyone (F11-REQ-007, FR-SEC-10). Links keep working. */
+      codes_paused: "Codes aren't working right now. Ask the person who invited you to send the link instead.",
+    },
+  },
+
   /** Leaving a shared book (F11 6.2 D; F11-REQ-011, F11-REQ-027, F11-REQ-028; R4 PT-14, PT-15). Nothing is preselected. */
   leave: {
     row: "Leave {child}'s book",
@@ -146,8 +175,6 @@ export const familyCopy = {
     leaving: 'Leaving the book',
     done: "You left {child}'s book. Your own letters stay yours.",
     coParentFallback: 'your co-parent',
-    /** /invite/leave in a build with sharing on, while D-113 holds Leave back. */
-    later: 'Leaving a shared book is coming in a later update.',
   },
 
   /** F11-REQ-023: the one neutral note the remaining parent sees. */
@@ -155,38 +182,6 @@ export const familyCopy = {
     note: "{signsAs} has left {child}'s book.",
     /** The same note for a co-parent who never set a sign-off. */
     noteUnsigned: "Your co-parent has left {child}'s book.",
-  },
-
-  /**
-   * Co-parent sharing is coming in a later update (founder, 3 Oct 2026): v1.0 keeps every
-   * letter on this phone. Kept for a later family release; nothing draws it now (founder, 11 Nov 2026: no coming-soon screen, row or tab).
-   * Never a date; never "beta".
-   * {child} is the open book's name, or `childFallback` before there is a book.
-   */
-  soon: {
-    /** The Settings row value and the leave sheet's title (child-settings.logic.ts, invite/leave.tsx). Not shown on the coming-soon screen. */
-    status: 'Coming soon',
-    /**
-     * The screen is the drawing, this heading and one line (founder, 8 Nov 2026: rewrite B of
-     * proposals/family-soon-content.md). No badge, points or footer: the old footer said letters stay on this phone,
-     * and recordings are also in the iPhone's own backup.
-     */
-    title: 'For now, this book is yours.',
-    lead: "In a later update, {child}'s other parent can add letters too, from their own phone.",
-    notify: {
-      button: "Tell me when it's here",
-      hint: 'Saves a note on this phone. Nothing is sent.',
-      // True only with the v1.1 card on Tonight (the first time a build with co-parent sharing opens on a phone that asked).
-      done: "Noted on this phone. When the update arrives, you will see it here.",
-    },
-    quiet: {
-      title: 'For now, this book is yours.',
-      body: "{child}'s book and every letter in it stay on this phone.",
-    },
-    childFallback: 'your child',
-    close: 'Close',
-    settingsRow: 'Write this book together',
-    settingsRowHelp: 'Sharing a book with a co-parent is coming in a later update.',
   },
 
   errors: {

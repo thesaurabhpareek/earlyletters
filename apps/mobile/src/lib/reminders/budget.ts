@@ -7,6 +7,7 @@
  *   the old 60 plus 4.
  * - At most one budgeted notification a local day: `chooseOnePerDay` keeps the highest rank. Ranks: a day the parent
  *   typed 1, birthday 2, `libraryDay` 3 (a ranked source inside the `typedDay` group, NOT a class), month 4, evening 5.
+ *   `heldDays` names the days a chosen day note holds, so a dropped day note still keeps an evening off its day.
  * - Every class has a registry row (group, priority, owner). There is no `occasion` class, by design (NS-32-R5).
  *   A class added to a group cannot raise the total (`addNotificationClass`).
  */
@@ -43,11 +44,23 @@ export const NOTIFICATION_CLASSES: readonly NotificationClass[] = [
   { id: 'evening', group: 'budgeted', priority: 5, owner: 'mobile' },
 ];
 
+/** The rank of a registry class: its `priority`, the one place the order is written. */
+function priorityOf(id: NotificationClassId): number {
+  return classRow(id).priority;
+}
+
 /**
  * What a budgeted note comes from. `libraryDay` is a ranked source inside the `typedDay` group (NS-46-R29), so it has a
- * rank and no registry row. Ranks are the priorities above, with 3 between birthday and month.
+ * rank and no registry row: it sits just after birthday, ahead of month. Every other rank is read from the registry
+ * rows, so the order is written once (BL-1152).
  */
-export const SOURCE_RANK = { typedDay: 1, birthday: 2, libraryDay: 3, monthAge: 4, evening: 5 } as const;
+export const SOURCE_RANK = {
+  typedDay: priorityOf('typedDay'),
+  birthday: priorityOf('birthday'),
+  libraryDay: priorityOf('birthday') + 1,
+  monthAge: priorityOf('monthAge'),
+  evening: priorityOf('evening'),
+} as const;
 export type NoteSource = keyof typeof SOURCE_RANK;
 
 /** The registry row for a class; an unregistered id throws, so a class cannot slip in unlisted (NS-32-R2). */
@@ -91,6 +104,17 @@ export function chooseOnePerDay<T extends BudgetCandidate>(candidates: readonly 
 }
 
 /**
+ * The days already held by a chosen day note (a typed day, a birthday or a month note), as zero-padded YYYY-MM-DD
+ * keys. Pass the output of `chooseOnePerDay` for the day notes; the planner skips an evening on any day in the set.
+ * Why it exists: a day note is chosen BEFORE the lead-time and quiet-hour drops, so a birthday or month note whose
+ * time has passed, or that lands in quiet hours, is dropped from the plan yet still holds its day. The final
+ * `chooseOnePerDay` on the plan cannot see a dropped note, so without this set an evening would fill that day.
+ */
+export function heldDays(chosen: readonly BudgetCandidate[]): Set<string> {
+  return new Set(chosen.map((c) => dayKey(c.date)));
+}
+
+/**
  * How many budgeted notes may stay pending when `planPending` plan notices are pending. Plan notices come first, up to
  * `PLAN_MAX`, and the rest of the `TOTAL_MAX` is the budgeted notes' (NS-32-R4b, R7).
  */
@@ -99,12 +123,18 @@ export function budgetedSlots(planPending: number): number {
   return TOTAL_MAX - plan;
 }
 
+/** What one group may hold. Plan notices are 4; the budgeted notes share the whole total, plan notices inside it. */
+const GROUP_CAPACITY: Record<NotificationGroup, number> = { plan: PLAN_MAX, budgeted: TOTAL_MAX };
+
 /**
- * The most that can be pending with these classes: one total for every group, however many classes there are. A group
- * with no class adds nothing; the total never exceeds `TOTAL_MAX`.
+ * The most that can be pending with these classes: each group present adds its capacity, capped at `TOTAL_MAX`. A group
+ * with no class adds nothing, and a class added to a group already there adds nothing, so the total never rises (R15).
  */
 export function pendingCeiling(classes: readonly NotificationClass[] = NOTIFICATION_CLASSES): number {
-  return classes.length === 0 ? 0 : TOTAL_MAX;
+  const groups = new Set(classes.map((c) => c.group));
+  let sum = 0;
+  for (const g of groups) sum += GROUP_CAPACITY[g];
+  return Math.min(TOTAL_MAX, sum);
 }
 
 /** The registry with one more class. It shares its group's slots; an unknown group or a repeated id throws (NS-32-R15). */

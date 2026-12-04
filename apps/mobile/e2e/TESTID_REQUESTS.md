@@ -88,14 +88,15 @@ Set `tabBarButtonTestID` per screen: `tab.tonight` (labelled Home), `tab.book`, 
 | `whoseBook.option` | each book in the Whose book sheet (repeated) | *(optional)* |
 | `review.play` | play the recording | *(optional)* |
 | `review.edit` (repeated), `review.edit.putBack` | an underlined machine edit; Put it back | *(optional)* |
-| `review.save.book`, `review.save.private` | Add to {child}'s book; Keep it private | 04 |
+| `review.save.book`, `review.save.private` | Add to {child}'s book; Keep it private (a draft opened from Tonight, not after Write) | 04 (recovery branch) |
 | `review.keepVoice` | keep the recording as a letter waiting for its words | 03 |
 | `review.type`, `review.retry` | type instead; try again | *(optional)* |
-| `review.saved` | the saved card (tap to leave) | 03 |
+| `review.saved` | the saved card (tap to leave) | 03, 04, 15 |
 | `review.saveFailed` | the save-failed line | *(optional)* |
 
 ### Write (`app/write.tsx`)
-`write.screen`, `write.input`, `write.save`, `write.close`, `write.status`. Flows: 04.
+`write.screen`, `write.input`, `write.close`, `write.status`. Flows: 04, 15, 21.
+The screen already sets `write.keep.book` (Add to {child}'s book) and `write.keep.private` (Keep it private); both go to Review, which keeps the typed letter on mount and shows the saved moment (`review.saved`) before landing on the Book, so the flows tap `write.keep.book`, wait on `review.saved` and then on the Book. `review.save.book` is on screen only for a draft opened without a keep intent (Tonight's waiting card), not after Write. There is no `write.save`: BL-1965 removed it from the flows. `write.screen` and `write.input` are still requested.
 
 ### Sign-in and consent (`app/(auth)/sign-in/*`)
 | testID | Element | Flows |
@@ -115,7 +116,7 @@ Set `tabBarButtonTestID` per screen: `tab.tonight` (labelled Home), `tab.book`, 
 |---|---|---|
 | `book.screen` | root | 02, 06, 08 |
 | `book.childSwitcher` | "FOR ASHA" control | 02, 07 |
-| `book.settings` | gear | most |
+| `book.more` | More for this book (Quiet, Hide); the gear left the Book in BL-938, so flows reach Settings by `tab.you` | none yet |
 | `book.readTogether` | Read together button | 06 |
 | `book.empty` | empty state | *(optional)* |
 | `book.letter` (repeated), `book.letter.waitingForWords`, `book.letter.private` | via `LetterCard` | 03, 04, 08, 10 |
@@ -158,6 +159,11 @@ Set `tabBarButtonTestID` per screen: `tab.tonight` (labelled Home), `tab.book`, 
 - The **analytics consent sheet** (`components/consent/analytics-consent-sheet.tsx`) is not rendered by any route, and no ask sequencer exists (PRD-REQ-001: Keep the book, then reminders, then analytics, one per session). E2E-11 tests the Settings switch and keeps the sheet steps as a marked pending block. When the sheet is mounted: `consentSheet.screen`, `consentSheet.yes`, `consentSheet.no`.
 - The **reminder priming card** after the first letter (C-REQ-001) is only reachable from Settings > Reminders; Tonight never shows it.
 - **Recently deleted** now exists (D-085, `settings/recently-deleted.tsx`) and so does the delete confirm sheet. E2E-08 selects them by visible text. Ids to add when the components take a `testID`: `shelf.screen`, `shelf.row`, `shelf.restore`, `shelf.erase`, `shelf.empty`, `letter.delete.confirm`, `letter.delete.keep`, `settings.recentlyDeleted`.
+
+### Keep and leave (E2E-21)
+Set in `src` today: `plusGate.hold` ("Keep it here for now"), `plusGate.held`, `plusGate.heldNote`, `plusGate.seePlus`, `plusGate.actions`, `write.keep.book`, `write.keep.private`, `player.play`, `export.start`, `book.readTogether`, `book.more`, and the ids the flow uses in place of older requests: `book.card` (the Book's `LetterCard`; same as `book.letter`), `export.failed` (same as `export.error`), `settings.whereLive` then `whereLive.export` (the export row sits under Where letters live; there is no `settings.export` yet).
+Not set in `src`, so E2E-21 is blocked on them: `book.screen`, `export.ready`, `export.screen`, `letter.screen`, `readTogether.close`, `readTogether.screen`, `settings.screen`, `tab.book`, `tonight.screen`, `tonight.type`, `tonight.waiting`, `write.input`, `write.screen`. `tonight.waiting` is still the request for one held letter (`tonight.heldRow` renders only for two or more). The sheet root has no `plusGate.screen`; flows that assert no Plus sheet use `plusGate.hold`, the one control every Keep sheet shows.
+E2E-21 is also blocked on the launch seam and the `asha-recordings` seed, which `src/dev/e2e-seams.ts` does not have (it reads neither `e2eSeed` nor `e2eOffline`).
 
 ## 3. E2E seams (mobile owner; one new file, for example `src/lib/e2e.ts`)
 

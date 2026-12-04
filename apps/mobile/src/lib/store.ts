@@ -21,7 +21,7 @@
  * API for other screens: src/lib/README.md.
  */
 import * as Crypto from 'expo-crypto';
-import { AVOID_RECENT, type DictionaryTerm, type Edit, type EditLevel } from '@scribe/core';
+import { AVOID_RECENT, type AuthorEdit, type DictionaryTerm, type Edit, type EditLevel } from '@scribe/core';
 import { keychainFloor, type LedgerDb } from './billing/letter-ledger';
 import { decideGate } from './age-gate.logic';
 import { bookVisibleTo } from './auth/account-scope.logic';
@@ -79,6 +79,7 @@ import {
   heldEverSent,
   getDraftRow,
   getEntryRow,
+  pendingCount,
   syncOwner,
   enqueueEntryUpsert,
   enqueuePrefs,
@@ -91,6 +92,7 @@ import {
   type ConflictCopy,
   type EnqueueContext,
 } from './sync/outbox';
+import { claimRestoredBook } from './sync/ownership';
 import { signalOutbox } from './sync/signal';
 import { ALL_GROUPS, type FieldGroup } from './sync/types';
 
@@ -114,7 +116,7 @@ export type { ConflictCopy } from './sync/outbox';
 export type { Table as StoreTable } from './db/repos';
 export { AudioMissingError } from './db/repos/letters';
 export { EntryTombstonedError } from './db/repos/entries';
-export type { DeletedEntry } from './db/repos/entries';
+export type { AuthorLayer, DeletedEntry } from './db/repos/entries';
 export type { DeletedBook } from './db/repos/wipe';
 
 // ── Connection ───────────────────────────────────────────────────────────
@@ -379,6 +381,21 @@ export function deleteSetting(key: string): void {
   bus.emit('settings');
 }
 
+/** The setting keys that start with `prefix` (repos/settings.ts `settingKeysWithPrefix`). Keys only. */
+export function settingKeysWithPrefix(prefix: string): string[] {
+  return settings.settingKeysWithPrefix(ctx(), prefix);
+}
+
+/** Deletes several settings in one transaction and tells listeners once. */
+export function deleteSettings(keys: readonly string[]): void {
+  if (keys.length === 0) return;
+  const c = ctx();
+  c.db.transaction(() => {
+    for (const key of keys) settings.deleteSetting(c, key);
+  });
+  bus.emit('settings');
+}
+
 // ── Agreements (Before you begin; lib/agreements.logic.ts) ───────────────
 /** True when this phone holds an accept of `document`. Never logged. */
 export function hasAgreement(document: AgreementDocument): boolean {
@@ -444,6 +461,33 @@ export function addChild(input: NewChild): Child {
   bus.emit(...tables);
   signalOutbox();
   return children.get(c, id)!;
+}
+
+/**
+ * First run's finish with twins or more (NS-43-R9): every book is made in one transaction, so a kill, a full disk or a
+ * throw on the second leaves no first book behind: all of them or none. The first becomes the active book when none is
+ * set. The changes are announced and the outbox is woken once, after the commit, never for a book that was rolled back.
+ * An empty list makes nothing. Reads nothing of the words (names stay out of logs and errors).
+ */
+export function addChildren(inputs: NewChild[]): Child[] {
+  if (inputs.length === 0) return [];
+  const c = ctx();
+  const ids = inputs.map(() => c.newId());
+  const tables: Table[] = ['children'];
+  c.db.transaction(() => {
+    inputs.forEach((input, i) => {
+      children.insert(c, ids[i], input);
+      // After the first sign-in a new book is queued for the server (before it, ownership.ts sends every book at once).
+      enqueueBookCreate(c.db, ids[i], enqueueContext(c));
+    });
+    if (!settings.getSetting(c, 'activeChildId')) {
+      settings.setSetting(c, 'activeChildId', ids[0]);
+      tables.push('settings');
+    }
+  });
+  bus.emit(...tables);
+  signalOutbox();
+  return ids.map((id) => children.get(c, id)!);
 }
 
 export function updateChild(id: string, patch: Partial<Omit<Child, 'id'>>): void {
@@ -606,14 +650,17 @@ function insertDefaults(e: Entry): entries.InsertDefaults {
  * EntryTombstonedError for a deleted letter. Capture screens use
  * saveLetterFromDraft instead.
  */
-export function saveEntry(e: Entry): void {
+export function saveEntry(e: Entry): boolean {
   const c = ctx();
+  // A left book is read only (BL-1959): an existing letter in one, or a new one aimed at one, is refused with no op.
+  if (entryBookLeft(c, e.id) || (e.childId != null && bookLeft(c, e.childId))) return false;
   c.db.transaction(() => {
     entries.upsert(c, e, insertDefaults(e));
     enqueueEntryUpsert(c.db, e.id, ALL_GROUPS, enqueueContext(c));
   });
   bus.emit('entries');
   signalOutbox();
+  return true;
 }
 
 /**
@@ -622,10 +669,12 @@ export function saveEntry(e: Entry): void {
  * draft, never both and never neither. The audio must already be closed and
  * hashed (`e.audioSha256`, see capture/recorder.ts `ensureAudioHash`); a
  * spoken letter whose file is gone is refused rather than saved pointing at
- * nothing (`audioExists` is checked by the caller just before).
+ * nothing (`audioExists` is checked by the caller just before). False, with nothing written and the draft intact,
+ * when the letter is aimed at a left book (BL-1959): the caller must say the save did not work.
  */
-export function saveLetterFromDraft(draftId: string, e: Entry, audioExists = true): void {
+export function saveLetterFromDraft(draftId: string, e: Entry, audioExists = true): boolean {
   const c = ctx();
+  if (e.childId != null && bookLeft(c, e.childId)) return false;
   // A held draft (v8): its Keep names the held row's last version this phone knew ('0' when none came back),
   // so the server compares the Keep with held words this phone never saw (review K blocking 1).
   const held = drafts.isHeld(c, draftId) ? (getDraftRow(c.db, draftId)?.held_v ?? '0') : null;
@@ -645,6 +694,7 @@ export function saveLetterFromDraft(draftId: string, e: Entry, audioExists = tru
   });
   bus.emit('entries', 'drafts');
   signalOutbox();
+  return true;
 }
 
 /**
@@ -675,7 +725,7 @@ export function saveVoiceOnlyFromDraft(
 ): Entry {
   if (opts.audioExists === false) throw new letters.AudioMissingError();
   const entry = letters.voiceOnlyEntry(draft, { ...opts, occurredOn: todayISO(new Date(draft.createdAt)) });
-  saveLetterFromDraft(draft.id, entry);
+  if (!saveLetterFromDraft(draft.id, entry)) throw new Error('book_left'); // BL-1959: the draft stays, Review says it did not save
   return entry;
 }
 
@@ -697,6 +747,7 @@ export function setWordsForWaitingEntry(
   w: { rawTranscript: string; machineEdits: Edit[]; finalText: string; editLevel: EditLevel; engineVersion: number },
 ): boolean {
   const c = ctx();
+  if (entryBookLeft(c, id)) return false;
   let done = false;
   c.db.transaction(() => {
     done = entries.setWordsOnce(c, id, w);
@@ -720,6 +771,7 @@ export function setWordsForWaitingEntry(
  */
 export function setTypedWordsForWaitingEntry(id: string, text: string): boolean {
   const c = ctx();
+  if (entryBookLeft(c, id)) return false;
   let done = false;
   c.db.transaction(() => {
     done = entries.setTypedWordsOnce(c, id, text);
@@ -749,6 +801,7 @@ export function canTypeWordsFor(id: string): boolean {
  */
 export function keepReviewedWords(id: string, inBook?: boolean): boolean {
   const c = ctx();
+  if (entryBookLeft(c, id)) return false;
   let done = false;
   let moved = false;
   c.db.transaction(() => {
@@ -803,7 +856,7 @@ export function resolveConflict(opId: string, choice: 'mine' | 'theirs'): boolea
       drafts.setTyped(c, copy.entryId, copy.words.final_text);
       enqueueHeldDraft(c.db, copy.entryId, enqueueContext(c));
     } else if (choice === 'mine') {
-      if (!entries.replaceWords(c, copy.entryId, copy.words)) return;
+      if (entryBookLeft(c, copy.entryId) || !entries.replaceWords(c, copy.entryId, copy.words)) return;
       enqueueEntryUpsert(c.db, copy.entryId, ['text'], enqueueContext(c));
     }
     done = removeConflictCopy(c.db, opId);
@@ -835,14 +888,58 @@ export function newestWaitingDraftAt(childIds: readonly string[]): string | null
   return bookVisibleNow() ? drafts.newestWaitingAt(ctx(), childIds) : null;
 }
 
-/** The Book's read: one book's letters newest first, without their edit lists (BL-434). */
+/** One book's whole read: its letters newest first, without their edit lists (BL-434). The Book pages through listBookRange (BL-2225). */
 export function listBookEntries(childId: string): Entry[] {
   return shown(() => entries.listForBook(ctx(), childId));
 }
 
+/** The Book's paged read: one book's letters in a range of days, newest first, without edit lists (BL-2225). */
+export function listBookRange(childId: string, range: entries.BookRange): Entry[] {
+  return shown(() => entries.listBookRange(ctx(), childId, range));
+}
+
+/** What the Book knows of the letters it has not read yet: dates and a flag, never words (BL-2225). */
+export function bookOutline(childId: string): entries.BookOutline {
+  return bookVisibleNow() ? entries.bookOutline(ctx(), childId) : { firstLetterOn: null, lastLetterOn: null, readable: false };
+}
+
+/** The setting that keeps one book's wash mark, next to the Book's seen list: a book id in the key, a row number as the value. */
+export const BOOK_READ_MARK_PREFIX = 'book.readMark.';
+
+/**
+ * Which of one book's rows came into the store since this phone last read that book (BL-2225, CTO ruling on #2147):
+ * the other parent's letter synced in below the pages held, at launch or while another book was on screen, washes
+ * once when its page is read. `mark` is the newest row now; `kept` and `keep` are the book's mark across launches
+ * (book.tsx keeps it in the first-seen effect, after the seen list). Marks are row numbers, never words, so they are
+ * read whether or not the book may be shown; the arrivals are not.
+ */
+export const bookArrivals = {
+  mark: (): number => entries.rowMark(ctx()),
+  since: (childId: string, mark: number): entries.RowArrival[] => shown(() => entries.arrivalsSince(ctx(), childId, mark)),
+  /** The book's kept mark, or null when none is kept or it is not a row number. */
+  kept: (childId: string): number | null => {
+    const n = Number(settings.getSetting(ctx(), BOOK_READ_MARK_PREFIX + childId));
+    return Number.isSafeInteger(n) && n > 0 ? n : null;
+  },
+  /**
+   * Keeps the book's mark. Written without a change event: no screen shows it, and an event would send every store
+   * listener (the Book's own reread among them) round again for a number. Erasing the book takes it with the book's
+   * other keys (wipe.ts), and Erase everything with every setting.
+   */
+  keep: (childId: string, mark: number): void => {
+    if (!Number.isSafeInteger(mark) || mark <= 0 || bookArrivals.kept(childId) === mark) return;
+    settings.setSetting(ctx(), BOOK_READ_MARK_PREFIX + childId, String(mark));
+  },
+};
+
 /** How many letters one book holds (quiet-day marks not counted), counted in SQL (BL-434). */
 export function countBookLetters(childId: string): number {
   return bookVisibleNow() ? entries.countLetters(ctx(), childId) : 0;
+}
+
+/** How many people wrote one book's live letters, counted in SQL (BL-421; `entries.countWriters`). */
+export function countBookWriters(childId: string): number {
+  return bookVisibleNow() ? entries.countWriters(ctx(), childId, currentUserId()) : 0;
 }
 
 /** What Tonight reads from the entries, and nothing more (BL-434). */
@@ -894,11 +991,47 @@ export function getEntry(id: string): Entry | null {
   return entries.get(ctx(), id);
 }
 
+/**
+ * Whether this person left the book: `children.server_state = 'left'` and nothing else (BL-1959). It has no hidden,
+ * signed-in-account or has-a-letter filter, unlike `listLeftBooks` (a display list), so a support-hidden book and a
+ * book seen from a second account still answer true. Failure mode if it filtered: a letter there renders editable and
+ * its edit or restore queues an op for a book this person no longer writes to (BL-1959 keeps the book read only).
+ */
+function bookLeft(c: RepoContext, childId: string): boolean {
+  return c.db.get<{ n: number }>("SELECT 1 AS n FROM children WHERE id = ? AND server_state = 'left'", childId) != null;
+}
+/** The same, for the book a letter is filed in (a deleted letter too: its restore is a write as well). */
+function entryBookLeft(c: RepoContext, entryId: string): boolean {
+  return (
+    c.db.get<{ n: number }>(
+      "SELECT 1 AS n FROM entries e JOIN children c ON c.id = e.child_id WHERE e.id = ? AND c.server_state = 'left'",
+      entryId,
+    ) != null
+  );
+}
+export function isBookLeft(childId: string): boolean {
+  return bookLeft(ctx(), childId);
+}
+
+/** The pull closed the book as deleted (closeBook, `server_state = 'deleted'`): listed nowhere, so no restore into it (CPrivO-56). */
+function entryBookClosed(c: RepoContext, entryId: string): boolean {
+  return (
+    c.db.get<{ n: number }>(
+      "SELECT 1 AS n FROM entries e JOIN children c ON c.id = e.child_id WHERE e.id = ? AND c.server_state = 'deleted'",
+      entryId,
+    ) != null
+  );
+}
+export function isBookClosed(childId: string): boolean {
+  return ctx().db.get<{ n: number }>("SELECT 1 AS n FROM children WHERE id = ? AND server_state = 'deleted'", childId) != null;
+}
+
 const IN_BOOK: FieldGroup[] = ['in_book'];
 
 /** Add to book / make private. Never touches text. Returns false for a missing or deleted letter. */
 export function setEntryInBook(id: string, inBook: boolean): boolean {
   const c = ctx();
+  if (entryBookLeft(c, id)) return false; // BL-1959
   let done = false;
   c.db.transaction(() => {
     done = entries.setInBook(c, id, inBook);
@@ -922,6 +1055,7 @@ const OCCURRED: FieldGroup[] = ['occurred_on'];
  */
 export function setEntryDate(id: string, occurredOn: string, precision: OccurredPrecision): boolean {
   const c = ctx();
+  if (entryBookLeft(c, id)) return false; // BL-1959
   let done = false;
   c.db.transaction(() => {
     done = entries.setOccurred(c, id, occurredOn, precision, syncOwner(c.db));
@@ -934,9 +1068,57 @@ export function setEntryDate(id: string, occurredOn: string, precision: Occurred
   return done;
 }
 
-/** Tombstone, never a hard delete (matches the server schema). The server clock sets the real deleted_at. */
-export function deleteEntry(id: string): void {
+const TEXT: FieldGroup[] = ['text'];
+
+/**
+ * "Change words" on a saved letter's page, and its put back (BL-413; the constitution: every edit is stored and
+ * reversible). One local transaction each: the words, and with sync on the words group in the outbox (the server
+ * keeps each earlier final_text in entry_versions). raw_transcript, machine_edits and the free-letter ledger are never
+ * touched. False for a left book (BL-1959), and for a letter the repository refuses (entries.ts WORDS_CHANGEABLE).
+ */
+function writeWords(id: string, write: (c: RepoContext, owner: string | null) => boolean): boolean {
   const c = ctx();
+  if (entryBookLeft(c, id)) return false;
+  let done = false;
+  c.db.transaction(() => {
+    done = write(c, syncOwner(c.db));
+    if (done) enqueueEntryUpsert(c.db, id, TEXT, enqueueContext(c));
+  });
+  if (done) {
+    bus.emit('entries');
+    signalOutbox();
+  }
+  return done;
+}
+
+/** The person's own words for a saved letter (entries.ts changeWords). */
+export function changeLetterWords(id: string, text: string): boolean {
+  return writeWords(id, (c, owner) => entries.changeWords(c, id, text, owner));
+}
+
+/** Put back one of the person's changes to a saved letter (entries.ts putBackEdit). */
+export function putBackLetterEdit(id: string, edit: AuthorEdit): boolean {
+  return writeWords(id, (c, owner) => entries.putBackEdit(c, id, edit, owner));
+}
+
+/** The person's changes to a saved letter, against its words as kept; null when there are none. */
+export function letterAuthorEdits(id: string): entries.AuthorLayer | null {
+  return entries.authorLayer(ctx(), id);
+}
+
+/** Whether the letter page offers "Change words" for this letter: the same rows changeLetterWords writes. */
+export function canChangeLetterWords(id: string): boolean {
+  const c = ctx();
+  return !entryBookLeft(c, id) && entries.canChangeWords(c, id, syncOwner(c.db));
+}
+
+/**
+ * Tombstone, never a hard delete (matches the server schema). The server clock sets the real deleted_at. False when
+ * nothing was deleted: a missing letter, or one in a left book (BL-1959; those letters go through `deleteLeftBookLetter`).
+ */
+export function deleteEntry(id: string): boolean {
+  const c = ctx();
+  if (entryBookLeft(c, id)) return false;
   let done = false;
   c.db.transaction(() => {
     done = entries.tombstone(c, id);
@@ -946,14 +1128,45 @@ export function deleteEntry(id: string): void {
     bus.emit('entries');
     signalOutbox();
   }
+  return done;
+}
+
+/**
+ * The delete rule's own door for a letter in a book this person left (BL-1960, F11-REQ-011, DATA-REQ-016). `deleteEntry`
+ * refuses such a letter on purpose (BL-1959: a left book is read only, and a delete is not an accident to make by a
+ * generic path). This is the explicit way in: a local tombstone and one `entry.delete`, because the server accepts a
+ * delete from the author who left (`delete_entry` checks only author_id) and the remaining parent's book must lose
+ * the letter within one sync. The letter then waits 30 days on the Recently deleted shelf like any other. Returns false for a letter that is not in a left book, one that is
+ * missing or already deleted, and a letter someone else wrote (a left book holds only the person's own after merge, so
+ * that last case is belt and braces). It cannot be used to delete from a book that is still joined.
+ * It does not restore: `undeleteEntry` still refuses a left book's letter (BL-1959).
+ */
+export function deleteLeftBookLetter(id: string): boolean {
+  const c = ctx();
+  if (!entryBookLeft(c, id)) return false;
+  const me = syncOwner(c.db);
+  const row = getEntryRow(c.db, id);
+  if (!row || (me && row.author_id !== null && row.author_id !== me)) return false;
+  let done = false;
+  c.db.transaction(() => {
+    done = entries.tombstone(c, id);
+    if (done) enqueueEntryDelete(c.db, id, enqueueContext(c));
+  });
+  if (done) {
+    bus.emit('entries');
+    signalOutbox();
+  }
+  return done;
 }
 
 /**
  * Restore from Recently deleted: live here at once; on the server through
  * restore_entry() (never by clearing deleted_at, which the server refuses).
  */
-export function undeleteEntry(id: string): void {
+export function undeleteEntry(id: string): boolean {
   const c = ctx();
+  if (entryBookLeft(c, id)) return false; // BL-1959: a restore is a write too (entry.restore)
+  if (entryBookClosed(c, id)) return false; // CPrivO-56: its book is closed by the pull and listed nowhere
   let done = false;
   c.db.transaction(() => {
     done = entries.undelete(c, id);
@@ -963,6 +1176,7 @@ export function undeleteEntry(id: string): void {
     bus.emit('entries');
     signalOutbox();
   }
+  return done;
 }
 
 // ── Recently deleted (D-085) ─────────────────────────────────────────────
@@ -1016,6 +1230,12 @@ export function eraseEntry(id: string, eraseAudio: AudioEraser): boolean {
   let serverMayHold = false;
   let heldOnServer = false;
   let bookId: string | null = null;
+  // BL-1960: a letter in a book this person left queues its entry.erase like any other: the server checks only
+  // author_id (sync_private.erase_entry), so the remaining parent's copy goes too. The local erase never waits on the
+  // answer (missing, deferred under a legal hold, or offline). Read before the row goes, to drop the book row after.
+  const leftBook = entryBookLeft(c, id);
+  const leftBookId = leftBook ? (c.db.get<{ child_id: string | null }>('SELECT child_id FROM entries WHERE id = ?', id)?.child_id ?? '') : '';
+  let bookGone = false;
   // Queueing is local, as every other upload is: a phone that signed in under a server-on build keeps
   // its queue in an off build, so the erase goes when sync returns (final review A-M2).
   const owner = syncOwner(c.db);
@@ -1044,9 +1264,13 @@ export function eraseEntry(id: string, eraseAudio: AudioEraser): boolean {
     // One erase for the letter and for a waiting letter's held row alike: the server erases whichever it
     // holds, and the author's other phones erase their copy (never restorable there).
     if (done && (serverMayHold || heldOnServer)) enqueueEntryErase(c.db, id, bookId, enqueueContext(c));
+    // BL-1960: the book row goes when its last letter goes and no op for the book still waits (same transaction, so a
+    // kill never leaves a half state).
+    if (done && leftBook) bookGone = dropEmptyLeftBook(c, leftBookId);
   });
   if (done) compactAfterErase(c);
   if (done) bus.emit('entries');
+  if (done && bookGone) tellBookErased(leftBookId);
   if (done && (serverMayHold || heldOnServer)) signalOutbox();
   return done;
 }
@@ -1106,11 +1330,24 @@ export function purgeExpired(nowMs: number, eraseAudio: AudioEraser): number {
   // A book erase a kill cut short is finished first, whatever the clock says and even with no readable launch stamp
   // below: the person already asked for it, and it counts no days.
   for (const id of wipe.erasingIds(c)) eraseBook(id, eraseAudio);
+  // BL-1960: a left book with nothing filed in it keeps only its name and birth date; nothing reads it, so it goes.
+  // Not a clock matter (no letter waits on it), so it runs before the launch-stamp guard below.
+  for (const id of children.emptyLeftBookIds(c)) {
+    let gone = false;
+    c.db.transaction(() => {
+      gone = dropEmptyLeftBook(c, id);
+    });
+    if (gone) tellBookErased(id);
+  }
   const last = Date.parse(getSetting(LAST_LAUNCH_SETTING) ?? '');
   if (!Number.isFinite(last) || nowMs < last) return 0;
   const cutoff = new Date(last - SHELF_MS).toISOString();
   let erased = 0;
-  for (const id of capabilities.sync ? entries.expiredLocalOnlyIds(c, cutoff) : entries.expiredIds(c, cutoff)) {
+  // BL-1960: a left book's letters are erased on this phone's clock on a sync build too: this phone no longer pulls
+  // that book, so it never hears the server's purge or an erase from elsewhere, and must erase them itself (eraseEntry
+  // also queues the entry.erase, so the server's copy goes).
+  const due = capabilities.sync ? [...new Set([...entries.expiredLocalOnlyIds(c, cutoff), ...entries.expiredInLeftBooks(c, cutoff)])] : entries.expiredIds(c, cutoff);
+  for (const id of due) {
     if (eraseEntry(id, eraseAudio)) erased += 1;
   }
   // Deleted books whose 30 days are over (F17 6.2 D step 6), by the same guarded cutoff as letters (QE-05).
@@ -1180,10 +1417,22 @@ export function deleteBook(id: string): boolean {
   return done;
 }
 
-/** Restore the book from Recently deleted: every letter, draft and choice comes back as it was. */
+/**
+ * Restore the book from Recently deleted: every letter, draft and choice comes back as it was. On a phone that has
+ * signed in since the book was deleted, the first sign-in left it on the phone (BL-559); restoring it claims it for the
+ * account now, in the same transaction (sync/ownership.ts claimRestoredBook).
+ */
 export function restoreBook(id: string): boolean {
-  const done = wipe.unmarkDeleted(ctx(), id);
-  if (done) bus.emit('children', 'entries', 'drafts', 'settings');
+  const c = ctx();
+  let done = false;
+  c.db.transaction(() => {
+    done = wipe.unmarkDeleted(c, id);
+    if (done) claimRestoredBook(c.db, id, enqueueContext(c));
+  });
+  if (done) {
+    bus.emit('children', 'entries', 'drafts', 'settings');
+    signalOutbox();
+  }
   return done;
 }
 
@@ -1230,6 +1479,27 @@ export function eraseBook(id: string, eraseAudio: AudioEraser): boolean {
   return true;
 }
 
+/**
+ * Removes a left book's own row (name, birth date, prefs, sync marks) once nothing is filed in it: no letter, deleted
+ * or not, and no draft (BL-1960). Runs inside the caller's transaction. A book that is not left, or still holds
+ * anything, is untouched. True when the book went.
+ */
+function dropEmptyLeftBook(c: RepoContext, childId: string): boolean {
+  if (!childId || !children.leftBookIsEmpty(c, childId)) return false;
+  wipe.removeBook(c, childId);
+  return true;
+}
+function tellBookErased(childId: string): void {
+  for (const hook of bookErasedHooks) {
+    try {
+      hook(childId);
+    } catch {
+      // a device-file cleanup must never undo an erase that has happened
+    }
+  }
+  bus.emit('children', 'entries', 'settings');
+}
+
 const bookErasedHooks = new Set<(bookId: string) => void>();
 /** Device files keyed by book (the moments file, NS-53-R249) remove their rows when a book is erased for good. Never throws into the erase. */
 export function onBookErased(hook: (bookId: string) => void): () => void {
@@ -1238,8 +1508,12 @@ export function onBookErased(hook: (bookId: string) => void): () => void {
 }
 
 // ── Erase everything on this phone (BL-387; F17 6.2 F; DATA-REQ-024) ─────
-/** Removes every recording file, listening copy, temporary copy and export left on this phone. Throws when one will not go. */
-export type DeviceFilesEraser = () => void;
+export type { KeptFiles } from './db/repos/wipe';
+/**
+ * Removes every recording file, listening copy, temporary copy and export left on this phone, except the recordings and
+ * pictures `kept` names (rows written after a failed erase, BL-775). Throws when one will not go.
+ */
+export type DeviceFilesEraser = (kept?: wipe.KeptFiles) => void;
 
 /** Whether an Erase everything began and has not finished (a kill, or a file that would not go). */
 export function eraseEverythingPending(): boolean {
@@ -1248,26 +1522,95 @@ export function eraseEverythingPending(): boolean {
 
 /**
  * Erase everything, the store's part (signed out only, F17 6.2 F step 1). In order:
- *  1. the pending mark, so a kill at any later point is finished at the next launch (a mark is only ever written on
- *     a phone that had not signed in);
- *  2. each letter's and draft's recording, listening copy and temporary copies (`eraseAudio`);
- *  3. every other recording file, listening copy, temporary copy and export left on the phone (`eraseFiles`);
- *  4. every row of every table, settings included, in one transaction; the mark stays.
+ *  1. the pending mark and, in the same transaction, its scope: what exists on the phone now (wipe.ts EraseScope), so a
+ *     kill at any later point is finished at the next launch, and a later try removes only that. A mark is only ever
+ *     written by this function on a phone that had not signed in, or by eraseThisPhoneLocal once the drain left
+ *     nothing; both write it with its scope (writeEraseMark);
+ *  2. each old letter's and draft's recording, listening copy and temporary copies (`eraseAudio`);
+ *  3. every other recording file, listening copy, temporary copy and export left on the phone (`eraseFiles`), except
+ *     the recordings and pictures of rows written since the mark;
+ *  4. the old rows of every table, settings included, in one transaction; the mark and its scope stay.
+ * Steps 2 to 4 are eraseMarked, which both callers run. On the first try nothing is newer than the mark, so all of it
+ * goes. After a try that ended `incomplete` the person may keep writing; a retry and the launch resume run these same
+ * steps against the scope read in step 1, so a letter written in between, its recording and its picture are kept
+ * (BL-775). A mark with no usable scope (a build before BL-775, or the schema changed since) removes everything present,
+ * as the failed line says.
  * The caller then clears the Keychain (the free-letter count goes after the rows, so a relaunch cannot raise it
  * again from letters still present) and calls finishEraseEverything. Files go before rows, so the sweep never finds
  * a recording without its row to bring back. Nothing is queued or sent.
- * Returns 'signed_in' when the phone has signed in (nothing begun), 'incomplete' when a file would not go (the mark
- * stays; a later try or the next launch finishes), 'erased' when the rows are gone.
+ * A sign-in can still happen while the mark stands and queue uploads of the old books and letters; with a scope, a row
+ * that names an old book, letter or draft goes whenever it was written (wipe.ts NAMES_BY), and step 4 is read back.
+ * Returns 'signed_in' when the phone has signed in (nothing begun), 'incomplete' when a file would not go or the
+ * read-back still finds a row naming an old id (the mark stays; a later try or the next launch finishes), 'erased'
+ * when the rows are gone.
  */
 export function eraseEverythingLocal(eraseAudio: AudioEraser, eraseFiles: DeviceFilesEraser): 'erased' | 'incomplete' | 'signed_in' {
   const c = ctx();
   if (!eraseEverythingPending()) {
     if (!localDeletionAllowed()) return 'signed_in';
-    settings.setSetting(c, wipe.ERASE_EVERYTHING_SETTING, c.now());
+    writeEraseMark(c);
   }
+  return eraseMarked(c, eraseAudio, eraseFiles);
+}
+
+/**
+ * Erase this phone only (F17-REQ-026, F17-U38, BL-559), before the outbox drains: what would stop it. A count of the
+ * things only this phone holds that will not drain (wipe.ts onlyOnThisPhone, a queued row counted as on its way), plus
+ * queued ops the drain does not send (a book the server refused, held ops for a server without held drafts, an erase
+ * waiting for a server that can erase). 0 means signing out with the F02 guard leaves nothing that only this phone has.
+ * Not a count of letters: a screen reads it as none or some.
+ */
+export function eraseThisPhoneBlockers(): number {
+  const c = ctx();
+  return wipe.onlyOnThisPhone(c, { queuedOnItsWay: true }) + (outboxRows(c) - pendingCount(c.db));
+}
+
+function outboxRows(c: RepoContext): number {
+  return c.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM sync_outbox')!.n;
+}
+
+/**
+ * Erase this phone only, the store's part, once the session is gone (lib/erase-everything.ts eraseThisPhone; F17 6.2 F
+ * step 2). The same wipe as Erase everything, and only when the drain has left nothing: no row in the outbox and nothing
+ * the server has not acknowledged (wipe.ts onlyOnThisPhone, nothing counted as on its way). Otherwise 'not_drained' and
+ * nothing begun, so a sign-out that ended before the queue emptied (the session lost mid-wait, a guard that did not
+ * wait) never costs a letter. A phone that never signed in passes too. Nothing here is sent; the drain sent it before.
+ * The mark and its scope are the same as Erase everything's, so a kill part way is finished at the next launch
+ * (resumeEraseAtLaunch) and a retry removes only what existed at the mark.
+ */
+export function eraseThisPhoneLocal(eraseAudio: AudioEraser, eraseFiles: DeviceFilesEraser): 'erased' | 'incomplete' | 'not_drained' {
+  const c = ctx();
+  if (!eraseEverythingPending()) {
+    if (!eraseThisPhoneAllowed()) return 'not_drained';
+    writeEraseMark(c); // with its scope, so a retry after a failed try keeps work written since (BL-775)
+  }
+  return eraseMarked(c, eraseAudio, eraseFiles);
+}
+
+/** Whether eraseThisPhoneLocal would begin: everything this phone holds of the account is on the server. */
+export function eraseThisPhoneAllowed(): boolean {
+  const c = ctx();
+  return localDeletionAllowed() || (outboxRows(c) === 0 && wipe.onlyOnThisPhone(c, { queuedOnItsWay: false }) === 0);
+}
+
+/**
+ * The mark and its scope, in one transaction: a mark without its scope would fall back to erasing everything present,
+ * new work included. The scope is taken before the mark, so the mark is not part of what it lists.
+ */
+function writeEraseMark(c: RepoContext): void {
+  c.db.transaction(() => {
+    const scope = wipe.takeEraseScope(c);
+    settings.setSetting(c, wipe.ERASE_EVERYTHING_SETTING, c.now());
+    settings.setSetting(c, wipe.ERASE_EVERYTHING_SCOPE, scope);
+  });
+}
+
+/** Steps 2 to 4 of Erase everything, once the mark is written, against the scope the mark was written with. */
+function eraseMarked(c: RepoContext, eraseAudio: AudioEraser, eraseFiles: DeviceFilesEraser): 'erased' | 'incomplete' {
+  const scope = wipe.readEraseScope(c);
   try {
-    for (const r of wipe.allAudioRows(c)) eraseAudio(r.audioUri, r.id);
-    eraseFiles();
+    for (const r of wipe.audioRowsToErase(c, scope)) eraseAudio(r.audioUri, r.id);
+    eraseFiles(wipe.keptFiles(c, scope)); // read after step 2: an old draft's picture is gone by now
   } catch {
     return 'incomplete';
   }
@@ -1276,18 +1619,24 @@ export function eraseEverythingLocal(eraseAudio: AudioEraser, eraseFiles: Device
   const stoppedAt = settings.getSetting(c, AGE_STOPPED_AT);
   const stopRunning = stoppedAt !== null && decideGate({ passed: false, stoppedAt }, Date.parse(c.now())).decision === 'stop';
   // ADR 0028 D5 step 3: Find's index is dropped before the rows go; deleting the rows of an FTS5 table's shadow tables
-  // one by one would corrupt it. It is made again, empty, by the next launch's catch-up. Whatever the Find switch says.
+  // one by one would corrupt it. It is made again by the next launch's catch-up, from the letters left. Whatever the Find switch says.
   dropSearchIndex(c.db);
-  c.db.transaction(() => wipe.removeEverything(c, stopRunning ? [AGE_STOPPED_AT] : []));
+  c.db.transaction(() => wipe.removeEverything(c, stopRunning ? [AGE_STOPPED_AT] : [], scope));
+  // Karma ruling on #2102, point 4: `erased` only once nothing naming an old id is left, so a row the rules above
+  // missed keeps the mark (and the next try) instead of waiting in the outbox to upload erased words.
+  const left = scope !== null && wipe.oldRowsLeft(c, scope).length > 0;
   compactAfterErase(c, true);
   bus.emit('settings', 'children', 'entries', 'drafts', 'orphan_audio');
-  return 'erased';
+  return left ? 'incomplete' : 'erased';
 }
 
-/** The last step of Erase everything: removes the pending mark. The phone is now as on first run. */
+/** The last step of Erase everything: removes the pending mark and its scope together. The phone is now as on first run, but for what was written after a failed try. */
 export function finishEraseEverything(): void {
   const c = ctx();
-  settings.deleteSetting(c, wipe.ERASE_EVERYTHING_SETTING);
+  c.db.transaction(() => {
+    settings.deleteSetting(c, wipe.ERASE_EVERYTHING_SCOPE);
+    settings.deleteSetting(c, wipe.ERASE_EVERYTHING_SETTING);
+  });
   compactAfterErase(c);
   bus.emit('settings', 'children', 'entries', 'drafts', 'orphan_audio');
 }
@@ -1487,6 +1836,19 @@ export function beginDiscard(id: string): boolean {
   if (done) bus.emit('drafts');
   if (done && held) signalOutbox();
   return done;
+}
+
+/**
+ * A let-go draft's delete failed once more (NS-09-R15). Counts only; no id or count is logged. Emits nothing: no list
+ * shows it yet (Storage, R6, is a separate row).
+ */
+export function noteDiscardFailure(id: string): number {
+  return drafts.noteDiscardFailure(ctx(), id);
+}
+
+/** Failed deletes so far for a draft being let go; 0 when none or the draft is gone. Survives a restart. */
+export function discardFailures(id: string): number {
+  return drafts.discardFailures(ctx(), id);
 }
 
 /**

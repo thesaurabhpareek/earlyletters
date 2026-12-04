@@ -8,6 +8,11 @@ Labels: **V** verified on a vendor page on 3 Oct 2026; **A** assumption to confi
 ## How to use this plan
 
 - Names: Tonight reads Home and You reads Me since 11 Nov 2026 (three tabs, Home | Book | Me); Family is not a tab. Older rows below still say Tonight, You or "the Family tab": read Tonight as Home, You as Me, and the Family tab as the family page (`/family`), a pushed page opened from the book's "Write this book together" row in Me once an invite is pending or a co-parent has joined.
+- Scope notes, 23 Nov 2026 (read before any row below; they change how rows read, not what they check):
+  - **SE 3 rows (D-172, which amends D-169 item 4).** The iPhone SE 3 sitting (BL-1700, BL-1705, BL-1786) is a simulation: agents run the iOS Simulator with the iPhone SE 3rd generation profile, no named operator and no real person. Every row below that says "the SE 3", "on an SE 3" or "Not run: needs the founder's iPhone SE 3" reads as a simulator pass labelled "simulated" until a real sitting is named. A simulator result is not evidence for the SE 3 gate: timing, memory, thermal and speech-model speed read from it count for nothing, and no document may say "tested on iPhone SE 3" or "passed on device". The five-parent check (BL-1714) is a different thing and is unchanged. Rows that name a 120 Hz Pro, a Face ID phone, a Mac or a second phone are not simulated by this note and still need that hardware.
+  - **First run, photos and the free two (D-169 items 1 to 3).** The first-run order is kept and no timing promise is made (BL-1706 and BL-1707 are deferred; BL-1705 only counts steps, simulated). The photo library reads off in 1.0 unless the five photo gates close by Fri 27 Nov 2026, so no photo row here is a 1.0 requirement. BL-1806 is deferred: the existing free-slot text stays and no new Delete-confirm line ships in 1.0, so a Delete case for a kept letter that is one of the free two checks the existing text only (S1-65, RT-PLN rows).
+  - **Backlog status (read on `develop`, 23 Nov).** BL-485 is superseded here: S1-26 (k) tests its option (b) and option (a) is not built. BL-534 (S1-74, RT-HIST-01 to RT-HIST-04) is not in 1.0; it is a 1.0.1 item.
+  - **Scope confirmation.** The founder asked on 21 Nov for this scope to be re-confirmed. Nothing is recorded yet; under D-168 the decision is Karma's with the exec team, and it is not recorded here as made.
 - Work top to bottom. The order follows dependencies: a build that installs, then capture, then models, then accounts, then money, then the beta.
 - Every item has **Steps**, **Expected**, **Record** (where the result goes) and **Update** (the document that holds the fact this item proves or measures). If the result differs from that document, fix the document in the same pull request.
 - Results go in one evidence file per device session: `docs/qa/evidence/<date>-<build>-<device>.md` (template in `docs/qa/evidence/README.md`). One row per item ID.
@@ -148,7 +153,7 @@ Borrowing is fine for `ip12` and `ip15`: the founder needs only the SE 3 and one
 - **Record:** S1-13 row: counts kept, lost, duplicated.
 - **Update:** PRD 7.4 ("zero data loss in a kill-during-save test, 500 iterations, gate": note the device count and that the 500 run is still owed).
 
-### DL-01 Kill mid-record, 500 runs (D-085, DATA-REQ-048, BL-Q30). Not run: needs the founder's iPhone SE 3
+### DL-01 Kill mid-record, 500 runs (D-085, DATA-REQ-048, BL-Q30). Not run: the SE 3 pass is simulated (D-172); the 500 runs need a build
 - **Steps:** Start a recording, kill the app at a random 10 to 120 s (07 "Kill while recording"; this row said 2 to 60 s before 16 Oct), relaunch. 500 runs. Per run record: a draft exists, the file exists, its duration is within 1 s of the elapsed time, a hash is set, it plays (tap play on Tonight or in Settings, Recordings).
 - **Expected:** zero lost. Every take that does not play is kept and listed in Settings, Recordings as "This recording may not play. Export keeps the file." and is not shown on Tonight as ready (the launch sweep probes a killed take before it marks it ready, `capture/probe.ts`).
 - **Record:** DL-01 row: runs, kept, lost, unplayable rate. An unplayable rate above 0 starts the container work (record to a container that survives a kill, convert on stop); 0 keeps the probe (it is cheap) and drops that work. Also note that the probe waits up to 4 s for a file to open and treats "never loaded" as unplayable: report any playable take it wrongly listed.
@@ -179,7 +184,7 @@ Borrowing is fine for `ip12` and `ip15`: the founder needs only the SE 3 and one
 - **Expected:** every step as named; VoiceOver reads each shelf row as one item and the sheet title first; with Dynamic Type at the largest size nothing is cut off; Erase now removes the recording at once (storage shrinks) and the letter does not return after a relaunch; Export shows "Not exported yet", then "Last export: {date}" after the share sheet opens.
 - **Record:** DL-05 row with screenshots (fictional letters only). **Update:** journey flows J10, J15 (`docs/release/journey`).
 
-### DL-06 ADTS on the device: V1's speech half, V3's Mac half and V4 playback (ADR 0027). Not run: needs the first device build cut after the flip on the founder's iPhone SE 3, and a Mac
+### DL-06 ADTS on the device: V1's speech half, V3's Mac half and V4 playback (ADR 0027). Not run: needs the first device build cut after the flip (the SE 3 pass is simulated under D-172), and a Mac
 Due before the build 2 freeze (Tue 3 Nov 13:00 UTC). Every iOS build cut from develop from the flip on records ADTS (`.aac`), build 1 included; run this on the first one on a device, whichever it is. If V1, V3 or V4 fails, the coordinator sets `RECORDING_CONTAINERS.ios` back to `'m4a'` before the freeze: that one line and nothing else. Takes already recorded as `.aac` stay `.aac` and keep playing.
 - **Steps, V1 (speech):** on that build, record two finished takes in your own voice in a quiet room: one of about a minute, and one of 10 minutes or more (it is also V4's take). End each with a few seconds of talking, not a pause. Export them (Settings > Export), AirDrop the archive to the Mac, and put the two `.aac` files in `experiments/recordings/` (git-ignored; they stay on the Mac). For each take, from the repo root:
   - `afinfo experiments/recordings/<take>.aac`
@@ -334,7 +339,7 @@ VoiceOver on, Reduce Motion on, text size AX5 (Settings > Accessibility > Displa
   - Before-birth dateline (QE-01, PR #643): set up a book with "Not here yet" and a due date of tomorrow (the app takes a due date from today up to ten months ahead, so one that has gone by cannot be chosen). Then set the phone date two days on (Settings > General > Date & Time, Set Automatically off, and back on afterwards), so the due date has gone by. Write a letter dated after that due date, so the book has no birthday. Open the letter with VoiceOver on: the dateline is read as "<weekday>, <date>. Before Asha was born." and never as an age ("N days old"). Then export (Settings > Export) and open the letter's text file: its Date line reads the same words. Record the spoken line and the Date line.
 - **V-09 Read together:** Previous, Next and Close reachable; playback state announced.
 - **V-10 Settings:** each row reads label and value; every consent row is two taps from Settings; "If you are struggling" is reachable. P6a (S40, S46, S47): "If you are struggling" and Licenses push their own pages; each support line reads its name and how to reach it and starts a call; the early-version note is read once, after Version; Add a child reads its heading first, the waiting "Add this book" as dimmed with its reason as the hint, and a tap on it says the reason and moves focus to the empty field; the due-date card's "Set the birthday" and "Hide" are reachable, and "Hide this book" opens a plain confirm. Add a child, Birthday and Due date in a child's settings, and "Set the birthday": the same date steps as V-02 (#540); a due date that has gone by shows its own day in the compact picker, not today; "Set the birthday" with a due date still ahead opens the calendar on today.
-  - Back from Settings (TestFlight build 1, "No cross or back button in settings", PR #546): open Settings from each entry point: the Book gear, a content-block link to Settings, and the child switcher's Add a child (which opens straight on that page). Each time, the first screen shows the chevron at the top left in the accent colour, labelled "Book" from the Book tab (else the tab it came from, or "Back"), and VoiceOver reads it as "Book, back, button". Go back three ways from that screen: the button, the left-edge swipe, and the VoiceOver two-finger Z (escape). Each returns to where Settings was opened. Inner pages (Appearance, Reminders) still go back to Settings. Repeat with Reduce Motion on and at AX5. Record any entry point or way back that fails; the two-finger Z on the Settings home is the one no unit test proves (`apps/mobile/test/settings-back.test.ts` pins the button).
+  - Back from Settings (TestFlight build 1, "No cross or back button in settings", PR #546): open Settings from each entry point: the Me tab (the Book has no gear since BL-938), a content-block link to Settings, and the child switcher's Add a child (which opens straight on that page). Each time, the first screen shows the chevron at the top left in the accent colour, labelled "Book" from the Book tab (else the tab it came from, or "Back"), and VoiceOver reads it as "Book, back, button". Go back three ways from that screen: the button, the left-edge swipe, and the VoiceOver two-finger Z (escape). Each returns to where Settings was opened. Inner pages (Appearance, Reminders) still go back to Settings. Repeat with Reduce Motion on and at AX5. Record any entry point or way back that fails; the two-finger Z on the Settings home is the one no unit test proves (`apps/mobile/test/settings-back.test.ts` pins the button).
 - **Expected:** All ten pass with no unlabelled element, no trapped focus and no truncated text at AX5 (letter text never capped, D-027).
 - **Record:** S1-23 rows V-01 to V-10.
 - **Update:** TDD 09 section 2 findings table (status), `docs/design/COMPONENT_LIBRARY.md` for component fixes.
@@ -383,8 +388,10 @@ VoiceOver on, Reduce Motion on, text size AX5 (Settings > Accessibility > Displa
       - An Apple revocation during a wait cannot be produced: it is checked once when the session is set, a second sign-out is ignored while one waits, and at launch there is no wait (BL-450).
       - No screen turns sync off during a wait: Settings > Privacy's sync row has no control (BL-485 option (a) is not built; row (k) is what that row shows).
   - (k) **Settings > Privacy's sync row (PR #408, BL-485 option (b)).** In a switch-on build, open Settings > Privacy. "Sync and family sharing" is plain text beside its value: no chevron, nothing happens on a tap, and VoiceOver reads it as text and not as a button (expected: "Sync and family sharing, On"; signed out the row is dimmed, so VoiceOver may add "dimmed", unverified). Record the value in each state: signed out, "Not signed in"; signed in with sync on, "On"; after "Keep on this phone" on the sensitive-data step, or with a consent step still to answer, "Off, kept on this phone"; launched in airplane mode with a stored session, "Waiting for a connection" (it also shows for up to 10 seconds online while the first read runs, and longer if that read fails, until the app is next brought to the foreground). Known, so not a new finding: between signing in on a phone that already has letters and tapping "Keep in this account", Privacy reads "On" while Account reads "Not set up yet" and nothing uploads; the footer under the row ("Turn this off to stop syncing, and we will offer to delete what already synced.") promises a control and a deletion offer that do not exist yet (BL-485 option (a), and counsel's list). At AX5 record whether "Waiting for a connection" wraps cleanly in the value cell (unverified). Not run on a phone yet.
-- **Expected:** All eleven hold, with no truncation, no trapped focus and no element read twice.
-- **Record:** S1-27 rows (a) to (k), with the phone, iOS version and text size; screenshots with Asha only.
+  - (l) **The sheet's shape (BL-490 point 2, P8a critics L2; council ruling CDesO-14).** S52 asks for a native sheet fit to its contents (large at accessibility sizes); `(auth)` opens as a page-sheet `modal` (`apps/mobile/src/lib/transitions.logic.ts:55`). Open the sheet from Settings > Account and from row (a)'s first letter, on an SE 3 and a 6.1-inch phone, at the default text size and at AX5. Record how much of the screen the sheet covers and how much of it is empty below "Not now" (screenshot). The finding is a near-full page for two lines and the buttons at the default size; if so, a route option for a fit-to-contents sheet is the fix (#310's request to P1), recorded here first. Whether the sign-in on the account-first Welcome is the same screen is unverified. At AX5, also record the corner of any provider button whose label wraps to three lines or more: rounded corners (`radius.xl`, 34 pt), not oval ends (BL-490 point 3; the line count comes from the phone's own text layout, which Node tests cannot run). Result: not run (no phone in the agent session, 24 Nov 2026).
+  - (m) **A swipe during a sign-in (BL-490 point 4, P8a critics L9, #310 B6).** "Not now" is disabled while a sign-in runs (`apps/mobile/src/app/(auth)/sign-in/index.tsx:113`) and swipe-to-dismiss is not blocked, so during a slow Apple or Google sheet the swipe is the only way out. Tap Continue with Google; while Google's sheet is up or the button is busy, swipe the sign-in sheet down. Repeat with Apple. Record whether the sheet closes, whether the app is signed in or not afterwards (Settings > Account), whether a later sign-in still works, and whether any error line or a second sheet appears. Expected: the sheet closes and nothing on this phone changes ("Not now" changes nothing, S52), and the next sign-in starts clean; if a sign-in still finishes after the swipe, record it as a finding. Result: not run (no phone in the agent session, 24 Nov 2026).
+- **Expected:** All thirteen hold, with no truncation, no trapped focus and no element read twice.
+- **Record:** S1-27 rows (a) to (m), with the phone, iOS version and text size; screenshots with Asha only.
 - **Update:** PR #310's phone list and `docs/design/EXPERIENCE_PASS_2026-10.md` S52 to S56 where a result differs.
 
 ### S1-28 The family page, the invite and joining a book (P8b; EXPERIENCE_PASS_2026-10 S57 to S59, 5.8 rows 10 and 12)
@@ -406,7 +413,7 @@ VoiceOver on, Reduce Motion on, text size AX5 (Settings > Accessibility > Displa
 - **Expected:**
   - (a) When the share sheet closes, the invite sheet closes too, onto Asha's book settings, and "The invite waits until they join." shows there as the toast, once. The family page is lit low and still, and coming to it never re-arrives the light; with Increase Contrast it is plain paper. People read as signatures ("From Mama", "You"), with no avatar or email; the pending row reads "Invited, open until" the date, with Share again and Cancel invite; nothing truncated at AX5; Close, top right, returns to Asha's book settings. (The privacy line "Shared only with the other parent, if you invite them." is on the invite card, which (j) reaches.)
   - (b) Before sign-in, no child name and no inviter on screen. The ask shows only "Invited by Mama". **The joined sheet stays up while the book comes down:** first run's welcome under it hands over to the Book only while it, or the sign-in sheet over it, is in front, so nothing replaces the join sheet when the book arrives. The cover appears with "Asha" and opens.
-  - (c) The sheet closes onto the Book on Asha's book, and its light rises from unlit over about 1.2 s, once. Record whether the welcome shows for a moment between Open and the Book, and which transition plays (5.8 row 12: the tabs come forward on the new book). Then Tonight, the Family tab and Settings (the Book's gear) each stay where they are: nothing pulls back to the Book, and no swipe or back gesture reaches the welcome.
+  - (c) The sheet closes onto the Book on Asha's book, and its light rises from unlit over about 1.2 s, once. Record whether the welcome shows for a moment between Open and the Book, and which transition plays (5.8 row 12: the tabs come forward on the new book). Then Tonight, the Family tab and Settings (the Me tab) each stay where they are: nothing pulls back to the Book, and no swipe or back gesture reaches the welcome.
   - (d) Close lands on the Book with its usual light, with no second rise.
   - (e) The cover is shown open at once, and the Book is lit at once.
   - (f) After the dismissed share sheet, the invite sheet stays open at "Share invite link" with "Papa" still in the field, with no tick and no toast. The second tap opens the share sheet with the same link; once it is sent, the sheet closes, the toast shows, and the Family tab lists one pending invite, not two.
@@ -615,17 +622,18 @@ VoiceOver on, Reduce Motion on, text size AX5 (Settings > Accessibility > Displa
 
 ### S1-47 Settings, Reminders without the sheet: straight to the iOS alert, choices inline (reminders-settings.md; CDesO-3, CCO-10, LEGAL-REQ-007; branch feat/mobile-reminders-inline)
 - **Needs:** a TestFlight build with this branch, on a fresh install (iOS has never asked about notifications), and a second run on the same phone after denying. iPhone SE 3 for AX5. Asha's book with a birth date, and a second fresh install with a book that has only a due date.
-- **Steps:** (a) Never asked: open Settings, Reminders. Read the lines under the switch before touching it. Turn the switch on. (b) Allow. Read the page. Change How often, an evening, the time and Names in notifications, one at a time, pausing a second after each. (c) Fresh install again, turn on, Don't Allow. Turn the switch off and on again. (d) Tap Open Settings, allow notifications in iPhone Settings, and come back. (e) In iPhone Settings, Notifications, the app: choose Deliver Quietly (or reinstall and let a provisional grant stand, if the build asks provisionally), come back. (f) Airplane mode does not stop local scheduling; to see the failure row, use a development build with `scheduleNotificationAsync` made to throw once, then tap Try again. (g) The due-date-only book: read the Month and birthday messages row and the preview. (h) Repeat (a) to (d) with VoiceOver on, then with Reduce Motion on, then at AX5. (i) After the first letter on a fresh install: "Yes, evenings", allow; and on another fresh install, Don't Allow.
+- **Steps:** (a) Never asked: open Settings, Reminders. Read the lines under the switch before touching it. Turn the switch on. (b) Allow. Read the page. Change How often, an evening, the time and Names in notifications, one at a time, pausing a second after each. (c) Fresh install again, turn on, Don't Allow. Tap the switch again. (d) Tap Open Settings, allow notifications in iPhone Settings, and come back. (e) In iPhone Settings, Notifications, the app: choose Deliver Quietly (or reinstall and let a provisional grant stand, if the build asks provisionally), come back. (f) Airplane mode does not stop local scheduling; to see the failure row, use a development build with `scheduleNotificationAsync` made to throw once, then tap Try again. (g) The due-date-only book: read the Month and birthday messages row and the preview. (h) Repeat (a) to (d) with VoiceOver on, then with Reduce Motion on, then at AX5. (i) After the first letter on a fresh install: "Yes, evenings", allow; and on another fresh install, Don't Allow.
 - **Expected:**
-  - (a) "A nudge in the evening, as often as you choose. Never late at night. Only in the evenings you pick, and never late at night. Notifications never show what you write. Names stay off the lock screen unless you turn them on." shows under the switch before any tap. A tap goes straight to the iOS alert: no sheet, and no "A few evenings a week" title anywhere. The switch is already on behind the alert and never flips back.
+  - (a) "A nudge in the evening, as often as you choose. Never late at night. Only in the evenings you pick, and never late at night. Notifications never show what you write. Names stay off the lock screen unless you turn them on." shows under the switch before any tap. A tap goes straight to the iOS alert: no sheet, and no "A few evenings a week" title anywhere. The switch is already on behind the alert and stays on while the alert is up (CDesO-3).
   - (b) Under the switch "Changes save as you go."; How it will look shows a flat card with the words of the next reminder (no name while Names is off; never a picture of an iOS banner); "Next: Tuesday at 8:30 PM." (or the real next day and time) changes with every edit, with a short cross-fade; How often, Which evenings, Time, Month and birthday messages and Names in notifications are all there with no Save button.
-  - (c) The switch stays on; the Notifications are off card with Open Settings shows; Next reads "Not sending yet."; the choices stay editable. Off and on again shows no second alert.
-  - (d) The card collapses, the toast says "Reminders are on. Next: ..." once, and the Next line appears.
+  - (c) Once Don't Allow is tapped, the switch draws off with "Not sending yet." under its title; the Notifications are off card with Open Settings shows below it; How often, Which evenings, Time, Month and birthday messages and Names in notifications stay on screen and can be changed, and the preview and the Next line do not show; with VoiceOver, an edit made while waiting announces "Saved." alone, since there is no Next line. Tapping the switch again shows no second alert, and it settles off again. Reminders stay wanted: allowing notifications in (d) starts them with no other tap.
+  - (d) The card collapses, the switch draws on and "Not sending yet." goes, the toast says "Reminders are on. Next: ..." once, the choices stay as they were set, and the preview and the Next line appear.
   - (e) A line says "iPhone delivers these quietly, to Notification Center only." [unverified until this row is run: Deliver Quietly detection reads allowsDisplayOnLockScreen false, alertStyle none, Notification Center not off and sound not on]. With Notification Center also off, or sounds on, no line shows.
   - (f) "Couldn't set your reminders." with Try again; Try again clears it and the Next line holds.
   - (g) The row reads "Starts once a birth date is added."; the preview is neutral.
   - (h) VoiceOver: after the alert, focus is on the Reminders switch, and "Reminders are on. Next: ..." or "Notifications are off" is spoken; the next swipe lands on the denied card. After each change in (b), "Saved. Next: ..." is spoken once, about half a second after the last change, never as a modal. The preview is one element. Reduce Motion: the choices fade in with no slide and the Next line swaps with no fade. AX5: the preview, the Next line and every help line wrap and never truncate; the time label and the time stack; the evening chips wrap; every target is at least 44 pt.
   - (i) "Yes, evenings" then Allow: the toast "Reminders are on. Next: ..." with Change, which opens Settings, Reminders. Don't Allow: "Notifications are off" with Open Settings.
+- **Build:** (a), (c) and (d) as written here are in builds from develop commit ebfd838c (PR #2249, BL-428) onward; record which build was run.
 - **Record:** S1-47 rows (a) to (i): phone, iOS version, text size, VoiceOver yes or no, Reduce Motion yes or no; pass or fail with the step and what was seen; screenshots with Asha only. Row (e) on whether Deliver Quietly is detected (yes, no).
 
 ### S1-112 Before you begin: the age question and the agreement on one screen (founder decision F2, 8 Nov 2026; LEGAL-REQ-002; branch feat/mobile-before-you-begin)
@@ -645,6 +653,17 @@ VoiceOver on, Reduce Motion on, text size AX5 (Settings > Accessibility > Displa
   - (e) Nothing truncated; the box stays top-aligned beside the wrapping sentence; the links stack; Continue scrolls into reach.
   - (f) Once: "Before you continue", the box, the two links and Continue, with no age question. After the tick it never shows again, and the book is as it was.
 - **Record:** S1-112 rows (a) to (f): phone, iOS version, text size, VoiceOver yes or no, build number, pass or fail; screenshots with Asha only. For (c) and (f), if a Mac is at hand, run `apps/mobile/e2e/bin/inspect-container.sh` on a simulator install for the same steps (two agreement rows after Yes, none after No, no age column). No agreement row content in the record beyond pass or fail.
+
+### S1-135 A reminder at the chosen time, and the same words never twice in a row (NX-10-R1, NX-10-R2; planner test `apps/mobile/test/reminders-planner.test.ts`, "[NX-10-R2]")
+- **Needs:** a TestFlight build, an iPhone SE 3, Asha's book with a birth date, notifications allowed (S1-47 first), Names in notifications off. Five days, one reminder a day, so allow a week. A second pass on the same phone with Names on.
+- **Steps:** (a) Settings, Reminders: choose Every evening and a time 5 minutes from now. Lock the phone and watch the clock. (b) Repeat (a) on four more days at four other times, once with the phone in Do Not Disturb with Focus set to allow the app, and once after changing the phone's time zone in iPhone Settings. (c) Each evening, photograph the lock screen the moment the reminder arrives, then open the app from it. (d) After the fifth reminder, lay the five photographs side by side. (e) Turn Names on and repeat (c) and (d) for three more evenings.
+- **Expected:**
+  - (a) The reminder arrives within 1 minute of the chosen time, on 5 of 5 runs, and the lock screen shows no name and none of Asha's words.
+  - (b) A reminder inside Do Not Disturb waits as Focus rules say; after a time zone change the next one still arrives at the chosen local time, never in quiet hours.
+  - (c) Opening from the reminder lands on Tonight.
+  - (d) No two reminders on consecutive evenings have the same title and body, and none of the same title within 4 evenings. No line counts days, gaps or letters.
+  - (e) With Names on, Asha's name appears in the words and nowhere else on the lock screen; the same no-repeat holds.
+- **Record:** S1-135 rows (a) to (e): phone, iOS version, the chosen time and the arrival time (to the second) for each of the 5 runs, the five lock screen titles in order, Names on or off; pass or fail; screenshots with Asha only. The planner test proves the choice of words over a year; only this row proves the time on a phone.
 
 ### S1-38 Book month card type: the numeral and one left edge (founder report on TestFlight build 1, "18 is merging. Font alignment can be cleaner."; PR #544)
 - **Superseded (9 Nov 2026):** PR #674 removed the month numeral and the lit month card this row checks. Do not run it. S1-151 (a), (f) and (g) check the cover band and the month heading, and `docs/design/screens/BOOK_PAGE.md` is the spec.
@@ -805,7 +824,7 @@ VoiceOver on, Reduce Motion on, text size AX5 (Settings > Accessibility > Displa
 - **Steps:** (a) Fresh install, VoiceOver on, accept Before you begin, sign in with email as H, accept Terms and Agree on the sensitive-data step. Watch every screen until Tonight shows; record the seconds from Agree to Tonight. (b) Open the Book tab and read the top of the list. Go to Tonight and back to the Book. Kill the app, relaunch, open the Book again. (c) Fresh install; sign in as H with the first pull slowed to about 15 seconds; watch the screen from Agree; after it changes, double-tap Try again; when the book shows, open the Book tab. (d) Fresh install; sign in as H and turn airplane mode on right after Agree, before the book shows; wait 5 seconds; turn airplane mode off and touch nothing. (e) Fresh install; sign in as H with the pull blocked; on the screen that follows the 10 seconds double-tap Try another way; record where you land; sign in as N1 and accept the steps. (f) Fresh install; sign in as R; accept the steps. (g) On the phone from (a), open one of Asha's spoken letters in the Book and read the line under its words with VoiceOver; go back and swipe through that letter's card on the Book. Then record one letter on this phone and read its card and its page the same way. (h) On that phone, delete the app and install the build again (a fresh install: Erase everything is not offered on a phone that has signed in, so it cannot clear the line; the store function behind it is covered by `apps/mobile/test/use-new-phone-hook.test.ts`, and on a device only a fresh install empties the phone; the recording made in (g) is kept only on this phone, so deleting the app takes it with it, while its words stay in the account); accept Before you begin; sign in as H again from the Welcome; when the book arrives, open the Book. (i) Repeat (a) and (b) with Larger Text at AX5 and Reduce Motion on; look at the opening screen and the arrival line. (j) Repeat (a) and kill the app from the app switcher while the opening screen shows; relaunch. Then kill it again while the opening screen shows, turn airplane mode on, and relaunch; look for a Continue button on every screen you see and tap it if there is one; after 15 seconds turn airplane mode off; if the screen has not moved on by itself within 10 seconds, double-tap Try again. (k) Precondition first: the consent gate (`my_sync_gate()`) is per account, so H, whose acceptance is current from (a), is shown no Terms sheet on a new phone and this row cannot start. Before it, ask the staging operator to publish a new Terms version (or to confirm that H's acceptance predates the current one); if neither is done, mark (k) not run and say why. Then: fresh install; sign in with email as H and, on the Terms sheet, double-tap Not now; record the screen you land on, its title and body, every button on it, and whether a Continue button is there. Do not wait for anything to move: nothing should. Double-tap Try another way and record where you land (the Welcome), then sign in as H again and double-tap Not now again. From the held screen, open the quiet Export your book link and go back (and Delete account if it is shown; do not delete). Then double-tap Finish setting up; accept the Terms (and Agree on the sensitive-data step if it is shown). Watch every screen from the last Agree until Tonight shows and record the seconds; then open the Book tab and ask the staging operator how many books H holds. Then run it once more with VoiceOver on, from the sign-in to the held screen, and swipe through the held screen from the top to the last button; double-tap Export your book once on it and read what VoiceOver says there.
 - **Expected:**
   - (a) After Agree the screen reads "Opening your book." with the moon drawing; "Your letters are coming across." appears under it once the account has answered (a moment later on a good connection), and not before: no button, no spinner, no count, no percentage. VoiceOver says the heading once and focus is on it. "Who is this book for?" never shows, not for a frame. Tonight shows within 10 seconds (record the seconds). The staging operator sees one book under H, not two.
-  - (b) The first Book shows "Your book is here." in plain muted text above the first month, with no card, icon, button or dismiss; VoiceOver reaches it after the cover band (the title, Read together if shown, Months and Settings) and before the first month. On the next Book view it is gone, and it does not come back after the relaunch. Tonight never shows it.
+  - (b) The first Book shows "Your book is here." in plain muted text above the first month, with no card, icon, button or dismiss; VoiceOver reaches it after the header (the title, Read together if shown, the lens choice if shown, Months and More for this book) and before the first month. On the next Book view it is gone, and it does not come back after the relaunch. Tonight never shows it.
   - (c) After 10 seconds with no book the screen reads "Your book is taking a while." with "Check your connection, then try again.", the envelope drawing and nothing red; Try again is the primary and Try another way the quiet button under it. Try again shows "Opening your book." again. When the book arrives, Tonight, then the Book as in (b).
   - (d) With no connection the screen reads "Opening your book needs a connection." with "Connect to the internet, then tap Try again." and the same two buttons. When the connection returns the opening screen comes back by itself, with no tap, and the book arrives. Nothing says "You are back online."
   - (e) Try another way signs out and lands on the Welcome (Sign in with Apple and Sign in with email): not the child step and not the slow screen. N1 then reaches the promise step and the child step as in S1-203 (a), and nothing of H's book shows.
@@ -835,6 +854,21 @@ VoiceOver on, Reduce Motion on, text size AX5 (Settings > Accessibility > Displa
   - (k) From the code and card R35 (PROPOSED numbers): the catch-up starts after the first frame (`startFindCatchUp` from the root layout) and indexes 200 letters per transaction with a pause between; no JavaScript frame is over 50 ms and all 1,000 rows are there within 3 s of its start; Find answers from the scan meanwhile. While the take is recording the count stays 0; after the take is kept the catch-up runs and the count reaches 1,000.
 - **Record:** S1-205 rows (a) to (j): phone, iOS version, build number and profile; screenshots of the Book header with and without the magnifier, and of Find idle, with results, with no match and (if run) in the failed view, at default size and AX5, light and dark, Asha only; the p95 and the 400 timings for (b), with how the frames were counted; the steady figure, the peak and the index bytes (or the two file sizes) for (c); the exact words VoiceOver said on open, when results appeared, for one whole row, on no match and (if run) on the failed view; the element order from (d); the names listed in (f), or that neither was; the lowest frame rate and the counts in (k); which rows were not run and why.
 - **Update:** `docs/product/prd/02-find.md` sections 5 (R2, R20 and R21 are device rows), 13 and 14 with what the run showed, before the switch turns on in `production`; `docs/design/specs/02-FIND-11nov.md` section 13 (UNVERIFIED); the founder's word list for the `findCopy` lines (`fieldHint` is PROPOSED); the tests in `apps/mobile/test/find-*.test.ts` if a rule changes.
+
+### S1-206 Read from here: the month action, Voice Control, AX5, the letter page row, and Read together opened mid-book (spec `docs/design/specs/13-READ-A-YEAR-TOGETHER-23nov.md` section 5, RYT-06, RYT-07, RYT-08 and RYT-10; RYT-09 and RYT-11 are held by unit tests in `apps/mobile/test/read-from-here.test.ts`; BL-1792, PR #2097)
+- **Needs:** a build with `EXPO_PUBLIC_READ_THE_YEAR=1` (the flag reads only "1"; any other value leaves the feature off). No profile sets it today, so ask the engineer for one from the `preview` alpha. One phone with Asha's book: letters in at least three months, one of those months holding only a private letter, one letter waiting to be read back, and a letter from the second parent (S1-22 set-up). An iPhone SE (3rd generation) is needed for (e) only; the other rows run on the first phone. VoiceOver, Voice Control, Full Keyboard Access and Switch Control are in Settings > Accessibility (paths not checked in this repo).
+- **Steps:** (a) VoiceOver on. Book, Go to a month. Swipe to a month row; swipe up or down through its actions; choose "Read from here". Back; double-tap the same row. Then swipe to the month that holds only a private letter and swipe through its actions. (b) VoiceOver off, Voice Control on. In the Months sheet say "Show names", then "Tap Read from here" on one month; if no name shows, say "Show numbers" and tap the control's number. (c) Full Keyboard Access on: Tab to a month row, then press Tab+Z (the actions menu) and choose "Read from here". Then Switch Control on: scan to the same row and open its actions. (d) Larger Text at AX5 with Bold Text: open the Months sheet. (e) On the SE, set the largest text size below the accessibility sizes: open the Months sheet. (f) Default size: open one of your letters, the other parent's letter, a private letter and a letter waiting to be read back. Look at the "This letter" list on each. (g) VoiceOver on. From a letter in the middle of the book, tap Read from here, with Reduce Motion off and then on. Swipe to the progress hairline at the top and listen; then tap Back one.
+- **Expected:**
+  - (a) From the code: the month row is one element, read as its title and second line (for example "3 months, 2 letters, from Mama"), then its hint, then "Actions available". The actions include "Read from here", and it opens Read together at that month's first playable letter. A double tap still goes to the month in the Book. The month holding only a private letter has no "Read from here" action and no visible control (or, if the Book lists no row for it, record that instead).
+  - (b) UNVERIFIED, the point of this row: the visible control is hidden from VoiceOver, so Voice Control may not show a name for it. A pass is "Tap Read from here", or the control's number, opening Read together at that month. A fail is neither working. A fail is a stop for turning the flag on: spec 13 section 5 then makes the control its own labelled element for everyone.
+  - (c) UNVERIFIED: the actions menu lists "Read from here" with Full Keyboard Access and with Switch Control, and choosing it opens Read together at that month. A fail is the action missing from either menu; record which.
+  - (d) The control sits under the row text, full width, about 8 pt below it (about 24 px on a 3x phone), with no overlap with the next row; nothing is cut short. Record whether it is clear which month each control belongs to.
+  - (e) The control stays beside the row and the month text wraps without being cut short (the tightest layout, about 110 pt of text width by reading the code).
+  - (f) On your own letter, "Read from here" is the first row of "This letter", one line at the default size and about 56 pt tall (about 168 px in a screenshot on a 3x phone), then Change words where offered, then the built rows. On the other parent's letter it is alone in its own section. It is absent on a private letter and on a letter waiting to be read back. Row heights below it are 44 pt (known; B-S08 asks 56).
+  - (g) Read together opens on the chosen letter with no slide from page 1, with Reduce Motion on and off. The screen shows no position text, only the hairline; VoiceOver reads the hairline as "Letter n of m", where m counts the whole book and n is the chosen letter's place in it. VoiceOver is not told the position on open (known, follow-up). Back one goes to the letter before it in the book.
+- **Record:** S1-206 rows (a) to (g): phone, iOS version, build number and profile, text size; what VoiceOver read in (a), and whether the private-only month had the action; pass or fail for (b) and (c), with what Voice Control showed; screenshots of (d), (e) and (f) with Asha only; for (g), the letter it opened on and what VoiceOver read on the hairline. Rows not run say why.
+- **Update:** a fail on (b) goes to the coordinator the same day, before `EXPO_PUBLIC_READ_THE_YEAR` turns on in any profile (`apps/mobile/src/components/book/months-sheet.tsx`, spec 13 section 5).
+- **Not verified:** nothing here has run on a phone. The VoiceOver words in (a) and (g) are what the code suggests; the 110 pt in (e) is read from the code, not measured; the Tab+Z key for the actions menu is from Apple's Full Keyboard Access defaults, not checked here.
 
 ### S1-96 Settings > Privacy, as ruled: the promise first, facts, then controls (CPrivO-5; privacy-settings.md; branch feat/mobile-privacy-page)
 - **Needs:** a TestFlight build of the `testflight` profile (alpha, servers and analytics off) with Asha's book; then Larger Text at AX5 and VoiceOver; dark mode.
@@ -977,17 +1011,18 @@ VoiceOver on, Reduce Motion on, text size AX5 (Settings > Accessibility > Displa
 - **Why a device row:** the word ending is measured from the platform's own line breaks (Text `onTextLayout`) and a hidden copy of the last word, which no Node test runs; VoiceOver order, AX5 wrapping, the bar's cross-fade, the jump cross-fade and the card to page carry are seen only on a phone.
 - **Needs:** a build with this change on iPhone SE 3 and a current iPhone, both light and dark. Asha's book (fictional family only) with (1) one letter this month, spoken, about a minute, from Papa; and (2) a second book seeded with letters in at least 4 months (the dev seed, or write and change the date). For (h), a book with about 400 letters if a fixture build is to hand; otherwise mark (h) NOT RUN.
 - **Steps and expected:**
-  - (a) **One letter.** Open the Book. The cover band is the only lit object: "Asha's book", "17 months" (the age in months only, never "and 2 weeks"), Read together as a full-width button with its icon, the gear at the end of the title row and no row of its own. Under it: "THIS MONTH", the month in words ("17 months") and its dates muted; no numeral, no count, no box around the month. The card, then the quotation-pair mark at the end of the book. No dead space that looks unfinished.
+  - (a) **One letter.** Open the Book. The cover band is the only lit object: "Asha's book", "17 months" (the age in months only, never "and 2 weeks"), Read together as a full-width button with its icon, More for this book (three dots) at the end of the title row and no row of its own; no gear (NS-22-R3, BL-938). Under it: "THIS MONTH", the month in words ("17 months") and its dates muted; no numeral, no count, no box around the month. The card, then the quotation-pair mark at the end of the book. No dead space that looks unfinished.
   - (b) **The excerpt.** Cards show up to three lines; the last visible word is the only thing that fades, and the fade never starts inside a word. Try a letter whose third line ends on a long word, one with a word longer than a line, and an Arabic or Hebrew letter (the fade on the left). Light and dark: the fade's end matches the card exactly, no pale patch. The same ending on Tonight's draft and "A month ago" cards, the saved moment and a held letter (the one EXCERPT_ENDING seam changes them too).
   - (c) **The card's footer.** "From Papa" in italic; "Voice 1:06" with a small waveform glyph at the right; nothing looks like a play button, and tapping the marker opens the letter like the rest of the card.
   - (d) **Card to page (#628).** Open the card: the words grow into the page without a reflow or a jump in the fade, and Back puts them into the card. Repeat at the largest standard text size and at AX3.
-  - (e) **VoiceOver.** From the top: "Asha's book, heading", "17 months", then (two books only) "For Asha", "Read together", "Months" (when shown), "Settings". The rotor's Headings move by month: "This month, 17 months, October 12 to November 11". A card is one element: "From Papa. Sunday, November 1, 2026, 17 months. Voice recording, 1 minute 6 seconds." then every word of the letter. Write down if the gear or the switcher is reached out of this order (they are placed over the space kept for them; iOS may order by position).
-  - (f) **AX5 (Larger Accessibility Sizes at the maximum).** The band stacks: title, age, Read together grown to fit its label, then Months and the gear; card excerpts show two lines and the footer stacks; month headings and dates wrap; nothing truncates anywhere, including the compact month in the bar.
-  - (g) **Scroll and the bar.** Scroll the 4-month book: the inline bar cross-fades in with the title, Months and the gear, and the month at the top under it ("14 months   July 12 to August 11") changes as months pass. Its buttons work only once it is in; VoiceOver does not read it while the band is in view. Reduce Motion on: the bar switches instead of fading. Reduce Transparency or Increase Contrast on: the bar is solid, and the band loses its light for a 1 pt line edge.
+  - (e) **VoiceOver.** From the top: "Asha's book, heading", "17 months", then (two books only) "For Asha", "Read together", the lens choice (when shown), "Months" or "Go to a month" (when shown), "More for this book" (NS-22 fixed order, BL-938). The rotor's Headings move by month: "This month, 17 months, October 12 to November 11". A card is one element: "From Papa. Sunday, November 1, 2026, 17 months. Voice recording, 1 minute 6 seconds." then every word of the letter. Write down if More for this book, Months (or Go to a month) or the switcher is reached out of this order (they are placed over the space kept for them; iOS may order by position).
+  - (f) **AX5 (Larger Accessibility Sizes at the maximum).** The band stacks: title, age, Read together grown to fit its label, then the lens choice, then Months and More for this book on one row that wraps, each 44 pt or more (NS-22-R2); card excerpts show two lines and the footer stacks; month headings and dates wrap; nothing truncates anywhere, including the compact month in the bar.
+  - (g) **Scroll and the bar.** Scroll the 4-month book: the inline bar cross-fades in with the title, Months and More for this book, and the month at the top under it ("14 months   July 12 to August 11") changes as months pass. Its buttons work only once it is in; VoiceOver does not read it while the band is in view. Reduce Motion on: the bar switches instead of fading. Reduce Transparency or Increase Contrast on: the bar is solid, and the band loses its light for a 1 pt line edge.
   - (h) **Months sheet.** Tap Months: "Go to a month" lists only months with letters, newest first, each as "3 letters, from Mama and Papa"; no empty or quiet-only month, no count of months. Choose an old month: the list fades out and back in there, with no animated scroll, the month's heading under the bar. Same with VoiceOver and at AX5 (rows wrap and scroll). On the 400-letter book, from the very top: (h1) jump to the oldest month, and (h2) jump to a month in the middle. Each time the list comes back in (never left blank), with that month's heading just under the bar and its compact month showing that month, not a neighbour; the sheet opens and the jump lands with no visible stall. (h3) Jump while a sync brings or removes letters (servers-on build, the other phone deleting that month's only letter): the list still comes back.
   - (i) **No haptics** anywhere on this page except the long-press menu's `soft`.
   - (j) **Regression.** Delete a letter from its page and Undo on the Book (S36 toast); keep a new letter and see the wash land on its card (5.8 row 5); Settings > Recently deleted lists and restores as before.
-- **Record:** S1-151 rows (a) to (j): phone, iOS version, build number and profile, text size and scheme; pass or fail per row with the step that failed; the VoiceOver order heard in (e) in full; screenshots of (a), (b) and (f) in light and dark, with Asha only.
+  - (k) **The calm header (NS-22, BL-938).** SE 3, default size: the first card's top edge is above the fold with and without the lens choice (R1). AX5 with Bold Text: the first card's top edge is within one screen of scroll (R5). Tap More for this book: the sheet lists Quiet this book, and with two books Hide this book; tap Quiet: the sheet closes and "Asha's book is quiet for you." shows once (2 taps, R3). Open it again: Turn Quiet off is offered and nothing else changed (R7). With two books, tap Hide this book: Me's confirm shows; Cancel changes nothing. Open the sheet and lock the phone: it is closed on return and nothing changed. A book with no letters: title, age and More for this book only (R4). Me opens Settings in one tap, and a link to `/settings` still opens it (R6). Also: with two books, open the Hide confirm and send the app to the background: the confirm is the system alert and stays up on return (expected), and Cancel still changes nothing. Double-tap Quiet fast: the book is quieted once and one toast shows. With VoiceOver on at the default size, swipe from the title: write down whether More for this book is heard after the age and the lens choice (the tree order) or right after the title (iOS ordering by position; the delta's fallback is `experimental_accessibilityOrder`). In the scrolled bar, More for this book opens the same sheet. Record: for (k), the VoiceOver order heard, and the SE 3 screenshots for R1 and R5.
+- **Record:** S1-151 rows (a) to (k): phone, iOS version, build number and profile, text size and scheme; pass or fail per row with the step that failed; the VoiceOver order heard in (e) in full; screenshots of (a), (b) and (f) in light and dark, with Asha only.
 
 ### S1-143 "Put back. Undo" goes away with Change words (QE-02; branch fix/mobile-qe02-stale-put-back)
 - **Needs:** any build with this change; Asha's book; a spoken letter whose Review shows at least one small fix (an "um" works).
@@ -1150,6 +1185,510 @@ PENDING: not merged. Wording from the pull request: "Your words are kept as you 
 
 ---
 
+## Part 1b. 1 Dec and 1.0.1: account and experience items (S1-50 to S1-74)
+
+Written 1 to 8 Nov 2026 by `qa` from the founder's decisions F1 to F11 and PL-1 (`infra/exec-rulings-2026-11-01-account-security.md`; the two council files of 1 Nov, account and experience) and the release map in the experience council's Part 3. Nothing here is built yet: every item is **planned** and runs on the first build that carries the change. The ids start at S1-50 so they cannot meet the S1-38 to S1-4x numbers other branches are adding at the same time.
+
+Every item lists its **Owner** (the agent that builds the change and fixes a failure) and its **Basis** (the decision codes and requirement ids it proves). Automatable halves of the same items are rows in `docs/qa/release-test-catalog.csv` (areas Lock, Before you begin, Where letters live, Your words, Erase, Settings 1 Dec, Reminders 1 Dec, Privacy page, Helplines, Held letters, Plus lines, Memory card, Motion, Prompts, and the rows whose area ends in 1.0.1); each item below names its rows.
+
+Shared setup for every item: the fictional family only (Asha, Mama, Papa); a production-profile build unless the item says otherwise; run on the SE 3 and one current phone (REF), plus the SE 2 (Touch ID, D1 in RELEASE_TEST_PLAN section 3) where an item says Touch ID. "The matrix" means: VoiceOver on (the S1-23 rules: focus, labels, escape), text size AX5, Reduce Motion on, Dark appearance, and Increase Contrast once. "Low storage" means the phone filled as in S1-14 (under 1 GB, then under 50 MB). "Offline" means airplane mode with Wi-Fi off.
+
+### 1 Dec: account items (F1)
+
+If counsel has not approved the Face ID purpose string by Fri 20 Nov, the lock moves to the first 1.0.x and S1-50 to S1-55 run on that build instead (F1 default). S1-56 to S1-61 ship on 1 Dec either way.
+
+### S1-50 App lock: the offer, the page, and when it locks (1 Dec; F1, CPO-2, CISO-1, CDesO-1; F17-REQ-008, F17-REQ-010, F17-REQ-011)
+- **Owner:** mobile (lock), security (policy), content (lines).
+- **Needs:** a build with the lock module; a phone with Face ID and a passcode; the SE 2 or SE 3 for Touch ID; a third phone, or the same phone later, with no passcode set.
+- **Steps:**
+  - (a) Fresh install. Pass Before you begin, set up Asha's book, reach "The book is open". Read the lock offer. Tap Not now. Open Settings: read the App lock row on home and in Privacy.
+  - (b) Fresh install again; at the offer tap Turn on Face ID. Answer the system Face ID permission alert with Allow. Repeat on another install with Don't Allow.
+  - (c) Settings, App lock: turn the switch off, then on. Choose each "Ask again after" value.
+  - (d) Grace, lock on, value "After 1 minute": send the app to the background for 50 s and return; then for 70 s and return. Value "Immediately": background for 2 s and return. Value "After 5 minutes": 4 min 50 s, then 5 min 10 s. Force-quit and cold start under each value.
+  - (e) Inactive never locks, value Immediately: pull down Control Centre and the notification shade; take a screenshot; let a call banner come in and decline it; open the share sheet from Export and leave it open for 2 minutes.
+  - (f) No passcode set: run (a) on the phone with no passcode. Then open Settings, App lock.
+  - (g) Touch ID (SE): run (a) and (b).
+  - (h) The matrix, on the offer card and the App lock page.
+- **Expected:**
+  - (a) The offer shows once, after "The book is open", never before the first letter path. Turn on and Not now have equal weight (same size and style). After Not now nothing is stored as a refusal, the lock is off, and the App lock row reads Off in both places. One setting: changing it in one place changes the other (CDesO-1, tie-break 6).
+  - (b) Allow: success haptic, the toast "Face ID lock is on." and the lock is on. Don't Allow: the lock is on with the passcode, and the line "Face ID is off for {app} in iPhone Settings, so your passcode opens the book." shows ({app} is the name from `packages/brand`). No error haptic.
+  - (c) Turning on and turning off each ask the device first (system sheet with "Confirm it is you to turn on the lock" or "Confirm it is you to turn off the lock"). Cancel leaves the switch where it was. The choices show only while the lock is on; "After 1 minute" is the default.
+  - (d) 50 s: no cover. 70 s: cover. Immediately: cover on any return from the background. 4 min 50 s: no cover; 5 min 10 s: cover. Cold start: cover under every value. No letter, name or child row is drawn before the device says yes (F17-REQ-008).
+  - (e) None of these locks the app; the share sheet stays usable for the whole 2 minutes.
+  - (f) No offer card at all. The App lock switch is disabled with "This iPhone has no passcode. Set one in iPhone Settings, then turn on the lock here."
+  - (g) Every line says Touch ID, not Face ID.
+  - (h) Nothing truncated at AX5 (buttons stack, value under title). VoiceOver reads the offer title first, both buttons as buttons, the switch with its state and the hint "Asks you to confirm it is you first."; each grace choice reads selected or not. Reduce Motion: the card arrives by fade. Dark: every control edge visible.
+- **Record:** S1-50 rows (a) to (h): phone, iOS, text size, VoiceOver yes or no, the measured seconds in (d), pass or fail.
+- **Catalog:** RT-LOCK-01 to 06, RT-LOCK-10, RT-LOCK-13.
+
+### S1-51 Lock screen and the app switcher cover (1 Dec; F1, CISO-1; F17-REQ-008, F17-REQ-009)
+- **Owner:** mobile, design-systems.
+- **Needs:** S1-50 done with the lock on, value Immediately; at least 3 kept letters, one private letter, one draft typed on Write.
+- **Steps:**
+  - (a) On each of Tonight, an open letter, Review with words, Write with typed words, the Book, Read together and Settings: swipe up to the app switcher and hold. Take a screenshot of the switcher each time.
+  - (b) Return from the switcher. Watch the Face ID sheet. Succeed. Time from success to the screen (screen recording at 60 fps).
+  - (c) Return and Cancel the system sheet. Then tap Unlock. Then cancel again and wait 30 s.
+  - (d) The matrix on the lock screen. With VoiceOver, swipe through every element of the cover.
+  - (e) Search Spotlight for "Asha" and for a word from a letter while the app is locked.
+- **Expected:**
+  - (a) Every switcher card shows the cover: the background and the mark only, no letter words, no child name, no age line. It is drawn at once (no fade a snapshot could catch). F17-REQ-009.
+  - (b) The system sheet appears once on its own. Content within 1 s of success; the cover fades out over `fadeMs`; no haptic.
+  - (c) After Cancel only Unlock and the cover remain; the system sheet never reopens by itself, never loops. Unlock opens it again.
+  - (d) VoiceOver: focus on Unlock; hint "Opens the book with Face ID."; the cover reads only the app name. AX5: Unlock fully visible. Reduce Motion: no movement, the fade only. Dark and light: the mark readable, Unlock contrast passes.
+  - (e) Nothing from the app (F17-REQ-007).
+- **Record:** S1-51 rows (a) to (e) with the switcher screenshots (Asha only) and the measured time in (b).
+- **Catalog:** RT-LOCK-02, RT-LOCK-11, RT-LOCK-13.
+
+### S1-52 Face ID fallbacks: lockout, biometrics changed, passcode removed (1 Dec; F1, CISO-1; F17-REQ-008)
+- **Owner:** mobile, security.
+- **Needs:** S1-50 with the lock on; a second face (Alternate Appearance) or a second finger available to enrol; permission to remove the passcode for a few minutes on a test phone.
+- **Steps:**
+  - (a) Fail Face ID on purpose (cover the camera, or another face) until iOS asks for the passcode. Enter it.
+  - (b) Lockout: keep failing until biometrics are locked out (iOS then needs the passcode for Face ID in general).
+  - (c) Biometrics changed: in iOS Settings set up an Alternate Appearance (or add a finger on Touch ID). Return to the app.
+  - (d) Face ID permission turned off for the app in iOS Settings, Face ID and Passcode, Other Apps, after the lock is on. Return.
+  - (e) Passcode removed: iOS Settings, Turn Passcode Off. Return to the app. Then set a passcode again and return.
+  - (f) VoiceOver on during (a) and (e).
+- **Expected:**
+  - (a) The system passcode screen appears; the app never shows a PIN of its own. Entering it opens the book.
+  - (b) The same: passcode, then the book. No app error line, no error haptic.
+  - (c) Record what happens. Expected for 1 Dec: the passcode policy still opens the book; the app shows the "Face ID changed" line only if the native check shipped (CISO-1); without it, no line. Either way the book is never wiped and no letter is lost.
+  - (d) The passcode opens the book and the "Face ID is off for {app}" line shows once.
+  - (e) The lock turns itself off and says once: "The lock is off because this iPhone has no passcode. Set one to turn the lock on again." (F17-U21). Setting a passcode again does not turn the lock back on by itself; the App lock page offers it. Reminders' names row is enabled again only because the lock is off.
+  - (f) The passcode screen and the one-time line are each read once.
+- **Record:** S1-52 rows (a) to (f); for (c) write down exactly what showed.
+- **Catalog:** RT-LOCK-05, RT-LOCK-06.
+
+### S1-53 Never during recording (1 Dec; F1; security.md 2; F17-U23, F17-REQ-008)
+- **Owner:** mobile.
+- **Needs:** lock on, value Immediately; English words on the phone.
+- **Steps:**
+  - (a) Speak, talk for 20 s, press the side button to lock the iPhone for 60 s, unlock the phone, carry on talking, Finish.
+  - (b) Speak, go to the Home Screen for 2 minutes, come back, Finish.
+  - (c) Speak, then receive a phone call (second phone) and answer it; hang up after 30 s; return.
+  - (d) Speak, then pause and resume twice, then Finish; feel for haptics.
+  - (e) Speak for 2 minutes with Low Power Mode on and the lock on; Finish; keep the letter.
+  - (f) Type on Write, send the app to the background for 2 minutes mid-sentence, return.
+- **Expected:**
+  - (a), (b) No cover appears while capture runs; the recording keeps going and the clock is right; after Finish the lock applies at the next return from the background (or at once if the grace has passed, per the policy row in RT-LOCK-03). The take is whole.
+  - (c) The take is kept (LEGAL-REQ-011 behaviour unchanged); the cover is drawn while inactive; after unlock the app is on Review with the saved take (F17-U23).
+  - (d) No haptic of the lock lands between start and stop, and no pause or resume tick (motion step 2).
+  - (e) The letter keeps with its words.
+  - (f) The cover shows on return; after unlock Write has every word typed and the caret at the end (S1-36 (h) still holds).
+- **Record:** S1-53 rows (a) to (f): take length against the clock, pass or fail.
+- **Catalog:** RT-LOCK-03.
+
+### S1-54 Export asks again (1 Dec; F1; security backlog 2; LEGAL-REQ-034)
+- **Owner:** mobile, security.
+- **Needs:** lock on; 5 letters with recordings.
+- **Steps:**
+  - (a) Settings, Export your book. Succeed at the system sheet. Save to Files.
+  - (b) Export again and Cancel the system sheet.
+  - (c) Export with the share sheet left open for 3 minutes (value Immediately), then save.
+  - (d) Turn the lock off; Export.
+  - (e) Low storage: export with under 50 MB free, after the device says yes.
+  - (f) Offline: export.
+  - (g) The matrix on the reason sheet and the Export screen.
+- **Expected:**
+  - (a) The system sheet reads "Confirm it is you to export your book" before any ZIP is built; then the share sheet. The ZIP opens on a Mac (S1-21).
+  - (b) Cancel builds no ZIP, leaves nothing in the cache, shows no error.
+  - (c) No lock while the share sheet is open; the save works.
+  - (d) No system sheet; Export works as today.
+  - (e) The existing low-space failure names its cause and offers Export again; nothing half-written is left.
+  - (f) Export needs no network and works.
+  - (g) VoiceOver reads the reason; nothing truncated at AX5.
+- **Record:** S1-54 rows (a) to (g).
+- **Catalog:** RT-LOCK-07.
+
+### S1-55 Lock and reminders: names hidden, opening from a notification (1 Dec; F1; F17-REQ-015, LEGAL-REQ-054; F17-U22)
+- **Owner:** mobile.
+- **Needs:** reminders on with "Names in notifications" on; a reminder time 2 minutes ahead; then lock on.
+- **Steps:**
+  - (a) Turn the lock on. Open Settings, Reminders.
+  - (b) Wait for the reminder on the Lock Screen and in Notification Centre. Read it.
+  - (c) Tap it with the app killed, then with the app in the background.
+  - (d) Turn the lock off and wait for the next reminder.
+- **Expected:**
+  - (a) "Names in notifications" reads off and cannot be changed, with "Names stay hidden while App lock is on." The App lock page footer reads "When the lock is on, reminders never show a name."
+  - (b) No child name and no letter words in title or body (F17-REQ-015, LEGAL-REQ-054).
+  - (c) Cover first; after unlock the app opens where the reminder points (F17-U22).
+  - (d) The parent's earlier choice (names on) returns; the reminder may carry the name.
+- **Record:** S1-55 rows (a) to (d), a Lock Screen screenshot (Asha fixture).
+- **Catalog:** RT-LOCK-08, RT-RMD-07.
+
+### S1-56 Before you begin: the age question, the unticked box, the No path (1 Dec; F2, CCO-6, CLO-4, CPrivO-3; LEGAL-REQ-002, LEGAL-REQ-001; D-026)
+- **Owner:** mobile, content; legal reads the result (counsel Q-A to Q-C).
+- **D-169 keeps:** the first-run order as built and no public timing promise (BL-1706 and BL-1707 deferred); this row checks the gate as built, not a reordered path.
+- **Needs:** fresh installs; a second phone or reinstall for the No path; a TestFlight build 1 install that already passed the old gate, for (h).
+- **Steps:**
+  - (a) Fresh install, open. Read the screen without touching it.
+  - (b) Tap Continue with nothing chosen.
+  - (c) Tap Yes, leave the box unticked, tap Continue.
+  - (d) Tick the box, tap Continue.
+  - (e) Fresh install: tap No, tick the box, Continue. Relaunch. Move the clock 23 h, then 25 h, relaunch each time.
+  - (f) Fresh install: tap No with the box unticked, Continue.
+  - (g) Fresh install: tap the Terms link, come back; tap the Privacy link, come back. Then offline, tap each link.
+  - (h) Update the build 1 install that passed the old gate to this build.
+  - (i) The matrix. VoiceOver: swipe the whole screen in order.
+- **Expected:**
+  - (a) "Are you 18 or older?", Yes and No with neither selected, the box unticked, both links, Continue enabled.
+  - (b) "Choose Yes or No." above Continue, announced; nothing stored.
+  - (c) "Check the box to continue." above Continue; focus moves to the box; nothing stored (no `ageGate.passed`, no Terms row).
+  - (d) Welcome follows. Stored: `ageGate.passed` as a boolean with no time, and one local Terms row (version, time, surface, app version, text hash) that is never logged (RT-BYB-03 proves the record).
+  - (e) The stop screen (`ageGate.stopTitle`, "{app} is currently for adults 18 and over") whatever the box said; at 23 h still stopped; at 25 h "I answered by mistake" shows (D-026). Nothing but the stop time is stored.
+  - (f) Same as (e).
+  - (g) Each link opens the in-app browser and returns to the screen with the answer and the box as they were. Offline, the browser shows its own error; the screen state is kept; Continue still works without a network.
+  - (h) The one-time agreement screen (title "Before you continue") with only the box and Continue; the age is not asked again. If counsel Q-C has not answered by the build, record that this screen is absent and file it.
+  - (i) VoiceOver order: question (heading), Yes, No, the box ("checkbox, not checked", then "checked"), Terms link, Privacy link, the reason line when shown (read as it appears), Continue. Each link has the hint "Opens in a browser inside the app." The box row is at least 44 pt tall. AX5: nothing truncated, Continue reachable by scroll. Reduce Motion: the reason line fades only. Dark: the box edge visible (3:1).
+- **Record:** S1-56 rows (a) to (i), with screenshots of (a), (c), (e).
+- **Catalog:** RT-BYB-01 to RT-BYB-07.
+
+### S1-57 Where your letters live (1 Dec; F1, F4, CPrivO-4, CCO-8, CLO-5; LEGAL-REQ-044; D-033, D-126)
+- **Owner:** mobile, content, privacy.
+- **Needs:** a book with 5 letters, one recording without a letter and one recording that may not play (S1-31's seed), no export yet; the DL-03 restore drill result.
+- **Steps:**
+  - (a) Settings, Where your letters live. Read every line.
+  - (b) Tap How to check.
+  - (c) Tap Export your book, finish an export, come back.
+  - (d) Remove the orphan and the unplayable recording (or use a book with none) and come back.
+  - (e) Offline: open the page and tap How to check.
+  - (f) The matrix.
+- **Expected:**
+  - (a) "On this phone": "Your letters and recordings are kept on this iPhone." The iPhone backup row reads "Includes your letters and recordings, if iCloud Backup is on." only if DL-03 passed; if DL-03 failed or did not run, it reads "Includes your recordings, if iCloud Backup is on." (CCO-8). The export row reads "Save a copy any time." and the nudge shows. "Encrypted backup: Not in this version". The footer: "Your iPhone backup brings the book to a new iPhone. An export is a copy to open and keep. We hold no copy." No "lost", "stolen", "coming" or "coming soon" anywhere. No On or Off is shown for iCloud Backup (the app cannot read it). Erase everything on this phone is the last row and is not the large button.
+  - (b) Apple's help page opens in the in-app browser.
+  - (c) "Last export: {date}" with today's date; the nudge is gone.
+  - (d) The two rows are gone when their counts are 0.
+  - (e) The page renders fully; How to check shows the browser's own error.
+  - (f) VoiceOver reads each row with its value; How to check has the hint "Opens Apple's help page."; AX5 stacks value under title, nothing truncated; Dark readable.
+- **Record:** S1-57 rows (a) to (f) and which backup line showed, with the DL-03 result.
+- **Catalog:** RT-WLL-01 to RT-WLL-04.
+
+### S1-58 Your words: two choices, one meaning (1 Dec; F1, CDesO-1; D-086)
+- **Owner:** mobile, content.
+- **Needs:** English words on the phone; a phone upgraded from a build that had the "Word for word" switch Off, and one with it On.
+- **Steps:**
+  - (a) Settings, Your words. Read the page.
+  - (b) Choose "Exactly as said". Speak a letter with an um and a repeat ("Asha, um, you you held the spoon").
+  - (c) Choose "Small fixes, marked". Speak the same letter.
+  - (d) Open a letter kept before the change.
+  - (e) On each upgraded phone, open Your words first.
+  - (f) The matrix.
+- **Expected:**
+  - (a) Two choices, each with one line; the example sentence in letter type with one marked fix; the footer "Either way, we never rewrite your words."
+  - (b) Review shows every um and repeat, no marks.
+  - (c) Review shows the fixes marked, each with Put it back.
+  - (d) Unchanged: the setting never touches kept letters or `raw_transcript`.
+  - (e) The old switch's value is the selected choice (On is "Small fixes, marked", Off is "Exactly as said").
+  - (f) VoiceOver reads each choice as selected or not and announces the change; tap haptic once; AX5 nothing truncated; Dark readable.
+- **Record:** S1-58 rows (a) to (f).
+- **Catalog:** RT-YWD-01, RT-YWD-02.
+
+### S1-59 Erase everything on this phone, two steps (1 Dec; F1, CPrivO-1, NAQ-2; WP-F17-15; F17-REQ-012 pattern)
+- **Owner:** mobile, data-architect, content.
+- **Needs:** a build with PR #520 (or its successor); a book with 2 children, 10 letters with recordings, 1 draft, reminders on, the lock on, Appearance Dark, an export done; a second install with no passcode for (g).
+- **Steps:**
+  - (a) Where your letters live, Erase everything on this phone. Read step 1. Tap Export your book, then come back.
+  - (b) Tap Erase everything; at the dialog tap Cancel.
+  - (c) Again; at the dialog tap Erase; at the device sheet Cancel.
+  - (d) Again; Erase; succeed at the device sheet. Watch the screen to the end.
+  - (e) After (d): check Settings (it should be first run), iOS Settings, General, iPhone Storage for the app's size, Notification Centre for scheduled reminders the next evening, and Files for the export.
+  - (f) Kill the app during "Erasing" (second run of (d)); relaunch.
+  - (g) No passcode on the phone: run (d).
+  - (h) Low storage: run (d) under 50 MB free.
+  - (i) The matrix on both steps and the Erasing screen.
+- **Expected:**
+  - (a) "This removes every book, letter and recording from this iPhone, and your settings. We hold no copy." "Save a copy first?" with Export your book; Export opens and returns here.
+  - (b), (c) Nothing is erased; every letter, setting and reminder is still there.
+  - (d) The dialog "Erase everything on this phone?" with "This cannot be undone.", Erase second and never the default, warning haptic; then the device sheet "Confirm it is you to erase everything on this phone"; then "Erasing" with no way out; then Before you begin, with "Everything on this phone is erased." announced.
+  - (e) No letters, children, drafts or recordings; the app's Documents size is back to the install size plus any kept speech model (record whether models are kept); no reminder arrives; the lock is off; Appearance is back to System; the export in Files is untouched.
+  - (f) On relaunch the erase finishes or "Erasing did not finish. Try again." shows; never a half book with letters missing their recordings.
+  - (g) Record what the device step does with no passcode (security 2 has no rule for it). Expected and to confirm with security: the two in-app steps still guard it; the erase never runs without both.
+  - (h) The erase completes (erasing frees space).
+  - (i) VoiceOver: the step 1 title is a heading; the dialog's buttons read in order with Erase last; AX5: Export your book comes first and nothing truncates; Reduce Motion: no slide; Dark: the destructive colour has words and an icon, not colour alone.
+- **Record:** S1-59 rows (a) to (i), the app size before and after.
+- **Catalog:** RT-ERS-01 to RT-ERS-05.
+
+### S1-60 Settings, regrouped (1 Dec; F1, CDesO-1, CDesO-2, CCO-9, CLO-5; LEGAL-REQ-062)
+- **Owner:** mobile, content.
+- **Needs:** one child; then two children; Plus off, then Plus on (sandbox) for the header value.
+- **Steps:**
+  - (a) Open Settings. Count the rows. Read the header card and each group heading.
+  - (b) Tap the header card.
+  - (c) Open Legal; open each of Terms of Service, Privacy Policy and Licenses.
+  - (d) Read the About group and the last line.
+  - (e) Add a second child; read Children.
+  - (f) Storage: read the page with one language; start a second language download; go offline mid-download; remove a language.
+  - (g) Look for Delete account and the old Recordings row.
+  - (h) The matrix, and from each way in to Settings (the Me tab, a content link, Add a child), the back chevron (S1-23 V-10 still holds).
+- **Expected:**
+  - (a) Header card: "Mama", "On this phone", trailing "Free". Groups: Children; Writing (Spoken language, Your words, Reminders, Appearance); Your letters (Where your letters live, Export your book, Recently deleted, Storage); Privacy and security (App lock, Privacy); Help and legal (Help, If you are struggling, Legal); About. 13 rows with one child in build 1.
+  - (b) Plan opens in one tap (CCO-9: "Settings, Plan" stays true).
+  - (c) Each opens its page; Licenses scrolls (S1-30).
+  - (d) Version reads `{version} ({build})` with the build from the binary; "early" appears once, in the registered note (CLO-5); the last line is "Made with care in California" with the heart icon hidden from VoiceOver (CDesO-2).
+  - (e) Both children listed with Add a child.
+  - (f) "Space used" with one row per language and its size; no row reads "All languages, Speech model"; the shared detector is in the language's size and, with two languages, the footer "Includes {size} shared by all languages."; the download shows its progress in place of the size; offline shows "Downloads need a connection. Try again once you are online."; Remove asks "Remove English from this phone?" and letters stay. Language download is offered only here.
+  - (g) Neither appears in build 1.
+  - (h) VoiceOver: the header card is one element ("Mama. On this phone. Plan, Free", hint "Opens Plan."); group headings are headings; AX5 values stack under titles, nothing truncates; Dark readable.
+- **Record:** S1-60 rows (a) to (h), the row count, a screenshot of home at default size and at AX5.
+- **Catalog:** RT-SIA-01 to RT-SIA-05.
+
+### S1-61 Reminders without the pre-sheet: all 11 states (1 Dec; CDesO-3, CCO-10, CPO-3; LEGAL-REQ-007, LEGAL-REQ-054; M13 rules 1 to 3)
+- **Owner:** mobile, content.
+- **Needs:** one install that has never asked for notifications (state 1), reset between runs by deleting and reinstalling; a book with a birth date and one without; a second phone where Deliver Quietly can be set.
+- **Steps and expected, one per state** (the table in `reminders-settings.md` 2):
+  - (1) **Never asked.** Open Settings, Reminders. Expected: switch off; the footer lines visible before touching anything ("Notifications never show what you write." among them, CCO-10). Tap the switch: the iOS alert comes straight away, no sheet of ours.
+  - (2) **Allowed.** Allow. Expected: the switch stays on; choices appear under it; "Changes save as you go."; the preview card with real words and no name; "Next: {day} at {time}". Change the time: the Next line changes (cross-fade) and VoiceOver says "Saved. Next: {day} at {time}." once, after the last change.
+  - (3) **Denied now.** Reinstall, tap the switch, Don't Allow. Expected: the switch stays on behind the alert, then draws off with "Not sending yet." under its title; the card "Notifications are off" with Open Settings below it; the choices stay on screen and can be changed; no preview and no Next line. Reminders stay wanted, so (5) starts them with no other tap.
+  - (4) **Denied before.** Leave and come back. Expected: the same as (3), and no alert: the switch off with "Not sending yet.", the card with Open Settings, the choices on screen and editable, no preview and no Next line. Tapping the switch shows no alert, and it settles off again.
+  - (5) **Back from iPhone Settings.** Tap Open Settings, allow, return. Expected: "Reminders are on." once; the card collapses; the switch draws on, "Not sending yet." goes and the choices stay as they were set; the preview and the Next line appear and the Next line is announced.
+  - (6) **Provisional or Deliver Quietly.** In iOS Settings set the app to Deliver Quietly. Expected: counted as allowed; a note that they skip the Lock Screen (record whether it matches what iOS does).
+  - (7) **Scheduling failure.** Not reachable by hand on a healthy phone; proved by RT-RMD-05. On the phone, record that no failure line shows when scheduling works.
+  - (8) **No name or birth date.** On the book without a birth date. Expected: the preview is neutral; the month row reads "Starts once a birth date is added."
+  - (9) **Reduce Motion.** Change the time and the cadence. Expected: fades only, no layout slide.
+  - (10) **AX5.** Expected: preview, Next and help wrap, never truncate; the time row stacks; the evening chips wrap; every target at least 44 pt.
+  - (11) **VoiceOver after the alert.** With VoiceOver, run (1) to (3). Expected: focus stays on the switch after the alert; the result is announced; the denied card is next in swipe order.
+  - Also: (12) Dark mode on every state above; (13) the card after the first letter: "Yes, evenings" raises the alert then the toast "Reminders are on. Next: {day} at {time}." with Change; "Pick a time" opens this page with the switch on; denied shows "Notifications are off" with Open Settings; (14) offline: every state works (local only, M13 rule 1); (15) lock on: names off and disabled (S1-55).
+- **Build:** (3), (4) and (5) as written here are in builds from develop commit ebfd838c (PR #2249, BL-428) onward; record which build was run. The same off switch and "Not sending yet." show, without the card, while iOS has not been answered yet and reminders are wanted (`remindersWaitingForPermission`); record it if seen.
+- **Record:** S1-61 rows (1) to (15): pass or fail, the Next line text, a screenshot of (2) and (3).
+- **Catalog:** RT-RMD-01 to RT-RMD-08.
+
+### S1-62 Privacy page: three sections, every claim true (1 Dec; CPrivO-5, CPrivO-1, NAQ-2; LEGAL-REQ-044; D-061, D-095)
+- **Owner:** privacy, mobile, content.
+- **Needs:** the lock off, then on; the App Privacy Report on (iOS Settings, Privacy and Security).
+- **Steps:**
+  - (a) Settings, Privacy, lock off. Read every line top to bottom.
+  - (b) Turn the lock on; read "Who can see it" again.
+  - (c) Tap each row: Names in notifications, App lock, Export your book, Recently deleted, Erase everything, Privacy Policy, Terms of Service.
+  - (d) After a session with first run, a letter and an export, open the App Privacy Report for the app.
+  - (e) The matrix.
+- **Expected:**
+  - (a) The promise word for word at the top (D-061), plain text, no lock or shield icons. "Where your book is kept": "Your letters and recordings are kept on this phone and in your iPhone's own backup, if you use one. They are not sent to us."; "Your speech is written down on this phone."; "This version collects no usage or crash reports." "Who can see it" with the lock off: "Anyone who can unlock this iPhone can open the book." Never "Only you". "Notifications never show the words of a letter." "What you can do": Export, Recently deleted, Erase everything. No "yet" anywhere. Footer "Private by default. Never sold, never used for ads."
+  - (b) "You, after Face ID or your passcode." (Touch ID variant on the SE).
+  - (c) Each opens its page; Names in notifications opens Reminders.
+  - (d) No network contact by the app except the in-app browser pages opened in (c) and the speech model host (RT-PRV-01).
+  - (e) VoiceOver reads section headings as headings; AX5 nothing truncated; Dark readable.
+- **Record:** S1-62 rows (a) to (e) and the App Privacy Report screenshot.
+- **Catalog:** RT-PRP-01 to RT-PRP-05.
+
+### S1-63 If you are struggling: lines for the phone's region (1 Dec; CCO-11; F20-REQ-001, F20-REQ-002, F20-REQ-003, F20-REQ-005; struggling-page.md 2 and 3)
+- **Owner:** mobile, content, support; the founder ticks FT-36.
+- **Needs:** a phone with a SIM; an iPad or a phone with no SIM (D10); iOS Settings, General, Language and Region to change the region. Do not complete a call or text: cancel at the Phone or Messages screen.
+- **Steps:**
+  - (a) Region United States. Open the page.
+  - (b) Tap Call on each line; cancel. Tap Text on each line that has one; cancel.
+  - (c) Change the region to Canada, United Kingdom, Ireland, Australia, New Zealand and India in turn; open the page each time.
+  - (d) Change the region to Germany.
+  - (e) Tap "Lines in other countries".
+  - (f) On the iPad, tap Call.
+  - (g) Offline, open the page.
+  - (h) The matrix.
+- **Expected:**
+  - (a) The emergency line first ("In danger right now?" with Call 911), then NMMH, 988 and PSI, each with Call and Text, then "Lines in other countries", then "Nothing on this page is recorded or sent."
+  - (b) Each opens Phone or Messages with the number filled in and never dials or sends by itself.
+  - (c) Each region shows its own emergency number and only the lines whose source and `verifiedOn` exist in the table; a line that was not verified is not shown (CCO-11 holds unread lines: PANDA, Canada's cost).
+  - (d) "Call your local emergency number." and "Find a free helpline near you", which opens findahelpline.com in the in-app browser.
+  - (e) The regions listed, each with its lines.
+  - (f) "Number copied" shows and the number is on the clipboard (F20-REQ-005).
+  - (g) The page renders; the phone and copy actions work; only the directory link needs a network.
+  - (h) VoiceOver reads each line's name and how (call, text, hours); the emergency line first; AX5 the buttons stack; Dark readable.
+- **Record:** S1-63 rows (a) to (h), the region list checked, and the release date for F20-REQ-003.
+- **Catalog:** RT-HLP-01 to RT-HLP-05.
+
+### 1 Dec: experience items (F5, F6, F11)
+
+### S1-64 Held letters readable, playable, exportable (1 Dec, P0; PL-2, F5, CCO-12; F14-REQ-039 device half)
+- **Owner:** payments, mobile; qa signs the hash check.
+- **Needs:** a production-profile TestFlight build (Plus on, sandbox tester with no Plus; S1-37 (b)); a Mac with `shasum`.
+- **Steps:**
+  - (a) Keep 2 letters. Speak a third, keep: at the Keep sheet tap Keep it here for now. Type a fourth and hold it the same way.
+  - (b) Open each held letter from Tonight.
+  - (c) Play the held spoken letter to the end; scrub; play again offline.
+  - (d) Export your book. AirDrop the ZIP to the Mac. Unzip. Compare `shasum -a 256` of each held recording and text file with the manifest.
+  - (e) Offline: export again.
+  - (f) Buy Plus in the sandbox; let it lapse (sandbox renewal times); after the lapse open, play and export the held letters again.
+  - (g) Low storage: export with the held letters.
+  - (h) Read the held note on the Keep sheet.
+  - (i) The matrix on the held letter page.
+- **Expected:**
+  - (a) Both held letters stay on Tonight; nothing is lost.
+  - (b) A read-only page with the words and, for the spoken letter, the player. No edit, no way to keep it into the book without Plus.
+  - (c) Plays fully online and offline.
+  - (d) The ZIP has a `waiting/` folder with 2 text files and 1 recording (the typed letter has none); every hash equals the manifest and the originals (F14-REQ-039).
+  - (e) Same ZIP contents offline.
+  - (f) After the lapse every held and kept letter still opens, plays and exports.
+  - (g) The low-space failure names its cause; nothing is half-written.
+  - (h) "This letter is safe on this phone. You can read it, play it and export it, and keep it whenever you like." Only if (d) passed; if PL-2 slips, the note does not say "export" (F5 default, CCO-12).
+  - (i) VoiceOver reads the held page title, the words in full and the player state; AX5 never truncates letter text (D-027); Reduce Motion fade only; Dark readable.
+- **Record:** S1-64 rows (a) to (i), the hash list (file names and hashes only, no letter text).
+- **Catalog:** RT-HELD-01 to RT-HELD-05.
+
+### S1-65 Plus lines and status, and the Tonight line after the allowance (1 Dec; F5, CDesO-6, CBO-1, CLO-6; PL-3, PL-4, PL-5, PL-8; F14-REQ-040, F14-REQ-018)
+- **Owner:** payments, content, mobile.
+- **D-169 keeps:** the existing free-slot text; BL-1806 is deferred, so no new Delete-confirm line is expected in 1.0 and none is a failure to find.
+- **Needs:** production-profile build; sandbox testers: one with no Plus, one subscribing, one in a Family Sharing group with Plus.
+- **Steps:**
+  - (a) Fresh install: read Welcome.
+  - (b) Keep letter 1; open Settings. Keep letter 2; watch the Book.
+  - (c) Before letter 3: open Tonight and Write.
+  - (d) Open Settings, Plan, without tapping anything else.
+  - (e) Subscribe (sandbox); open Tonight, Write, Settings, Plan.
+  - (f) Let the subscription lapse; open Plan and Tonight.
+  - (g) Family Sharing tester: Settings header and Plan.
+  - (h) The matrix on Plan and on the Tonight line.
+- **Expected:**
+  - (a) "Your first two letters are free. After that, Plus keeps the book growing. Reading, listening and your copy stay free." No price, no trial length.
+  - (b) Header trailing value "Free"; Plan help "Two letters free, then Plus to keep adding." After letter 2, once: "That was your second free letter. Whenever you are ready, Plus keeps the book growing." Not on letter 1, not again.
+  - (c) One standing line on Tonight (above Speak) and on Write: "Adding new letters to the book needs Plus. Recording, reading and export are always free." No number, no button, no "{count} letters waiting". Before letter 2 is kept the line is absent.
+  - (d) "What Plus includes" readable before Apple's sheet opens; Manage, Restore, Redeem, Refund, Save a copy; no countdown, no save offer, no "Are you sure?".
+  - (e) Header "Plus"; the Tonight and Write line gone; Plan shows the plan name and "Free until {date}" or "Renews on {date}".
+  - (f) Plan: "Plus ended on {date}. Every letter you kept is still yours." and no sales sentence; header "Free"; the Tonight line back.
+  - (g) Header "Plus, shared"; "Shared with you through Apple Family Sharing"; no Manage or Refund.
+  - (h) No digit in any header value; VoiceOver reads the header value; AX5 nothing truncated; Dark readable.
+- **Record:** S1-65 rows (a) to (h), screenshots of (c), (d), (f).
+- **Catalog:** RT-PLN-01 to RT-PLN-06.
+
+### S1-66 The memory card: Not today and the Settings switch (1 Dec; F6, CDesO-5, CR-43 as ruled in the experience council)
+- **Owner:** mobile, design-systems.
+- **Needs:** a book with a kept letter dated 30 days ago (letter date set on the phone, or the phone's date moved forward 30 days with automatic time off); one recording on that letter.
+- **Steps:**
+  - (a) Cold launch. Read Tonight.
+  - (b) Tap Not today on the card.
+  - (c) Send to the background, return; force-quit and cold launch the same day.
+  - (d) Move the date one day on; cold launch.
+  - (e) Settings: turn "Memories on Tonight" off; go back to Tonight; cold launch. Turn it on again.
+  - (f) Open the card; play the recording.
+  - (g) Leave the app open across midnight into a day when a memory qualifies; return without a cold launch; then cold launch.
+  - (h) The matrix on the card.
+- **Expected:**
+  - (a) The card "A month ago" with the letter's first lines (fade on a whole word, no ellipsis), and a 44 pt Not today.
+  - (b) The card leaves; nothing replaces it; soft haptic; VoiceOver announces it once.
+  - (c) The card stays gone all that day (a local per-date flag).
+  - (d) The card may show again if a letter qualifies.
+  - (e) Off: no card on any day. On: cards return. The switch is on by default.
+  - (f) The letter opens; Listen never starts on its own (CDesO-5); no music, no Ken Burns, no drawing.
+  - (g) Without a cold launch nothing pops in; the card enters only in the cold-launch stagger.
+  - (h) VoiceOver: the card is one element with the kicker, author and date, hint "Opens the memory", and a custom action Not today; the x is also its own button. AX5: Not today becomes a text row; nothing truncates. Reduce Motion: fade only, the space closes at once. Dark: the kicker passes 4.5:1.
+- **Record:** S1-66 rows (a) to (h).
+- **Catalog:** RT-MEM-01 to RT-MEM-05.
+
+### S1-67 Motion fixes, the late November checklist (1 Dec; CDesO-8, F11; motion.md 3 and 4)
+- **Owner:** design-systems, mobile.
+- **Needs:** the SE 3 (simulated, D-172; Instruments readings from it are labelled "simulated" and are not SE 3 evidence) and a 120 Hz Pro (a real phone); both themes; Xcode Instruments on a Mac.
+- **Steps:**
+  - (a) Book: open a letter, then Back, ten times.
+  - (b) Tonight: tap Speak; feel for haptics until the clock runs. In Listen, pause and resume twice in a 2-minute take; Finish.
+  - (c) Instruments, Energy Log and Time Profiler: a 10-minute take on the SE 3.
+  - (d) Force-quit; cold launch; watch the splash become Tonight (screen recording).
+  - (e) Watch every `ProgressLine` (download, export, Review's words) in light and dark.
+  - (f) Press Another thought 10 times quickly.
+  - (g) Instruments, Animation Hitches: the five moments (launch, start listening, keeping, opening a letter, a memory).
+  - (h) Repeat (a), (b), (d), (f) with Reduce Motion, Reduce Transparency, AX5, VoiceOver and Low Power Mode, one at a time.
+  - (i) If `PressableFeedback` merged by 20 Nov: press every control on Tonight, Book, Settings; with Reduce Motion.
+- **Expected:**
+  - (a) The paper grows from the card (`cardToPage`); never a slide and a grow together; the card's words travel whole; VoiceOver lands on the dateline.
+  - (b) One light tick at start, one at Finish, none between (no pause or resume tick).
+  - (c) Listen does not re-render at 20 Hz (record renders per second before and after); energy impact no worse than before the fix.
+  - (d) The splash fades into Tonight; no cut, no flash; dark and light.
+  - (e) The track is visible (3:1 both themes); no number or percent on the line; the line never says "still" while work is moving.
+  - (f) The prompt stays legible; never two prompts at once; one tap haptic each.
+  - (g) No hitch over one frame; hitch ratio under 5 ms/s.
+  - (h) Reduce Motion: the hand-off fade, no travel; Low Power Mode: motion coherent, haptics muted by iOS; AX5 and VoiceOver: nothing lost.
+  - (i) Every press answers within one frame; Reduce Motion an opacity dip only.
+- **Record:** S1-67 rows (a) to (i), Instruments numbers, the two screen recordings.
+- **Catalog:** RT-MOT-01 to RT-MOT-07.
+
+### S1-68 Pregnancy prompts, the wait lines, drawings and what is gone (1 Dec; CPO-7, CDesO-7, CMO-1; F13-REQ-008; BL-535)
+- **Owner:** content, mobile.
+- **Needs:** a book set up before the birth (due date only); a fresh install on a phone with no speech model; a book with 10 kept letters.
+- **Steps:**
+  - (a) Pre-birth book: open Tonight on 14 evenings (move the date), and press Another thought 5 times each evening. Write down the keys or the lines shown.
+  - (b) Fresh install: speak a first letter while the speech model downloads; read the wait and Review state lines.
+  - (c) Keep letter 10 and letter 11.
+  - (d) Look at each screen with a drawing (the reuses `envelopeOpen` and `readingLamp`, if merged by 20 Nov).
+  - (e) The matrix on (a) and (b).
+- **Expected:**
+  - (a) Only `before` prompts; at least 12 different ones over the fortnight; none mentions a due date, weeks, labour or a countdown (F13-REQ-008).
+  - (b) Only the lines in `wait-content.md` 1 and 2; no time estimate; nothing that says it works offline or in the background (both unverified).
+  - (c) No count moment ("10 letters.") anywhere: no toast, no screen, no badge (CPO-7).
+  - (d) One drawing per screen at most; never on a control, Plus, the letter page or a notification.
+  - (e) VoiceOver reads each line once; AX5 nothing truncated; Dark readable.
+- **Record:** S1-68 rows (a) to (e) with the list of prompt keys seen.
+- **Catalog:** RT-PRM-01, RT-PRM-02, RT-CNT-01, RT-WAIT-01, RT-DRW-01.
+
+### 1.0.1 items (release map, F11)
+
+### S1-69 Tonight 1.0.1: one question, one card or nothing, the closure line, dayparts (1.0.1; CDesO-4, F6, CPO-8; CR-43)
+- **Owner:** mobile, content, product.
+- **Needs:** books for each state: first day; a waiting draft and a second draft; a month-day; a memory-eligible letter; none of these (thought or empty); after 5 days away. Phone clock moved for 9 AM, 7 PM and 10 PM.
+- **Steps:**
+  - (a) Open Tonight in each state at 7 PM.
+  - (b) Keep a letter; return to Tonight.
+  - (c) The normal book at 9 AM, 7 PM and 10 PM.
+  - (d) Over 7 evenings, count the evenings with a small thought.
+  - (e) Count the tappable things above the tab bar in each state; read every number on screen.
+  - (f) The matrix in (a) and (b).
+- **Expected:**
+  - (a) Dateline, greeting, one question with Another thought, then at most one card in the ladder order: the newest draft with a quiet "Also waiting" (no number), else an occasion, else a memory, else a small thought, else nothing. No fact ever (F7). After a break: the gap prompt and no card.
+  - (b) The closure line ("Today is in Asha's book." or content's final line) replaces the question; the card shows today's letter; never "come back tomorrow"; no haptic.
+  - (c) 9 AM: no "tonight" or "today" line that does not fit the morning; 10 PM: no card except a waiting draft.
+  - (d) At most 3 in 7; none on the first evening back.
+  - (e) At most six tappable things; no number but the child's age.
+  - (f) VoiceOver announces the closure line once and focus stays; the card never announces itself; AX5 actions inline under the prompt; Reduce Motion one fade.
+- **Record:** S1-69 rows (a) to (f).
+- **Catalog:** RT-SLB-01 to RT-SLB-05.
+
+### S1-70 Memories 1.0.1: Keep out of memories, the hard filter, opening the card (1.0.1; CDesO-5, CPrivO-7, Karma tie-break 1)
+- **Owner:** mobile, data-architect, design-systems.
+- **Needs:** memory-eligible letters: one written to a hard prompt, one private, one quiet day, one by Papa who has left the book (build 2 only, skip in build 1), one before the birth.
+- **Steps:**
+  - (a) On a day the card shows, open its VoiceOver actions and choose Keep out of memories; then undo from the toast. Choose it again.
+  - (b) Open the letter in the Book: find Keep out of memories in its menu; turn it off.
+  - (c) Move the date through the eligible windows for each special letter.
+  - (d) Tap Not today three days running; then watch 30 days.
+  - (e) Open the card (the paper grows from it, with its column).
+  - (f) The matrix.
+- **Expected:**
+  - (a) The card leaves; the undo toast stays until dismissed; undo brings it back; tap haptic.
+  - (b) Reversible; the Book never changes.
+  - (c) The hard, private, quiet and departed-author letters never resurface; the pre-birth letter only with its switch on (off by default).
+  - (d) Memories drop to weekly for 30 days; never the same letter twice in 7 days.
+  - (e) `cardToPage` from the card; its lines carry; no slide.
+  - (f) As S1-66 (h).
+- **Record:** S1-70 rows (a) to (f).
+- **Catalog:** RT-MEM-06 to RT-MEM-09.
+
+### S1-71 Another thought on Write and Listen; the question on the letter page (1.0.1; CDesO-9, CAIO-1)
+- **Owner:** mobile, design-systems, content.
+- **Steps:** (a) Open Write and Listen from Tonight; press Another thought on each. (b) Keep the letter; open it in the Book; then Read together; then Export and open the ZIP; then the PDF. (c) The matrix.
+- **Expected:** (a) The question changes in place; focus stays on the button; the take or the typed words are untouched. (b) The question shows above the words on the letter page as an unsigned app note; it is absent from Read together, the export prose and the PDF. (c) VoiceOver reads the note as the app's, not the parent's; AX5 nothing truncated.
+- **Record:** S1-71 rows (a) to (c).
+- **Catalog:** RT-ANT-01, RT-ANT-02.
+
+### S1-72 Waiting letters after a purchase (1.0.1; PL-6; F14-REQ-041)
+- **Owner:** payments.
+- **Needs:** production-profile build; 3 held letters; sandbox tester with no Plus.
+- **Steps:** (a) Subscribe from the Keep sheet. (b) Read the offer; keep one letter from it. (c) Force-quit; relaunch. (d) Offline relaunch.
+- **Expected:** (a) The purchase confirmation, then one offer "Keep the letters that are waiting". (b) Each letter still needs its own Keep; after one, 2 remain held. (c) No second offer, no duplicates. (d) Same, offline.
+- **Record:** S1-72 rows (a) to (d).
+- **Catalog:** RT-WTL-01.
+
+### S1-73 Book page 1.0.1: cover band, chapters, Months sheet, glyphs (1.0.1; book-page.md 2 and 4; F09-U02 fixture)
+- **Owner:** design-systems, mobile.
+- **Needs:** the 1,200-letter perf fixture build; a small book of 5 letters.
+- **Steps:** (a) Open the Book on the SE 3; scroll from top to end; open the Months sheet and jump to month 3. (b) Read a letter card: excerpt end, voice marker. (c) The matrix.
+- **Expected:** (a) No hitch over one frame; sticky headers; the Months sheet jumps without a blank. (b) The excerpt ends on a whole word; the voice marker is a glyph plus a word ("Voice 1:06"), never a play button. (c) AX5: the cover band stacks; VoiceOver reads chapter title and authors; Dark readable.
+- **Record:** S1-73 rows (a) to (c), Instruments hitch numbers.
+- **Catalog:** RT-BKP-01, RT-BKP-02.
+
+### S1-74 Questions over a year: no repeats, weak ones gone (1.0.1; CPO-6, CPO-9; F13-REQ-004; BL-534)
+- **Owner:** content, mobile.
+- **Steps:** (a) With the phone's date moved forward a day at a time for 30 evenings, open Tonight and press Another thought twice each evening; write down the keys. (b) Read for the retired weak prompts (motor milestones, first words).
+- **Expected:** (a) No key twice in the 30 evenings for the same child and author. (b) None of the retired keys shows. The full year is proved in RT-HIST-01; this item checks that the phone reads the same history.
+- **Record:** S1-74 rows (a) and (b), the key list.
+- **Catalog:** RT-HIST-01 to RT-HIST-03.
+
+---
+
 ## Part 2. Money, account and notifications (session 2, can follow on the next days)
 
 ### S2-01 to S2-12 StoreKit and Apple's sheets
@@ -1161,7 +1700,7 @@ Run the twelve checks D-1 to D-12 in `docs/ops/APP_STORE_CONNECT_SUBSCRIPTIONS.m
 
 ### S2-13 Account deletion on a real account (C-REQ-019, LEGAL-REQ-029)
 - **Needs:** `EXPO_PUBLIC_ACCOUNT_DELETION=on` in the build under test; the alpha builds hide the Settings row without it (`docs/release/TESTFLIGHT.md` step 9, founder, 30 Oct 2026; on a development client, Metro is started with it in the shell as in S1-35). Rows (a) to (h) assume the row is there.
-- **Steps:** Signed in with Plus renewing (sandbox): Settings > Delete account. Read the per-book lines, Export first, the Apple billing notice with Manage subscription; type the word; confirm. Sign in again within the 30 days and Cancel deletion. Then, on staging, let one fixture account run to completion and run `scripts/ops/verify-deletion.ts` (ops README step 7). The sole parent's request and cancel are S1-35.
+- **Steps:** Signed in with Plus renewing (sandbox): Settings > Delete account. Read the per-book lines, Export first, the Apple billing notice with Manage subscription; type the word; confirm. Within the 30 days, on the scheduled page (the app stays signed in), tap Cancel deletion. Then, on staging, let one fixture account run to completion and run `scripts/ops/verify-deletion.ts` (ops README step 7). The sole parent's request and cancel are S1-35.
   - (a) The Settings row: absent when signed out; after signing in it appears in its own section, in the destructive style; after signing out it goes. Check at AX5.
   - (b) Step 1 reads the line about this phone ("On this phone, your letters stay. The ones already saved to your account move to Recently deleted.") under the book lines, only when the account has a book.
   - (c) VoiceOver on step 2: focus lands on "Delete your account?", the field is read as "Type delete to confirm", "Delete account" is announced dimmed until the word is typed, and the two-finger Z gesture takes "Keep my account". On the scheduled page the date and title read as one heading and the buttons read in order.
@@ -1182,7 +1721,7 @@ Run the twelve checks D-1 to D-12 in `docs/ops/APP_STORE_CONNECT_SUBSCRIPTIONS.m
 
 ### S2-15 Reminders and notifications (C-REQ-001 to -009, D-025)
 - **Steps:** Settings > Reminders: turn on; the iOS prompt straight away, with no sheet in front of it (S1-47); choose a time 5 minutes ahead and wait with the phone locked. Change the time zone in iOS Settings; check the next reminder keeps local time. Look at the lock screen text. Turn Reminders off. Note: US daylight saving time ends on Sunday 1 Nov 2026 (A), right before submission week; check one reminder across it.
-- **Expected:** One iOS prompt, straight from the Reminders switch with no sheet in front of it, after the explanation under the switch (C-REQ-001, CDesO-3, CCO-10); the switch stays on whatever the answer, and the choices, preview and Next line show inline (S1-47); delivered at the chosen local time; none between 21:30 and 07:00; no child name on the lock screen by default (D-025); tapping opens Tonight; off means nothing is scheduled. F: the priming card after the first letter is not on Tonight yet (only Settings), see `apps/mobile/e2e/TESTID_REQUESTS.md` "Not mounted yet".
+- **Expected:** One iOS prompt, straight from the Reminders switch with no sheet in front of it, after the explanation under the switch (C-REQ-001, CDesO-3, CCO-10); with Allow the switch stays on and the choices, preview and Next line show inline; with Don't Allow it draws off with "Not sending yet." and the Notifications are off card (S1-47 (c); in builds from develop commit 69d0b260 onward); delivered at the chosen local time; none between 21:30 and 07:00; no child name on the lock screen by default (D-025); tapping opens Tonight; off means nothing is scheduled. F: the priming card after the first letter is not on Tonight yet (only Settings), see `apps/mobile/e2e/TESTID_REQUESTS.md` "Not mounted yet".
 - **Record:** S2-15 row with delivery times.
 - **Update:** PRD C-REQ rows; `src/lib/reminders` notes.
 
@@ -1299,7 +1838,7 @@ New block: ids are `RT-B9-01` to `RT-B9-13` in `docs/qa/release-test-catalog.csv
 
 ## Part 5. New-scope device journeys (BL-948; `docs/product/prd/14-test-plan.md` sections 4 and 5)
 
-One row per journey J-N1 to J-N27 that needs a phone, P0 rows first. Row ids are `DJ-N<number>` (the journey number), so they cannot collide with S1, DL or RT ids; `DJ-A<number>` rows are accessibility passes that belong to no journey (DJ-A1 is the Book bar at the largest text size, DJ-A2 the failed Let it go line), and `DJ-X<number>` rows are cross-cutting checks (DJ-X1 is a second account on one phone). J-N6, J-N7, J-N17, J-N18, J-N22, J-N25 and J-N26 need no phone and are not here (they run as unit, source or journey tests). Every row is planned and has not run. J-N28 onward is out of this row's scope.
+One row per journey J-N1 to J-N27 that needs a phone, P0 rows first. Row ids are `DJ-N<number>` (the journey number), so they cannot collide with S1, DL or RT ids; `DJ-A<number>` rows are accessibility passes that belong to no journey (DJ-A1 is the Book bar at the largest text size, DJ-A2 the failed Let it go line), and `DJ-X<number>` rows are cross-cutting checks (DJ-X1 is a second account on one phone, DJ-X2 the journey steps BL-481 leaves to a phone). J-N6, J-N7, J-N17, J-N18, J-N22, J-N25 and J-N26 need no phone and are not here (they run as unit, source or journey tests). Every row is planned and has not run. J-N28 onward is out of this row's scope.
 
 **Rows expected, in order:** DJ-N19, DJ-N21, DJ-N23, DJ-N24, DJ-N27 (the P0 device journeys the row names), then the other P0 rows DJ-N1, DJ-N2, DJ-N4, DJ-N9, DJ-N10, DJ-N11, DJ-N14, DJ-N16, then the P1 rows DJ-N3, DJ-N5, DJ-N8, DJ-N12, DJ-N13, DJ-N15, DJ-N20. That is 20 journey rows, and with DJ-A1, DJ-A2 and DJ-X1 below Part 5 holds 23.
 
@@ -1340,23 +1879,23 @@ One row, planned and not run. It is the part of the NS-33-R4 walk that `apps/mob
   1. On the phone: Settings > Accessibility > Display & Text Size > Larger Text. Note the current size and whether Larger Accessibility Sizes is on, so you can put it back. Turn on Larger Accessibility Sizes and drag the slider to the largest size (AX5). In the same screen, Display & Text Size > Bold Text: note whether it is on, then turn it off for this pass. (These iOS menu paths are not checked in this repo; iOS versions move them. If one is missing, search Settings for "Larger Text" or "Bold Text" and write down where it was.)
   2. Open the app, then the Book tab. At the top you see the cover band with the book's title large. Note what you see.
   3. Drag the list up slowly with one finger until the cover band has scrolled away and a bar holds at the top of the screen. Keep the list a little way down so a month heading shows under the bar.
-  4. Look at the bar: the book's title, the Months button and the gear. Read the title all the way to its last letter. Count its lines.
+  4. Look at the bar: the book's title, the Months button and More for this book (three dots). Read the title all the way to its last letter. Count its lines.
   5. Tap Months. A sheet opens. Close it again.
-  6. Tap the gear. Settings opens. Go back to the Book.
+  6. Tap More for this book. A sheet titled "More for this book" opens with Quiet this book (and Hide this book with two books). Close it without choosing.
   7. Turn Bold Text on (Settings > Accessibility > Display & Text Size > Bold Text; the phone may restart the app's text, so reopen the Book tab if it does), then repeat steps 3 and 4. Put Bold Text back to how you found it in step 1.
-  8. Optional: turn VoiceOver on (Settings > Accessibility > VoiceOver, or say "Hey Siri, turn on VoiceOver"; not checked in this repo). The bar is hidden from VoiceOver until the screen has been scrolled up far enough for the bar to show (in `apps/mobile/src/app/(tabs)/book.tsx` the bar has `pointerEvents` off and its elements hidden while `barUp` is false), so first scroll as in step 3, then swipe right from the top of the bar. Note the order it reads the title, Months, the gear and the month heading. At the top of the list, with the cover band showing, the bar is not read: that is expected.
+  8. Optional: turn VoiceOver on (Settings > Accessibility > VoiceOver, or say "Hey Siri, turn on VoiceOver"; not checked in this repo). The bar is hidden from VoiceOver until the screen has been scrolled up far enough for the bar to show (in `apps/mobile/src/app/(tabs)/book.tsx` the bar has `pointerEvents` off and its elements hidden while `barUp` is false), so first scroll as in step 3, then swipe right from the top of the bar. Note the order it reads the title, Months, More for this book and the month heading. At the top of the list, with the cover band showing, the bar is not read: that is expected.
   9. Set Larger Text, Bold Text and VoiceOver back to how they were in step 1.
 - **Expected (what you see):**
-  - Step 3: a bar appears at the top of the screen as you scroll, with the book's title, the Months button and the gear, and the cover band has gone out of view.
-  - Step 4: the whole title shows, to its last letter. If it does not fit on one line it takes two or more lines and no line is cut off; no three dots, and no part of it sits behind the Months button or the gear. The title is as large as the other text on the bar, not smaller than it.
+  - Step 3: a bar appears at the top of the screen as you scroll, with the book's title, the Months button and More for this book, and the cover band has gone out of view.
+  - Step 4: the whole title shows, to its last letter. If it does not fit on one line it takes two or more lines and no line is cut off; it does not end in a truncation ellipsis (the three-dot glyph of More for this book is a control, not truncation), and no part of it sits behind the Months button or More for this book. The title is as large as the other text on the bar, not smaller than it.
   - The month heading under the bar also wraps instead of being cut.
-  - Step 5 and 6: the Months button and the gear each open on one tap. The Months button reads "Months"; if the Book shows a row of two choices under the cover band (Months and Photos, which appears only in a build with the Photos switch on, `EXPO_PUBLIC_PHOTOS=on`), the button reads "Go to a month" instead, so the two do not share a name (`apps/mobile/src/app/(tabs)/book.tsx:399`, `packages/content/src/features/photos.en.ts:47`). Either label is right; write down which one you saw. While the Photos choice is selected the button is not shown at all. Each is a comfortable touch target (a thumb lands on it first time, you do not have to aim), not squeezed by the title. A finger at the right screen edge still reaches the gear.
+  - Step 5 and 6: the Months button and More for this book each open on one tap. The Months button reads "Months"; if the Book shows a row of two choices under the cover band (Months and Photos, which appears only in a build with the Photos switch on, `EXPO_PUBLIC_PHOTOS=on`), the button reads "Go to a month" instead, so the two do not share a name (`apps/mobile/src/app/(tabs)/book.tsx:399`, `packages/content/src/features/photos.en.ts:47`). Either label is right; write down which one you saw. While the Photos choice is selected the button is not shown at all. Each is a comfortable touch target (a thumb lands on it first time, you do not have to aim), not squeezed by the title. A finger at the right screen edge still reaches More for this book.
   - Step 7: the same, with bolder letters.
-  - Step 8: the title, then Months (or Go to a month), then the gear, then the month heading as a heading; with the cover band showing and the bar not yet up, VoiceOver does not read the bar.
+  - Step 8: the title, then Months (or Go to a month), then More for this book, then the month heading as a heading; with the cover band showing and the bar not yet up, VoiceOver does not read the bar.
   - Nothing in the bar overlaps the status bar clock or the notch area.
-- **Record:** phone, iOS version, build number and profile; a screenshot of the bar at AX5 with Asha's book (title visible in full); how many lines the title took at AX5; yes or no for each of: title cut, three dots, title broken inside a word (a word split across two lines, for example "Ash" on one line and "a" on the next), title under a control, Months reachable, gear reachable, month heading cut; which label the Months button showed; for any control that was hard to hit, which control and what happened; with Bold Text on, the same yes or no list; what VoiceOver said and in what order (step 8), or not run. The 44 pt number is read from the code, not measured on the phone: if you want it measured, hold the screenshot against the pixel size of the phone and write it down, otherwise mark it not measured. Rows not run say why.
+- **Record:** phone, iOS version, build number and profile; a screenshot of the bar at AX5 with Asha's book (title visible in full); how many lines the title took at AX5; yes or no for each of: title cut, title ending in a truncation ellipsis, title broken inside a word (a word split across two lines, for example "Ash" on one line and "a" on the next), title under a control, Months reachable, More for this book reachable, month heading cut; which label the Months button showed; for any control that was hard to hit, which control and what happened; with Bold Text on, the same yes or no list; what VoiceOver said and in what order (step 8), or not run. The 44 pt number is read from the code, not measured on the phone: if you want it measured, hold the screenshot against the pixel size of the phone and write it down, otherwise mark it not measured. Rows not run say why.
 - **Update:** if the bar cuts the title or a control is hard to reach, file a GitHub issue with severity S2 and link BL-1860; do not change `docs/product/prd/11-foundations.md`.
-- **Not verified:** nothing here has run on a phone. The bar's exact height at AX5 and where the title breaks are not stated, because they are not in the code; whether a long title breaks inside a word is only answered by the yes or no in Record. The iOS Settings paths in steps 1, 7 and 8 (Larger Text, Bold Text, VoiceOver, Hey Siri) are not checked in this repo and may differ by iOS version. That the gear and Months are at least 44 pt tall at AX5 on the phone is read from the sizes in `apps/mobile/src/components/ui/button.tsx` (the `sm` Button is 44 pt, the IconButton is 44 pt by default), not measured. Whether the title wraps at AX5 for a long name such as "Asha's book" is unknown: for the name Asha it may fit on two lines; use a longer fictional name (for example "Anjali Asha") on a second pass if the first fits on one line. VoiceOver order in step 8 is the reading order the code suggests, not a heard one.
+- **Not verified:** nothing here has run on a phone. The bar's exact height at AX5 and where the title breaks are not stated, because they are not in the code; whether a long title breaks inside a word is only answered by the yes or no in Record. The iOS Settings paths in steps 1, 7 and 8 (Larger Text, Bold Text, VoiceOver, Hey Siri) are not checked in this repo and may differ by iOS version. That More for this book and Months are at least 44 pt tall at AX5 on the phone is read from the sizes in `apps/mobile/src/components/ui/button.tsx` (the `sm` Button is 44 pt, the IconButton is 44 pt by default), not measured. Whether the title wraps at AX5 for a long name such as "Asha's book" is unknown: for the name Asha it may fit on two lines; use a longer fictional name (for example "Anjali Asha") on a second pass if the first fits on one line. VoiceOver order in step 8 is the reading order the code suggests, not a heard one.
 
 ### DJ-X1 A second account on one phone, and what sign-out says (BL-1863; X4-R1, NS-10-R3; test `[X4-R1]`)
 
@@ -1406,6 +1945,61 @@ One row, planned and not run. BL-926 made Review say a line once when Let it go 
 - **Record:** phone, iOS version, build number and profile; how the removal was made to fail and made to work; the line word for word; lines taken at the default size and at AX5; Bold Text and Reduce Motion state; yes or no for each of: line cut, three dots, line under a control, shown twice, Review's buttons still showing; what the Caption Panel showed and how many spoken lines; whether the recording was gone after step 7; a screenshot at AX5 (Asha only). Rows not run say why.
 - **Update:** if the line is cut, behind a control, or not announced, file a GitHub issue with severity S2 and link BL-926; if a recording is lost, S1. Do not change the `docs/product/prd` cards.
 - **Not verified:** nothing here has run on a phone. How to make the removal fail on a phone is not settled: there is no hook in the repo and the Simulator route is not checked. The iOS Settings paths in steps 1, 5 and 6 are not checked in this repo. That VoiceOver speaks once is read from the guard in `review.tsx`, not heard. That Review's Keep, edit and listen still work on a recording that is already marked as being let go is not shown by any test and is not claimed here. The exact words are PROPOSED and may change; the row does not depend on them. The launch sweep in step 7 is read from the code, not run.
+
+### DJ-A3 The letter page dateline and the Me title read as headings (BL-1928 slice of BL-1861; NS-33-R1 V1, NS-33-R2 V2; tests `[NS-33-R1] letter page heading`, `[NS-33-R2] Me heading matches tab`)
+
+One row, planned and not run. The unit tests in `apps/mobile/test/a11y-headings.test.ts` read source: they show the dateline carries `asHeading={1}` and that the Me tab block has `title: t.you` and no `headerTitle`. They cannot hear VoiceOver. On iOS the level of a heading is not read (the spec `docs/design/specs/NS-33-ACCESSIBILITY-FLOOR-20nov.md` section 2 says React Native sets the Header trait and no level), so "level 1" is checked here as: the dateline is the first heading the rotor finds on the page, and it comes once. Under D-172 the SE 3 sitting is a simulation: every result of this row is labelled "simulated" in the evidence file, and rotor and focus order heard in the Simulator are not evidence for a real phone. The Book bar is DJ-A1; the three screens at the largest text size are DJ-A4.
+
+- **Phone:** iPhone SE 3 (`se3`), the newest iOS it takes. Under D-172 this is the Simulator with the iPhone SE (3rd generation) profile, labelled "simulated". A real SE 3 pass would be recorded as a separate line.
+- **Needs:** any build with the Book and Me tabs and Asha letters of three kinds: a spoken letter (one with a recording), a letter with "Exactly as said" turned on, and a letter dated to a month only (in Change the date, the choice that keeps just the month; the dateline then reads like "Sometime in Month 3" and shows no day, `monthOnlyDateline` in `apps/mobile/src/lib/dates`). Seed route: the development seed `apps/mobile/src/dev/asha-seed.ts` (six fictional Asha letters over several months, counted from the `LETTERS` list: four spoken and two typed, one kept out of the book so five are in it, plus one draft waiting on Review; none is dated to a month only and none has "Exactly as said" on, so those two are set by hand; wired to the web preview, so a phone or Simulator build needs the engineer's help to run it) or write the letters by hand as Asha and change a date, as row S1-151 says. Say which letters were available. No server features. Fictional family only: Asha.
+- **Steps:**
+  1. Turn VoiceOver on (Settings > Accessibility > VoiceOver; in the Simulator, the Accessibility Inspector or the Settings app; not checked in this repo). Note how you did it.
+  2. Open the Book, then a spoken Asha letter. Wait for the page to settle. Listen to where focus lands and what it says first.
+  3. Set the rotor to Headings (turn two fingers on the screen like a dial until VoiceOver says "Headings"). Swipe down to go to the next heading and up to go to the previous one, starting from the top of the page. Count how many different headings you land on and write down the first one, word for word.
+  4. Open the letter's "Aa" and turn "Exactly as said" on, close it, and repeat step 3.
+  5. Go Back, open the letter dated to a month only, and repeat steps 2 and 3.
+  6. Tap the Me tab. Swipe to the title in the bar at the top. Read what VoiceOver says, then focus the Me tab at the bottom and read what it says, which should be "Me, tab, 3 of 3" (iOS, with the Moments tab off as in every profile in `eas.json`; with it on the library says 4 of 4; `apps/mobile/src/lib/nav/moments-tab.ts`).
+  7. Open a Settings page from Me, then use Back. Note the label on the Back button.
+  8. Turn VoiceOver off again, and the Simulator's own Accessibility Inspector if you used it.
+- **Expected (what you hear and see):**
+  - Steps 2 and 3: on the letter page, VoiceOver speaks the dateline, then "heading". The rotor's first Headings stop is the dateline and it is found once, not twice. With "Exactly as said" on and on the month-only letter the same holds; the month-only dateline reads as a month and no day.
+  - Step 6: the bar title says "Me, heading" and matches the tab's label; the tab reads "Me, tab, 3 of 3".
+  - Step 7: Back on the Settings page reads "Me".
+  - No heading level is spoken on iOS; if one is, write it down.
+- **Record:** the line "simulated" (or "device" for a real phone); phone or Simulator profile, iOS version, build number and profile; how many letters of which kind were used; for each of the three letters, the first thing VoiceOver said, the first rotor Headings stop word for word, how many headings the rotor found, and whether the dateline was found once; the bar title as spoken and the tab label with its position; the Back label in step 7. Rows not run say why.
+- **Update:** if the dateline is not the first heading or is found twice, file a GitHub issue with severity S2 and link BL-928 (R1). If the Me title does not equal the tab label, S2 and BL-928 (R2). Do not change `docs/product/prd/11-foundations.md`; NS-33-R1 stays partial until a device read, as its card says.
+- **Not verified:** nothing here has run. That a Simulator rotor read matches a phone is not claimed. The iOS Settings paths for VoiceOver, the rotor gesture and "Aa" are not checked in this repo and may differ by iOS version. The heading level cannot be read on iOS from the app's own code, so level 1 is only inferred from order. How the Me bar title looks at the largest size (a title of about 61 pt in a 44 pt bar, finding F-3 of the spec) is not an R2 gate and is not judged here; DJ-A4 records it.
+
+### DJ-A4 Home, Review and the letter page at the largest text size (BL-1928 slice of BL-1861; NS-33-R4, X1 walk of spec section 5.5; tests `[NS-33-R4] no text on the four screens is cut at accessibility sizes`, `[NS-33-R4] no control under 44 pt on the four screens`)
+
+One row, planned and not run. It is the part of the NS-33-R4 walk that the source scans in `apps/mobile/test/a11y-ax5.test.ts` cannot prove: they show no line limit, no shrink-to-fit, no fixed type and 44 pt builds in code, and they cannot see wrapping, overlap or a word split across lines. The three screens are Home, Review and the letter page. The fourth screen of R4, the Book, is DJ-A1 (its bar) and is not repeated here. Bold Text stays off: NS-33-R7 repeats the walk with it on and is not part of this row. Under D-172 the sitting is simulated and every result is labelled "simulated".
+
+- **Phone:** iPhone SE 3 (`se3`), the newest iOS it takes, as in DJ-A1. Under D-172 this is the Simulator with the iPhone SE (3rd generation) profile, labelled "simulated".
+- **Needs:** an Asha install holding the letters of DJ-A3, a take waiting on Review with spoken words and at least one fix (the seed's `ASHA_REVIEW_RAW` in `apps/mobile/src/dev/asha-seed.ts` gives a draft with fillers and a repeated word; for a phone, ask the engineer for a build that runs the seed, or speak the same sentence), and a waiting card on Home. No server features. Fictional family only: Asha.
+- **Steps:**
+  1. Settings > Accessibility > Display & Text Size > Larger Text: note the size and whether Larger Accessibility Sizes is on, then turn it on and drag to the last notch (AX5). Note Bold Text and turn it off for this pass. (Paths not checked in this repo; if one is missing, search Settings for "Larger Text".)
+  2. Home, the default state: look at the waiting card, the capture actions and the line under them. Open "Not much today" if it shows and read its Undo line.
+  3. Review, with a take that has fixes: read the words, open the fixes list, then one fix row, and use the view control. Press "Hear it", then "Pause" in the header. Use Change words, so Done moves to the header. Scroll to the Keep footer.
+  4. The letter page: open the spoken letter with the player. Set "Aa" to Large print. Look at the dateline, the player, the words and the rows. Open the Change the date sheet and then close it. Open the Delete confirm sheet and cancel.
+  5. For each screen, look at the top bar and at every button: can you hit each one the first time? Count lines in the headings you can see.
+  6. Repeat steps 2 to 4 in dark mode (Settings > Display & Brightness).
+  7. Open the Me tab once and look at its bar title at AX5 (the F-3 look of the spec); say whether the title sits inside the bar or spills out.
+  8. Put Larger Text, Bold Text and the appearance back as in step 1.
+- **Expected (what you see):** on each screen and state, no three dots, no line cut by its box, no text under another element or off the screen, no word split across lines; every control reachable and each is a comfortable touch target (the floor is 44 pt, `target.min`; a primary action is 56 pt, `target.primary`, and the Speak and Type capture controls are 64 pt, `target.capture`, from `packages/design-tokens/src/tokens.ts` and `docs/design/A11Y-AND-TYPE-AUDIT-20nov.md`; read from code and not measured on the phone, and which control on which screen is a primary is not listed here); Review's header holds "Hear it" or "Pause" and Close side by side without overlap (the spec says it passes by 13 pt, so look hard); Done sits in the header during Change words; the Keep footer is inline and not hidden. A card excerpt that ends in a fade is not a cut line, because the whole text is in the card's one accessibility element and the page shows it in full.
+- **Record:** the line "simulated" (or "device"); phone or profile, iOS version, build number and profile; for each state in steps 2 to 4 and for each of light and dark: pass, or the site plus a screenshot (Asha only); yes or no for each of: three dots, line cut, text under another element, word split, control hard to hit (name it); lines taken by the Home waiting card and the letter dateline; the Me bar title yes or no (inside the bar or spilling out); whether the Book bar was checked in DJ-A1 instead. Rows not run say why.
+- **Update:** if any screen cuts text or has a control that is hard to hit, file a GitHub issue with severity S2, link BL-928 (R4) and name the screen and state. If the Me bar title spills, add a note to BL-984 (the spec's F-3) and do not call it an R4 failure. Do not change `docs/product/prd/11-foundations.md`.
+- **Not verified:** nothing here has run. A Simulator pass says nothing about a real SE 3's font rendering, and no text may say "tested on iPhone SE 3" or "passed on device" from it (D-172). The 44, 56 and 64 pt numbers are read from the code, not measured. The waiting card state on Home and the Review draft need a build that runs the seed, which is not on a phone today. Where text breaks at AX5 is not stated by the code. The iOS Settings paths in steps 1 and 6 are not checked in this repo.
+
+### DJ-X2 Journey steps the web flows leave to a phone, and one that is not offered (BL-481 groups 3, 4 and 6; council ruling CR-171, CR-236 item 2)
+
+One row, planned and not run. BL-481 lists the journey steps that no web flow records, in six groups. CR-171 sends groups 3 and 4 to a phone and records group 6 as not offered while its switch is off; CR-236 item 2 keeps group 6 so. Groups 1, 2 and 5 go to web flows and are not here: J21i and J21j (the join wait, which CR-171 says gain `record`), J16c (Delete account, S64) and J21k (Leave the book, S60), all against the mocked server in `apps/mobile/e2e-web/support/mock-server.ts`. Fictional family only: Asha.
+
+- **(a) BL-481 group 3, phone only: Tonight at large text, and the Keep sheet at the accessibility size.** Emulation evidence, not device evidence: J24 records Tonight, Write and the kept letter at AX1, AX3 and AX5 (steps J24-01 to J24-09), on the seam build's `?e2eFontScale=` (`apps/mobile/e2e-web/support/builds.ts`). No web flow records the Plus gate, the sheet a held letter opens, at AX5: J06e, J06f and J07d record it at the default size on the store build, which has no `?e2eFontScale=`, and the seam build is an alpha build that holds no letter before letter 101, so the gate at AX5 is phone evidence only (CR-240, V-06). Chromium at phone size shows layout at a scale, not iOS Dynamic Type, VoiceOver or a phone's text layout, so J24 does not count for this row. Phone checks: Home's default state at AX3 and AX5 as in DJ-A4 step 2, and the Keep sheet as in S1-33 (a production-profile build only, past the free letters, without Plus). Record each result under its own row and write here only "see DJ-A4" and "see S1-33", with the date.
+- **(b) BL-481 group 4, phone only by nature: the Account sign-out wait (BL-451, PR #388).** react-native-web's `Alert` does nothing, so the sign-out confirm and the wait it starts cannot be held on the web; J22-33 records only the Sign out row. J24 and J25 do not reach Account, so there is no emulation evidence for this group. Phone checks: S1-27 (e) and (j). Record the result under S1-27 and write here only "see S1-27 (e) and (j)", with the date.
+- **(c) BL-481 group 6, not offered: Back up my recordings (S61) and a new phone's recordings coming back (S62).** `EXPO_PUBLIC_BACKUP` is `off` in all five build profiles of `apps/mobile/eas.json` (development, e2e, preview, production and testflight; read on 27 Nov 2026), and no web build sets it (`apps/mobile/e2e-web/support/builds.ts`), so there is no screen to record and no phone step to run. Nothing is checked here while it is off. Once any profile turns it on, this line no longer holds and group 6 needs a flow or a phone row (CR-171).
+- **Record:** for (a) and (b), the pointer lines above in the session's evidence file; for (c), "not offered" with the date `eas.json` was read. Rows not run say why.
+- **Update:** BL-481's status line, through the product agent, when (a) and (b) have run on a phone.
+- **Not verified:** nothing here has run on a phone. That J16c and J21k pass in the web journeys job is checked by that job's run on their pull request, not by this row.
 
 ## Facts and assumptions this plan rests on
 

@@ -83,7 +83,7 @@ export const en = {
       // S04, directly under the title: the true promise (D-133), then the two other claims. The title and this line
       // are the sanctioned sentence, "It stays in your words. Every change is marked, and your original recording is
       // kept unchanged." Every build uses it, the alpha included (founder, 31 Oct 2026).
-      body2: "Every change is marked, and your original recording is kept unchanged. We never rewrite your words, shorten them or write for you.",
+      body2: "Every word we change is marked, and your original recording is kept unchanged. We never rewrite your words, shorten them or write for you.",
       // The promise specimen (S04). The sample's raw words are cleaned at runtime by the real engine in packages/core,
       // verifyEdits included, and render whatever it returns. They are fictional and name no child.
       sampleLabel: "For example",
@@ -197,7 +197,6 @@ export const en = {
     invite: {
       title: "Writing this with someone?",
       body: "Invite {child}'s other parent to add letters of their own, each one signed.",
-      privacyNote: "Letters you keep private are for you alone. Only the ones you add to the book are shared.",
       addButton: "Invite co-parent",
       laterButton: "Maybe later",
     },
@@ -206,6 +205,18 @@ export const en = {
       title: "The book is open.",
       body: "Say one thing about {child} today. That is a letter.",
       cta: "Write the first one",
+    },
+
+    // BL-1657 (wired by BL-2144): the calm card when making the book fails at the finish step. What happened, then
+    // what's still fine, then one way on. "Still here" and not "on this phone": the answers stay on the screen, while
+    // keeping the first-run draft can itself fail quietly (onboarding.tsx). No {child}: with twins the line would need
+    // "books". While the card shows it takes the place of `finish.title` and `finish.body`, so the screen never says
+    // the book is open and not open at once (CDesO-52's placement condition for BL-2144).
+    // Exec reading CDesO-52 (BL-1657): approved as written.
+    finishRetry: {
+      title: "The book isn't open yet",
+      body: "Everything you typed is still here.",
+      tryAgainButton: "Try again",
     },
   },
 
@@ -303,6 +314,7 @@ export const en = {
       // Listening at rest: the red circle is the start control (BRAND.md glossary phrase).
       hint: "Tap the red circle and talk.",
       // With a screen reader on, the red circle is not seen, so the line names the control instead (BL-1827, PER4-019).
+      // Exec reading CDesO-51 (BL-2242): approved as written.
       hintScreenReader: "Double tap Start recording and talk.",
       startA11y: "Start recording",
     },
@@ -428,6 +440,13 @@ export const en = {
     },
     changesLabel: "{count} small fixes",
     changesLabelOne: "1 small fix",
+    // The folded count row (spec 14, BL-1788). It describes the marks that exist and nothing wider: no "every",
+    // "all" or "exactly" (QD-06, D-169 item 2). Same count as changesLabel; the marked clause is the only addition.
+    changesMarked: "{count} small fixes, marked in your words.",
+    changesMarkedOne: "1 small fix, marked in your words.",
+    // Spoken hints of the count row. The open or closed state is spoken by the control, not by these words.
+    foldOpenHint: "Shows the fixes and how this letter reads.",
+    foldCloseHint: "Folds them away.",
     // Zero fixes, three honest wordings.
     noChanges: "Nothing to fix here.",
     noChangesAfterUndo: "Every fix put back.",
@@ -506,6 +525,10 @@ export const en = {
       // Used when the filled `addButton` label would pass 22 characters (a long or two-word name).
       addButtonShort: "Add to the book",
       privateButton: "Keep private",
+      // One line under each button, also the button's spoken hint (spec 14 section 5, BL-1788). They say what the
+      // button does to the letter. Not shown when a save failed. No printed book (D-010), no other readers.
+      addLine: "It goes in the book, and Read together can play it.",
+      privateLine: "It stays in your book, marked Private, and Read together skips it.",
       addedToast: "Added to {child}'s book.",
       // The saved moment's chip: where the letter now sits in the book (S21, MOTION 5e).
       filedChip: "Kept in Month {month}",
@@ -560,6 +583,12 @@ export const en = {
       yN: "{child}'s year {n}",
       noName: "Year {n}",
       rowA11y: "Opens Read together at the first letter of this year.",
+    },
+    // PROPOSED (BL-938, NS-22-R3; B-S01, B-S02): the Book header's end control and its sheet title. The hint is given
+    // only when the menu holds Hide (two or more books); with one book the menu holds Quiet only.
+    menu: {
+      label: "More for this book",
+      labelA11y: "Quiet or hide this book.",
     },
     // v1.0 makes no notes (S26).
     chapterSubtitleOne: "1 letter",
@@ -677,6 +706,11 @@ export const en = {
     // PROPOSED (BL-947, NS-24): {label} is the year row's filled name, "Asha's first year". Before You has its own line.
     endOfYear: "That was {label}.",
     endOfBefore: "That was every letter from Before You.",
+    // PROPOSED (BL-1792, spec 13 section 5): "Read from here" on a letter page and on each month in Go to a month.
+    // The hints say where reading starts, in plain words, with no count. Not shown until the feature is on.
+    fromHere: "Read from here",
+    fromHereLetterA11y: "Opens Read together at this letter.",
+    fromHereMonthA11y: "Opens Read together at the first letter of this month.",
     endOfBook: "That's every letter so far.",
     againButton: "Read it again",
     nextMonthButton: "On to Month {month}",
@@ -716,7 +750,7 @@ export const en = {
       body: "{inviter} is keeping a book of letters for {child}. Yours can be part of it.",
       howTitle: "How it works",
       howStep1: "Tap the red circle and talk.",
-      howStep2: "It stays in your words. Every change is marked, and your original recording is kept unchanged.",
+      howStep2: "It stays in your words. Every word we change is marked, and your original recording is kept unchanged.",
       howStep3: "{inviter} adds your letter to {child}'s book.",
       voiceNote: "Your recording is kept on your phone too, so one day {child} can hear you tell it.",
       privacyNote: "Only {child}'s parents see your letters until they go in the book.",
@@ -915,12 +949,14 @@ export const en = {
       eraseNowTitle: "Erase this letter now?",
       // Option B (D-100): a synced letter is not only on this phone, so the erase lines name no place.
       // Counsel claims review (listed in the P0 pull request).
-      eraseNowBody: "The letter and its recording are erased for good.",
+      eraseNowBody: "The letter and its recording are erased from this phone. Backups and exports you already saved are not changed.",
       // After Restore (S38), with "Open"; {child} is the restored letter's book.
       restoredToast: "Back in {child}'s book.",
       // Restore when no book can be named (the letter's book is gone and none is open): the same line without a name,
       // so the toast never reads "Back in 's book." (P5 critics' pass, L9).
       restoredToastNoName: "Back in the book.",
+      // Restore refused because the letter's book is one this person left (BL-1959). What did not happen, then what is true.
+      restoreRefusedToast: "That letter wasn't restored. Its book is one you left.",
       // The toast action after Restore (S38).
       openButton: "Open",
       // After Erase now. It carries no action, so it may time out.
@@ -976,8 +1012,8 @@ export const en = {
       // F17 6.2 F step 3: speech stays, it holds nothing of the person's.
       speechStays: "Your spoken language stays ready, because it holds nothing of yours. You can remove it in Storage.",
       onThisPhone: "This happens on this phone only. Nothing is sent anywhere.",
-      // Privacy Review A on #520 and the council of 8 Nov: the same facts the deletion page states (pages.en.ts, "What
-      // stays"). Read straight after the body; names exports because the screen itself offers "Save a copy first?".
+      // Privacy Review A on #520 and the council of 8 Nov: the same facts the deletion page stated ("What stays", in
+      // pages.en.ts until BL-556 removed it). Read straight after the body; names exports because the screen itself offers "Save a copy first?".
       backups: "Exports you already saved, and backups of this phone such as iCloud Backup, are not changed.",
       // Council on #520 (founder decision, 8 Nov): the account-deletion screen's Plus line (features/account-deletion.en.ts
       // subscription.body) with this screen's own first words. Store build only, and only while Plus will renew
@@ -1017,7 +1053,6 @@ export const en = {
     },
     privacyLine: "Private by default. You decide what goes in the book.",
     help: {
-      mistakesTitle: "How transcription works",
       mistakes: "Your words are kept as you said them. We can mishear, so read each letter and fix anything we got wrong.",
       // Shutdown and portability pledge (PRD-REQ-009, PRD.md K-05). Same number and promise as Terms 17
       // and Privacy Policy 18; counsel to confirm. Change all of them together or none.
@@ -1040,9 +1075,14 @@ export const en = {
     // Settings > Privacy (PRD.md K-01, K-17). Each consent is visible and changeable here.
     privacy: {
       title: "Privacy",
-      analyticsLabel: "Share usage and crash reports",
-      analyticsHelp: "Which screens you open and when something breaks. Never your letters, recordings, photos or anyone's names.",
+      // PROPOSED (BL-389): usage only; no crash reporter exists in v1.0 (claims test: consent-claims.test.ts). Needs an exec-team reading (D-172).
+      analyticsLabel: "Share usage",
+      // PROPOSED (BL-389): "like" so the line does not read as the full list of what is sent (the registry has more than screens). Needs an exec-team reading (D-172).
+      analyticsHelp: "How you use the app, like which screens you open. Never your letters, recordings or anyone's names.",
       analyticsOffNote: "Turning this off stops sharing right away. Nothing else changes.",
+      // Test builds only (BL-1250, CPrivO-61): never shown in the App Store build, and only where usage can be sent.
+      testerLabel: "Team test phone",
+      testerHelp: "Test builds only. Marks this phone's usage counts as the {app} team's own, so they stay out of the totals.",
       sensitiveLabel: "Sync across your phones",
       // Names the health category, as Washington and Connecticut consent requires (lawyer-2 H4, CHD policy HN-4).
       // D-128: build 2 has no withdrawal control yet, so the footer promises none. It returns before anyone outside the family signs in.
@@ -1056,8 +1096,6 @@ export const en = {
       namesValueOn: "On",
       namesValueOff: "Off",
       promiseTitle: "Our promise",
-      // Shown above the switches. The promise itself is `trust.promise`.
-      controlsHelp: "These switches are yours. Export your book, stop sharing or delete everything, any time.",
       // The Privacy page as ruled (CPrivO-5; privacy-settings.md 3 and 4; SETTINGS_AND_ACCOUNT.md 11): the promise
       // (`trust.promise`) at the top, then facts, then controls, then the documents. Every line below is a privacy
       // statement for the claims registry (LEGAL-REQ-044) once it exists; `legal` reviews them before release.
@@ -1081,6 +1119,9 @@ export const en = {
       // content.md 4.10 privacy.whoLockOff: the plain fact while there is no app lock (CPrivO-5 replaces P6's
       // "Only you, on this phone.", false for anyone who knows the passcode).
       whoLockOff: "Anyone who can unlock this iPhone can open the book.",
+      // Exec ruling 23 Nov 2026 (item 2c): a present-tense practice claim, true while no one looks; Privacy Policy 3 names the cases.
+      // Never add "every access is logged" (F17 8.2 conditions not met).
+      staffAccess: "We don't look at your letters. The few times we could are written in the Privacy Policy.",
       // P8: reminders fill names and months only (planner.ts), never letter text (M13 rule 3, Privacy Policy 5).
       notificationsLine: "Notifications never show the words of a letter.",
       canDoTitle: "What you can do",
@@ -1098,15 +1139,15 @@ export const en = {
   // (PRD.md K-15, PRD-REQ-002; text from consumer-health-data-notice.md HN-4, counsel to approve).
   sensitiveConsent: {
     title: "Before your book syncs",
-    body: "Letters can hold private things, like health details about you or {child}. To sync your book and share it with the family you choose, we store what you write on our servers.",
-    use: "We use it only to keep and show your book. We never sell it, use it for ads or use it to train machine learning models.",
+    body: "Letters can hold private things, like health details about you or {child}. To sync your book across your phones, we store what you write on our servers.",
+    use: "We use it to keep and show your book. We never sell it, use it for ads or use it to train machine learning models.",
     // Names only controls that exist (in-app-disclosures.md row "Sensitive-data agreement": no withdrawal control yet,
     // D-128, BL-485, so the sheet promises none). Settings, Account shows "Agree and sync" after a no (account-view.logic.ts
     // `offerSync`) in every servers-on build. It says nothing about deleting: Delete account is hidden in the preview
     // profile (no EXPO_PUBLIC_ACCOUNT_DELETION), and the erasure clocks (30, 31, 38, 45 days) are not a sheet sentence.
-    changeLater: "You can turn them on later in Settings, Account.",
+    changeLater: "You can turn syncing on later in Settings, Account.",
     // v1.0 has no backup (D-059); counsel to re-approve this line with the HN-4 text.
-    declineHelp: "If you keep it on this phone, syncing and sharing stay off.",
+    declineHelp: "If you keep it on this phone, syncing stays off.",
     agreeButton: "Agree and sync",
     declineButton: "Keep on this phone",
   },
@@ -1114,11 +1155,14 @@ export const en = {
   // Product analytics consent. Third ask after the first letter, on a later session (PRD.md K-01, PRD-REQ-001).
   analyticsConsent: {
     title: "Help us make it better?",
-    body: "Share how you use the app, like which screens you open and when something crashes. Never your letters, recordings, photos or anyone's names.",
+    // PROPOSED (BL-389): says only what v1.0 sends (usage, no crash data) and drops "photos". Needs an exec-team reading before it ships as final.
+    body: "Share how you use the app, like which screens you open. Never your letters, recordings or anyone's names.",
     detail: "Nothing is shared unless you say yes. Saying no changes nothing else.",
     changeLater: "You can change this any time in Settings, Privacy.",
     yesButton: "Share usage",
     noButton: "Don't share",
+    // PROPOSED (BL-389): the label the sheet's close control speaks, in place of "Close". Closing is not a no (the ask may return once).
+    notNowLabel: "Not now",
   },
 
   // One book per child (PRD.md K-12, PRD-REQ-011 to PRD-REQ-015).
@@ -1182,7 +1226,7 @@ export const en = {
       offLabel: "Turn Quiet off",
       quietedToast: "{child}'s book is quiet for you.",
       offToast: "Quiet is off for {child}'s book.",
-      saveFailed: "That did not save. {child}'s book is as it was.",
+      saveFailed: "That did not save, so {child}'s book is as it was.",
     },
     sharing: {
       pickerTitle: "Which books?",
@@ -1571,8 +1615,8 @@ export const en = {
     voice: "We never imitate your voice. Your original recording is always kept exactly as you made it.",
     // Sign-in screen, under the buttons (Apple, Google, email link).
     signIn: {
-      why: "An account keeps your book safe when you change phones.",
-      privacy: "You choose who else can read your letters. We never sell them and never use them for ads.",
+      why: "An account keeps the words of your letters with you when you change phones.",
+      privacy: "Your letters are yours. We never sell them and never use them for ads.",
       email: "We use your email only to sign you in and to write to you about your account.",
     },
     // Once, the first time someone records (a quiet line on Listening or under the first Review).

@@ -13,7 +13,7 @@ Totals across 197 rules (2026-10-03 count, adjusted for rules and rows changed s
 | Rule id | Level | Enforced by | Status | Gap id |
 |---|---|---|---|---|
 | CODE-R01 | MUST | review; PR template; CLAUDE.md | enforced on develop (review only) | none |
-| CODE-R02 | MUST | CI PR size check | proposed, not enforced until the founder pastes the workflow (docs/ops/proposed/pr-size.md; script scripts/guards/pr-size.mjs) | CODE-G1 |
+| CODE-R02 | MUST | CI PR size check | proposed, not enforced until the job lands as a workflow change (docs/ops/proposed/pr-size.md; script scripts/guards/pr-size.mjs); workflow changes follow CR-168 (the agents App cannot push workflow files; two independent counted reviews including security; no required check or branch protection change without the founder; reversible by revert) | CODE-G1 |
 | CODE-R03 | MUST NOT | review; OPERATING_MODEL section 4 | enforced on develop (review only) | none |
 | CODE-R04 | MUST | review; CI `required` (`npm test`, `test:db`, typecheck) | enforced on develop | none |
 | CODE-R05 | MUST | PR template; golden test `packages/core/test/golden.test.ts` | enforced on develop (#28) | none |
@@ -138,29 +138,29 @@ Gap ids defined here:
 
 | Rule id | Level | Enforced by | Status | Gap id |
 |---|---|---|---|---|
-| IAM-R01 | MUST | review; enum parity in `packages/core/src/domain.ts` | enforced on develop (#31) | CORE-02 |
-| IAM-R02 | MUST | review; access matrix personas | enforced on develop | |
-| IAM-R03 | MUST | `require_content_consent()`; `security_family.test.mjs` | enforced on develop (pending files; not live) | DB-03 |
+| IAM-R01 | MUST | `MEMBER_ROLES` parity in `packages/analytics/test/domain.test.ts:69-70`; review | enforced on develop | CORE-02 |
+| IAM-R02 | MUST | review; six access matrix personas | enforced on develop | |
+| IAM-R03 | MUST | `require_content_consent()`; `security_family.test.mjs`; access matrix | enforced on develop (writes, invite acceptance); not yet for "no account before Terms" | BL-581 |
 | IAM-R04 | MUST NOT | `apps/mobile/test/age-gate.test.ts`; `classification.test.mjs` | enforced on develop | |
-| IAM-R05 | MUST | review | not yet | none (no auth code) |
-| IAM-R06 | MUST NOT | review | not yet | |
-| IAM-R07 | MUST NOT | lint ban; server backstop in access matrix | not yet (lint); server backstop enforced on develop | MONO-01, WS-12 |
-| IAM-R08 | MUST | `apple-token` function and tests | not yet | TDD 04 3.1.1 |
-| IAM-R09 | MUST | universal-link handling, intent allowlist | not yet | PSEC-02, WS-11 |
-| IAM-R10 | MUST | storage adapter test | not yet | LEGAL-REQ-026 |
-| IAM-R12 | MUST | app behaviour test | not yet | TDD 04 3.2.3 |
-| IAM-R13 | MUST | `access_matrix.test.mjs` structural checks | enforced on develop | |
-| IAM-R14 | MUST | `access_matrix.test.mjs` lines 268-286 | enforced on develop | |
-| IAM-R15 | MUST | cites DB-R13 | see DB-R13 | DB-01 |
-| IAM-R16 | MUST | review; `book_access` table | not yet | DB-08, D-024 |
+| IAM-R05 | MUST | `sign-in-rules-source.test.ts` (only `signInWithOtp` in `email.ts`, `signInWithIdToken` apple or google, `auth.passkey` in `passkey.ts`) | enforced on develop | none (BL-727) |
+| IAM-R06 | MUST NOT | `packages/content/test/emails.test.ts:126` (copy); `sign-in-rules-source.test.ts` (no `signInWithPassword`, `resetPasswordForEmail`, `signUp`, and no file naming `updateUser` with a `password` object key, under `apps/mobile/src`) | enforced on develop | none (BL-727) |
+| IAM-R07 | MUST NOT | `auth_config.test.mjs` (anonymous sign-ins off); access matrix `:680` (anonymous policy), `:652` (`require_user`); `sign-in-rules-source.test.ts` (app source ban) | enforced on develop (server, config, app source) | MONO-01 (lint rule) |
+| IAM-R08 | MUST | `apple-token/handler.test.ts`; `purge-worker/test/lib.test.ts`, `worker.test.ts` | enforced on develop (nonce hash: review) | |
+| IAM-R09 | MUST | `auth_config.test.mjs`; `auth-links`, `deep-link.allowlist`, `auth-email-link` tests; `sign-in-rules-source.test.ts` (`shouldCreateUser: true`, no-reveal) | enforced on develop | BL-581 (may change no-reveal) |
+| IAM-R10 | MUST | storage adapter test | not yet | BL-599 |
+| IAM-R12 | MUST | `auth-machine.test.ts:352`; `account-view.test.ts:142`; `session-provider-sign-out-rules.test.ts` (scope `others`, outbox kept on a lost session) | enforced on develop | BL-597 |
+| IAM-R13 | MUST | `access_matrix.test.mjs:680` and bucket check | enforced on develop | |
+| IAM-R14 | MUST | `access_matrix.test.mjs:643`, `:646`, `:652` | enforced on develop | |
+| IAM-R15 | MUST | `access_matrix.test.mjs:632`; `grants.mjs` | enforced on develop | DB-01 |
+| IAM-R16 | MUST | review; `book_access` table | not yet | BL-175, DB-08, D-024 |
 | IAM-R17 | MUST | `book_children` view; matrix cell | pending PR #32 | DB-05 |
-| IAM-R18 | MUST | `create_child_invite`; `purge_batching.sql:137`; `security_family.test.mjs` | enforced on develop (not live) | DB-03, BL-112 |
-| IAM-R19 | MUST | `security_family.test.mjs` | enforced on develop | |
-| IAM-R20 | MUST | `remove_member`, `set_member_role` RPCs | not yet | PSEC-01, WS-02 |
-| IAM-R21 | MUST | `data_governance.test.mjs` (SCLPG) | enforced on develop | |
-| IAM-R22 | MUST | runbook; review | not yet | DB-17, WS-18 |
-| IAM-R23 | MUST NOT | review; no Supabase credentials in `agents.yml` | review | PINF-01, PINF-05 |
-| IAM-R24 | MUST | access matrix unlisted-function check; review | enforced on develop (functions); review (tables, views) | |
+| IAM-R18 | MUST | `security_family.test.mjs:47-61`; `v1_gate_coparent.test.mjs:48-50`; `purge_batching.test.mjs:69` | enforced on develop | BL-112 |
+| IAM-R19 | MUST | `security_family.test.mjs:65-70` | enforced on develop | |
+| IAM-R20 | MUST | `db_followup_family_cap.test.mjs:139-159`; `v1_gate_coparent.test.mjs:190-195` | enforced on develop | |
+| IAM-R21 | MUST | `data_governance.test.mjs:87`; `db_followup_family_cap.test.mjs:95-97` (SCLPG) | enforced on develop | |
+| IAM-R22 | MUST | review | not yet | BL-728, DB-17 |
+| IAM-R23 | MUST NOT | `sign-in-rules-source.test.ts` reads `agents.yml` and `claude.yml` (no `SUPABASE` or `SERVICE_ROLE` secret, no computed key, no `secrets: inherit`) | enforced on develop (agents.yml, claude.yml); review (interactive sessions) | BL-603 |
+| IAM-R24 | MUST | `access_matrix.test.mjs:618` (tables, views), `:643` (functions); review (deny cells, Storage) | enforced on develop | |
 | SEC-R01 | MUST | review; `docs/security/threat-model.md` | not yet | handoff to `security` |
 | SEC-R02 | MUST | `docs/ops/SECRETS.md` | file on develop (#1094); no check that every secret has a row | PINF-05, WS-18 |
 | SEC-R03 | MUST NOT | GitHub secret scanning; gitleaks; bundle scan | secret scanning on; own scanner (known misses, follow-ups in open #1163) scripts/packs/secret-scan.mjs plus apps/mobile/test/secret-scan.test.ts (proposed step: docs/ops/proposed/secret-scan.md, not enforced in CI as its own step until the founder pastes the workflow; the test runs in unit); gitleaks pending PR #30; bundle not yet | LEGAL-REQ-026 |
@@ -170,7 +170,7 @@ Gap ids defined here:
 | SEC-R07 | MUST | licence allowlist check | not yet | TDD 04 8.2 |
 | SEC-R08 | MUST | `security.yml` audit gate, `audit-ignore.json` | pending PR #30 | CI-05 |
 | SEC-R09 | MUST | `dependabot.yml`; repo setting | pending PR #30; setting founder-only | CI-05 |
-| SEC-R10 | MUST | SHA pins | proposed, not enforced until the founder pastes the workflow (docs/ops/proposed/ci-pins.md; test apps/mobile/test/workflow-pins.test.ts is a ratchet over docs/ops/action-pins-allowlist.txt); pending PR #30 (CI files); pinned: `agents-check.yml` on `develop`, `claude.yml` with RA-20-02a (#272); not yet `agents.yml` (`anthropics/claude-code-action@v1`, `actions/create-github-app-token@v3`) | CI-06 |
+| SEC-R10 | MUST | SHA pins | proposed, not enforced until the pins land as a workflow change under CR-168 (the agents App cannot push workflow files; two independent counted reviews including security; no required check or branch protection change without the founder; reversible by revert) (docs/ops/proposed/ci-pins.md; test apps/mobile/test/workflow-pins.test.ts is a ratchet over docs/ops/action-pins-allowlist.txt); pending PR #30 (CI files); pinned: `agents-check.yml` on `develop`, `claude.yml` with RA-20-02a (#272); not yet `agents.yml` (`anthropics/claude-code-action@v1`, `actions/create-github-app-token@v3`) | CI-06 |
 | SEC-R11 | MUST | review | review (pattern present in PR #30) | |
 | SEC-R12 | MUST | branch protection or ruleset | not yet (decided 14 Oct, #127 item 7; founder applies the settings) | CI-01 |
 | SEC-R13 | MUST | `fence.yml` | pending PR #30 (advisory until SEC-R12) | CI-11, BL-122 |
@@ -261,5 +261,12 @@ Gap ids defined here:
 | AIE-R41 | MUST | review | not yet | AIE-G17 |
 | AIE-R42 | MUST | reviewer brief; review | review only | none |
 | AIE-R43 | MUST | review | not yet | AIE-G18 |
+| AIE-R44 | MUST | review; `merge-queue.mjs` NEEDS-UPDATE verdict for the stale-base half (AIE-R40) | review only | AIE-G19 |
+| AIE-R45 | MUST | review | review only | none |
+| AIE-R46 | MUST | review-gate skill section 4; review | review only | AIE-G20 |
+| AIE-R47 | MUST | `append-only-check.mjs` for the listed rulings only; review | partly: the order of merging is review only | AIE-G21 |
+| AIE-R48 | MUST | reviewer brief; review | review only | none |
+| AIE-R49 | SHOULD | review-gate skill section 5; review | review only | none |
+| AIE-R50 | SHOULD | review | review only | AIE-G17 |
 
-Gap ids added 21 Nov (AIE-R32 to R43; AIE-G16 to G18 are defined in `09a-review-and-merge-practice.md`): AIE-G14 `merge-queue.mjs` and any report script read counted-review headers from the first three comment lines, with one test; AIE-G15 a check that fails a ruling PR when `docs/agents`, `.claude`, `agents/*/MEMORY.md` or `docs/engineering` still contain a phrase the ruling retires.
+Gap ids added 24 Nov (AIE-R44 to R50; AIE-G19 to G21 are defined in `09a-review-and-merge-practice.md`). Gap ids added 21 Nov (AIE-R32 to R43; AIE-G16 to G18 are defined in the same file): AIE-G14 `merge-queue.mjs` and any report script read counted-review headers from the first three comment lines, with one test; AIE-G15 a check that fails a ruling PR when `docs/agents`, `.claude`, `agents/*/MEMORY.md` or `docs/engineering` still contain a phrase the ruling retires.

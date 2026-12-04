@@ -55,6 +55,7 @@ import { familyCopy } from '@/lib/family/copy';
 import { FINAL_INVITE_ERRORS, inviteErrorKind, trackedInviteReason, type InviteErrorKind } from '@/lib/family/invite-errors.logic';
 import type { InvitePreview } from '@/lib/family/invite-preview.logic';
 import { acceptInvite, bookName, peekInvite } from '@/lib/family/invites';
+import { accountJoined } from '@/lib/first-run/new-phone.logic';
 import { joinedView, joinPlan } from '@/lib/family/join-flow.logic';
 import { track } from '@/lib/analytics/track';
 import { clearPendingInvite, readPendingInvite, savePendingInvite } from '@/lib/family/pending-invite';
@@ -94,7 +95,7 @@ function JoinBook() {
 
   useEffect(() => {
     void readPendingInvite(Date.now(), authUserId(auth.state), auth.state.status !== 'restoring').then((p) => {
-      if (p) track('invite_opened', { via: 'link', signed_in: auth.signedIn });
+      if (p) track('family:invite_open', { via: 'link', signed_in: auth.signedIn });
       setToken(p?.token ?? null);
       setLoaded(true);
     });
@@ -133,7 +134,7 @@ function JoinBook() {
   const fail = async (e: unknown, stage: 'peek' | 'accept', t: string) => {
     const kind = inviteErrorKind(e);
     // The catalogue knows create and accept; a peek is the first half of accepting. A pause sent nothing.
-    if (kind !== 'paused') track('invite_failed', { stage: 'accept', reason: trackedInviteReason(kind) });
+    if (kind !== 'paused') track('family:invite_fail', { stage: 'accept', reason: trackedInviteReason(kind) });
     if (FINAL_INVITE_ERRORS.includes(kind)) await clearPendingInvite(t);
     setFailedAt(stage);
     setError(kind);
@@ -168,11 +169,17 @@ function JoinBook() {
     // through, so a Close while joining, or a name that cannot be read, still leaves it.
     const leavesWait = landing() === 'welcome';
     setBusy('accept');
+    // S17 follow-up from #2195: an account question still out now may come back counting the joined book; the route holds
+    // such an answer until the accept is over (`settled` below), so it never reads the joined book as the account's own.
+    accountJoined.joining();
     try {
       const childId = await acceptInvite(auth.client, t);
       const here = getChild(childId);
       if (leavesWait && !here) joinWait.start(childId, null);
       await clearPendingInvite(t);
+      // BL-2159: a signed-in first run under this sheet asked the account before the join and holds "no book"; it asks again,
+      // so Close before the book arrives waits for it rather than offering "Start a book" (a second, empty book).
+      if (!here) accountJoined.joined();
       const name = here?.name ?? (await bookName(auth.client, childId).catch(() => null));
       joinWait.named(childId, name);
       haptic('success');
@@ -180,6 +187,7 @@ function JoinBook() {
     } catch (e) {
       await fail(e, 'accept', t);
     } finally {
+      accountJoined.settled();
       setBusy(null);
     }
   };
@@ -208,7 +216,7 @@ function JoinBook() {
     }
     const t = read.token;
     await savePendingInvite(t);
-    track('invite_opened', { via: 'paste', signed_in: auth.signedIn });
+    track('family:invite_open', { via: 'paste', signed_in: auth.signedIn });
     started.current = null;
     setPreview(null);
     setWantsJoin(false);
@@ -364,7 +372,7 @@ function Joined({ childId, fallbackName, inviter, fade }: { childId: string; fal
   // VoiceOver: focus moves to "You're in {child}'s book" as the joined view shows, as SheetTitle does on every other
   // step, and while the book is still coming the line that says so is spoken once, after it (critics' pass S5).
   const heading = useRef<RNText>(null);
-  const joinedTitle = child ? fill(a.joinedTitle, { child }) : a.title;
+  const joinedTitle = joinTitle('joined', child || null);
   useFocusOnMount(heading, true, joinedTitle);
   // The same words first run's welcome under the sheet shows if Close is tapped (components/family/join-wait.logic.ts).
   const waitingLine = book ? null : joinWaitLine(child || null, 'waiting');

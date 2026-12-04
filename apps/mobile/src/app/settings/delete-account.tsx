@@ -28,9 +28,10 @@ import { Redirect, Stack, router } from 'expo-router';
 import { BookOpenIcon } from 'phosphor-react-native/src/icons/BookOpen';
 import { CreditCardIcon } from 'phosphor-react-native/src/icons/CreditCard';
 import { FileTextIcon } from 'phosphor-react-native/src/icons/FileText';
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { ActivityIndicator, ScrollView, View, type Text as RNText } from 'react-native';
-import { bookRowKey, bookRowLabel, canDelete, confirmDay, failureLine, HELD, scheduledDay, whatHappens } from '@/components/settings/delete-account.logic';
+import { afterCancel, bookRowKey, bookRowLabel, cancelFailureLine, cancelPressedThisSession, canDelete, confirmDay, failureLine, HELD, loadFailureLine, phoneLine, scheduledDay, whatHappens } from '@/components/settings/delete-account.logic';
+import { shelfActions } from '@/components/book/shelf.logic';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Text } from '@/components/ui/text';
@@ -58,15 +59,15 @@ export default function DeleteAccountRoute() {
   return capabilities.accountDeletion ? <DeleteAccount /> : <Redirect href="/settings" />;
 }
 
-/** Try again opens the page afresh (S14's state reloads with it); the first open is the one counted as started. */
+/** Try again opens the page afresh (S14's state reloads with it). */
 function DeleteAccount() {
   const [attempt, setAttempt] = useState(0);
-  return <DeleteAccountPage key={attempt} first={attempt === 0} onRetry={() => setAttempt((n) => n + 1)} />;
+  return <DeleteAccountPage key={attempt} onRetry={() => setAttempt((n) => n + 1)} />;
 }
 
 const PAGE = 'gap-7 px-5 pb-12 pt-4';
 
-function DeleteAccountPage({ first, onRetry }: { first: boolean; onRetry: () => void }) {
+function DeleteAccountPage({ onRetry }: { onRetry: () => void }) {
   const colors = useTheme().c;
   const toast = useToast();
   const d = useAccountDeletion();
@@ -75,6 +76,12 @@ function DeleteAccountPage({ first, onRetry }: { first: boolean; onRetry: () => 
   // Step 2 shows a failure only from its own Delete press: S14's hook keeps the last error until the next request,
   // so without this an old line would come back (and be announced again) on a later visit to step 2.
   const [tried, setTried] = useState(false);
+  // The scheduled page's failure is a Cancel deletion's only once Cancel was pressed: then the line says the outcome is
+  // not known yet (BL-491 point 5), never "nothing has changed", which reads as if the request were blocked. Pressed in
+  // this session only: after a sign-out and sign-in on the same page, a read that fails is the page's own failure again,
+  // not an answer to a press made before (review follow-up on #2166; the hook clears its error then too).
+  const [cancelTriedIn, setCancelTriedIn] = useState<number | null>(null);
+  const cancelTried = cancelPressedThisSession(cancelTriedIn, d.session);
   const step = stepFor(d.status, wanted);
   // Each step is its own page: VoiceOver starts at its heading (as onboarding's steps do, TDD 09 A11Y-F09).
   const confirmHeading = useRef<RNText>(null);
@@ -82,13 +89,11 @@ function DeleteAccountPage({ first, onRetry }: { first: boolean; onRetry: () => 
   useFocusOnMount(confirmHeading, step === 'confirm', step);
   useFocusOnMount(scheduledHeading, step === 'scheduled', step);
 
-  useEffect(() => {
-    if (d.signedIn && first) d.trackStage('started');
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [d.signedIn]);
-
   const header = <Stack.Screen options={{ title: c.title }} />;
   const failure = <ErrorLine message={failureLine(d.error)} />;
+  const cancelFailure = <ErrorLine message={cancelFailureLine(d.error, d.signedIn, d.outcomeUnknown)} />;
+  // The page could not load: nothing was tried, so it does not say that nothing has changed.
+  const loadFailure = <ErrorLine message={loadFailureLine(d.error)} />;
   const tryAgain = <Button variant="outline" size="lg" className="self-start" label={copy.common.tryAgainButton} onPress={onRetry} />;
 
   // Each state's ScrollView has its own key, so a new step starts at its top instead of keeping the last one's offset.
@@ -108,11 +113,11 @@ function DeleteAccountPage({ first, onRetry }: { first: boolean; onRetry: () => 
         {header}
         {d.error ? (
           <>
-            {failure}
+            {loadFailure}
             {tryAgain}
           </>
         ) : (
-          <ActivityIndicator color={colors.accent} />
+          <ActivityIndicator color={colors.accent} accessibilityLabel={c.open.checking} />
         )}
       </ScrollView>
     );
@@ -142,7 +147,7 @@ function DeleteAccountPage({ first, onRetry }: { first: boolean; onRetry: () => 
           <Text variant="body">{fill(c.scheduled.body, { date })}</Text>
           <Text variant="footnote">{c.scheduled.emailNote}</Text>
         </View>
-        {failure}
+        {cancelTried ? cancelFailure : failure}
         <View className="gap-2">
           <Button
             variant="outline"
@@ -152,9 +157,13 @@ function DeleteAccountPage({ first, onRetry }: { first: boolean; onRetry: () => 
             label={c.scheduled.cancelButton}
             testID="deleteAccount.cancel"
             onPress={async () => {
+              setCancelTriedIn(d.session);
               if (await d.cancel()) {
                 haptic('success');
                 toast.show({ message: c.scheduled.cancelled });
+                // The page underneath would otherwise fall back to "What happens ... Continue".
+                if (afterCancel(router.canGoBack()) === 'back') router.back();
+                else router.replace('/settings');
               }
             }}
           />
@@ -209,8 +218,9 @@ function DeleteAccountPage({ first, onRetry }: { first: boolean; onRetry: () => 
             testID="deleteAccount.confirm.button"
             className={ready ? 'bg-destructive' : 'border border-input'}
             onPress={async () => {
+              // Once per visit to this step: an offline retry does not play it again (BL-492 point 5).
+              if (!tried) haptic('warning');
               setTried(true);
-              haptic('warning');
               if (await d.request()) keep();
             }}>
             <Text tone={ready ? 'onDestructive' : 'muted'}>{c.confirm.button}</Text>
@@ -244,7 +254,8 @@ function DeleteAccountPage({ first, onRetry }: { first: boolean; onRetry: () => 
           </View>
         ))}
         {list.empty ? <Text variant="body">{list.empty}</Text> : null}
-        {list.books.length > 0 ? <Text variant="body">{c.what.onThisPhone}</Text> : null}
+        {/* CPrivO-56: "until you erase them" only where the shelf shows Erase now (the same capability as the shelf). */}
+        {list.books.length > 0 ? <Text variant="body">{phoneLine(shelfActions({ sync: capabilities.sync, serverErase: capabilities.serverErase }).eraseNow)}</Text> : null}
         {list.copies ? (
           <Text variant="subhead" tone="muted">
             {list.copies}
@@ -267,7 +278,7 @@ function DeleteAccountPage({ first, onRetry }: { first: boolean; onRetry: () => 
           size="lg"
           className="self-start"
           label={c.exportFirst.button}
-          onPress={() => (d.trackStage('export_offered'), router.push('/settings/export'))}
+          onPress={() => router.push('/settings/export')}
         />
       </Card>
 
@@ -288,7 +299,7 @@ function DeleteAccountPage({ first, onRetry }: { first: boolean; onRetry: () => 
 
       {list.known ? null : (
         <>
-          <ErrorLine message={c.errors.failed} />
+          {loadFailure}
           {tryAgain}
         </>
       )}

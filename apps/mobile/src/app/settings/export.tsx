@@ -9,6 +9,7 @@ import { MicrophoneIcon } from 'phosphor-react-native/src/icons/Microphone';
 import { WarningCircleIcon } from 'phosphor-react-native/src/icons/WarningCircle';
 import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
+import { tokens } from '@scribe/design-tokens';
 import { BookCover } from '@/components/book/book-cover';
 import { exportEmpty, exportFailure, INSIDE } from '@/components/settings/export.logic';
 import { useHelpLink } from '@/components/settings/help-fallback';
@@ -17,6 +18,7 @@ import { ListRow, ListSection } from '@/components/ui/list-row';
 import { Button } from '@/components/ui/button';
 import { PinnedActionLayout } from '@/components/ui/pinned-action';
 import { Text } from '@/components/ui/text';
+import { setSurfaceBusy } from '@/lib/asks/surface';
 import { confirmForExport, whileSharing } from '@/lib/app-lock/controller';
 import { trackExportCompleted, trackExportFailed, trackExportStarted } from '@/lib/analytics/track';
 import { copy, fill } from '@/lib/copy';
@@ -114,6 +116,7 @@ export default function ExportScreen() {
     signal.current = { aborted: false };
     setState({ kind: 'running', progress: { phase: 'books', fraction: 0 } });
     void activateKeepAwakeAsync(KEEP_AWAKE).catch(() => {});
+    setSurfaceBusy('export', true); // no setup ask while a book is being packed (BL-1985)
     try {
       const result = await runExport({
         signal: signal.current,
@@ -134,6 +137,7 @@ export default function ExportScreen() {
         setState({ kind: 'failed', reason });
       }
     } finally {
+      setSurfaceBusy('export', false);
       void deactivateKeepAwake(KEEP_AWAKE).catch(() => {});
     }
   };
@@ -241,7 +245,8 @@ export default function ExportScreen() {
 
       {running && (
         <View className="gap-3">
-          <Text accessibilityLiveRegion="polite" className="text-base text-foreground">
+          {/* A ramp variant, not a raw size class, so the line follows Dynamic Type like the rest of the screen (CDO-A-016). */}
+          <Text variant="subhead" accessibilityLiveRegion="polite">
             {phaseText}
           </Text>
           <View
@@ -249,14 +254,12 @@ export default function ExportScreen() {
             accessibilityRole="progressbar"
             accessibilityLabel={s.progressA11y}
             accessibilityValue={{ min: 0, max: 100, now: percent }}
-            className="h-2 overflow-hidden rounded-full"
-            style={{ backgroundColor: c.line }}>
+            className="overflow-hidden"
+            style={{ height: tokens.progress.bar, borderRadius: tokens.radius.pill, backgroundColor: c.line }}>
             {/* No animation: the width steps with progress, so Reduce Motion needs nothing extra. */}
             <View className="h-full" style={{ width: `${percent}%`, backgroundColor: c.accent }} />
           </View>
-          <Button variant="secondary" onPress={stop} className="self-start">
-            <Text>{s.cancelButton}</Text>
-          </Button>
+          <Button variant="secondary" onPress={stop} className="self-start" label={s.cancelButton} />
         </View>
       )}
 
@@ -269,6 +272,9 @@ export default function ExportScreen() {
             </Text>
           </View>
           {state.result.mismatched > 0 && <Text className="text-sm leading-5 text-muted-foreground">{s.integrityNote}</Text>}
+          {state.result.photosHeldBack > 0 && (
+            <Text className="text-sm leading-5 text-muted-foreground">{state.result.photosHeldBack === 1 ? s.photoHeldBackOne : s.photoHeldBackMany}</Text>
+          )}
         </View>
       )}
       {help.sheet}

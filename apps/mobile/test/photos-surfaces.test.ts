@@ -296,8 +296,8 @@ describe('[NS-01-R8][CL-116 C-01] the picture on the letter page', () => {
     expect(check(page, m3).length, 'derived label').toBeGreaterThan(0);
     // No slot, no gap for a letter without a picture: the slot is a null child, and the carry is kept for it.
     expect(page).toMatch(/const picture = hasPicture \? <LetterPicture/);
-    expect(page).toMatch(/carried: !hasPicture && /);
-    expect(page).toMatch(/<PageOpening lineHeight=\{openingLineHeight\} carry=\{!hasPicture\} \/>/);
+    expect(page).toMatch(/carried: carriesWords\(\{ hasPicture, fontScale \}\) && /);
+    expect(page).toMatch(/<PageOpening lineHeight=\{openingLineHeight\} carry=\{carriesWords\(\{ hasPicture, fontScale \}\)\} \/>/);
   });
   it('[NS-01-R8][CL-116 C-01] the picture is sized from its stored width and height, capped, one column at AX3 and up, never cropped', () => {
     const wide = { columnWidth: 300, windowHeight: 667, aspect: 3 / 2, largeText: false };
@@ -395,7 +395,7 @@ describe('[NS-01-R19][NX-39-R37] the switch removes the screens, not the data ri
   it('[NS-01-R19] off, the Book draws no lens row and no Photos page', () => {
     const book = readFileSync(join(SRC, 'app', '(tabs)', 'book.tsx'), 'utf8');
     expect(book).toMatch(/const lensOn = photoSurfaces\(\{ build: photosBuildEnabled\(\), paused: photosPausedNow\(\) \}\)\.lens && lens\.visible;/);
-    expect(book).toMatch(/\{lensOn \? \(/);
+    expect(book).toMatch(/lens=\{[\s\S]*?lensOn \? \(/);
     expect(book).toMatch(/const showPhotos = lensOn && lensMode === 'photos' && !params\.arrived;/);
     expect(photoSurfaces({ build: false, paused: false }).lens).toBe(false);
   });
@@ -458,11 +458,11 @@ describe('[NS-01-R20a][NS-01-R20b] new controls', () => {
     expect(page.match(/<ErrorLine message=\{failed \|\| pick\.failed \? photos\.capture\.openFailed : null\} \/>/g)).toHaveLength(2);
     expect(page).not.toMatch(/>\{photos\.capture\.openFailed\}</);
   });
-  it('[review B on #838] no photo screen imports lib/auth/ui (it loads expo-apple-authentication); Listen\'s Type has its own key; nothing registers in a render body', () => {
+  it('[review B on #838] no photo screen imports lib/auth/ui (it loads expo-apple-authentication); the picture Type on Listen has its own key (the listen.type offer may reuse the mic-denied line, BL-1999); nothing registers in a render body', () => {
     for (const f of ['photo-start.tsx', 'pending-photo-thumb.tsx']) {
       expect(readFileSync(join(SRC, 'components', 'photos', f), 'utf8'), f).not.toMatch(/lib\/auth\/ui/);
     }
-    expect(readFileSync(join(SRC, 'app', 'listen.tsx'), 'utf8')).not.toMatch(/listen\.photo\.type[\s\S]{0,0}micDenied|micDenied\.typeButton\} onPress=\{typeInstead\}/);
+    expect(readFileSync(join(SRC, 'app', 'listen.tsx'), 'utf8')).not.toMatch(/micDenied\.typeButton[^\n]*listen\.photo\.type|listen\.photo\.type[^\n]*micDenied\.typeButton/);
     for (const f of ['use-photo-start.ts', 'use-photo-pick.ts']) {
       const src = readFileSync(join(SRC, 'lib', 'photos', f), 'utf8');
       expect(src, f).not.toMatch(/registerPhotoDevice\(\)/);
@@ -584,7 +584,8 @@ describe('[NS-01-R10a][NS-33-R3] the lens is one radio group of two radios, exac
   });
   it('[NS-01-R20e][NS-33-R9] Months is not offered in Photos, never opens by itself on the way back, and has its own name beside the lens row (#840 review A)', () => {
     const book = readFileSync(join(SRC, 'app', '(tabs)', 'book.tsx'), 'utf8');
-    expect(book).toMatch(/const months =\s*!showPhotos && showsMonthsButton\(rows\)\s*\? \{ label: lensOn \? photos\.book\.lens\.monthsButton : bookCopy\.monthsButton,/);
+    // BL-2225: while older pages are unread, the outline answers for the whole book; Photos still takes Months away.
+    expect(book).toMatch(/const months =\s*!showPhotos && \(outline \? monthsFromOutline\(outline, active\) : showsMonthsButton\(rows\)\)\s*\? \{\s*label: lensOn \? photos\.book\.lens\.monthsButton : bookCopy\.monthsButton,/);
     expect(book).toMatch(/<MonthsSheet open=\{monthsOpen && !showPhotos\} rows=\{rows\}/);
     expect(book.match(/<MonthsSheet /g)).toHaveLength(1);
     // Both Months buttons (the cover band's and the bar's) take `months`; neither is drawn without it.

@@ -31,7 +31,7 @@ const { countAfterSave, keepSheetFor } = await import('../src/lib/billing/keep-s
 const { configureLedgerStorage } = await import('../src/lib/billing/letter-ledger');
 const { laterWordsDraft } = await import('../src/components/capture/later-words.logic');
 const { typedFinalText } = await import('../src/components/capture/review-view.logic');
-const { flagReadItBack, isReadItBack } = await import('../src/lib/read-it-back');
+const { clearReadItBack, flagReadItBack, isReadItBack } = await import('../src/lib/read-it-back');
 const { takeOwnership } = await import('../src/lib/sync/ownership');
 const { billingCopy } = await import('../src/lib/billing/copy');
 
@@ -89,6 +89,7 @@ async function reviewKeep(id: string, inBook: boolean): Promise<{ outcome: 'kept
   const wordsOnScreen = typedFinalText(d!.typedText!);
   if (await keepSheetFor(wordsOnScreen)) return { outcome: 'sheet', noted: false, wordsOnScreen };
   expect(store.keepReviewedWords(id, inBook)).toBe(true);
+  clearReadItBack(id); // keepLaterLetter's second step (pinned below)
   return { outcome: 'kept', noted: await countAfterSave(wordsOnScreen), wordsOnScreen };
 }
 
@@ -136,6 +137,46 @@ describe('[#53] the letter page never counts: it hands the keep to Review', () =
   });
 });
 
+/** The Book card's "Ready to read back" line, as book.tsx decides it (pinned below). */
+const bookCardFlag = (id: string) => store.getEntry(id)!.captureMode !== 'typed' && isReadItBack(id);
+/** The letter page's "Words are ready. Read it back." card, as the letter page decides it (pinned below). */
+const pageCardFlag = (id: string) => isReadItBack(id) || store.getEntry(id)!.wordsUnreviewed === true;
+
+describe('[BL-413] the read-it-back flag on the Book card and the letter page clears once Review\'s Keep reads the letter', () => {
+  it('words arrive: both show; Review\'s Keep: both gone, and they stay gone', async () => {
+    const v = voiceOnly();
+    wordsArrive(v, 'You laughed at the rain.');
+    expect(bookCardFlag(v)).toBe(true);
+    expect(pageCardFlag(v)).toBe(true);
+    expect((await reviewKeep(v, true)).outcome).toBe('kept');
+    expect(bookCardFlag(v)).toBe(false);
+    expect(pageCardFlag(v)).toBe(false);
+    store.closeStore();
+    expect(store.openStore({ open: () => ({ db: raw, close: () => {} }), now, newId }).ok).toBe(true);
+    expect(bookCardFlag(v)).toBe(false);
+    expect(pageCardFlag(v)).toBe(false);
+  });
+
+  it('only that letter\'s flag goes: another letter waiting to be read back keeps its card', async () => {
+    const a = voiceOnly();
+    const b = voiceOnly();
+    wordsArrive(a, 'You sang.');
+    wordsArrive(b, 'You clapped.');
+    await reviewKeep(a, true);
+    expect(bookCardFlag(a)).toBe(false);
+    expect(bookCardFlag(b)).toBe(true);
+    expect(pageCardFlag(b)).toBe(true);
+  });
+
+  it('the Book card and the letter page read the flag this way', () => {
+    const book = read('app/(tabs)/book.tsx');
+    const page = read('app/letter/[id].tsx');
+    expect(book).toMatch(/entries\.filter\(\(e\) => e\.captureMode !== 'typed' && isReadItBack\(e\.id\)\)/);
+    expect(page).toMatch(/useState\(\(\) => isReadItBack\(entry\.id\)\)/);
+    expect(page).toMatch(/\(unread \|\| entry\.wordsUnreviewed\)/);
+  });
+});
+
 describe('[F14-REQ-037] Review\'s Keep step runs for a letter whose words arrived later', () => {
   it('under the allowance: kept where the person chose, counted, the card gone; the save that reaches 2 notes it, as on Review\'s own path', async () => {
     const a = voiceOnly();
@@ -148,7 +189,7 @@ describe('[F14-REQ-037] Review\'s Keep step runs for a letter whose words arrive
     expect(await reviewKeep(b, false)).toEqual({ outcome: 'kept', noted: true, wordsOnScreen: 'You clapped.' });
     expect(store.getEntry(b)).toMatchObject({ inBook: false, wordsUnreviewed: false });
     expect(counted()).toBe(2);
-    expect(h.events).toEqual([{ name: 'free_allowance_reached', props: { allowance: 2 } }]);
+    expect(h.events).toEqual([{ name: 'plus:allowance_reach', props: { allowance: 2 } }]);
   });
 
   it('3 voice-only letters, 0 counted; their words arrive or are typed, and 3 are kept from Review: 2 free, the third opens the Keep sheet', async () => {
@@ -162,7 +203,7 @@ describe('[F14-REQ-037] Review\'s Keep step runs for a letter whose words arrive
     expect((await reviewKeep(ids[1], true)).outcome).toBe('kept');
     h.events.length = 0;
     expect((await reviewKeep(ids[2], true)).outcome).toBe('sheet');
-    expect(h.events).toEqual([{ name: 'keep_gate_shown', props: { letters_kept: 2, allowance: 2, lapsed: 0 } }]);
+    expect(h.events).toEqual([{ name: 'plus:keep_gate_view', props: { letters_kept: 2, allowance: 2, lapsed: 0 } }]);
     // Nothing written: the words wait on the letter, uncounted, and the card stays for the next try.
     expect(store.getEntry(ids[2])).toMatchObject({ wordsUnreviewed: true, finalText: 'You said ba.', inBook: false });
     expect(isReadItBack(ids[2])).toBe(true);
@@ -248,7 +289,10 @@ describe('[#53] the letter page and Review are wired this way', () => {
     const open = card.search(/if \(entry\.wordsUnreviewed\) return router\.push\(\{ pathname: '\/review', params: \{ entryId: entry\.id \} \}\);/);
     expect(open).toBeGreaterThan(-1);
     expect(open).toBeLessThan(card.indexOf('clearReadItBack('));
-    expect(page).toMatch(/own && words === 'words' && \(unread \|\| entry\.wordsUnreviewed\) && \(/);
+    // BL-444: the card is for the reader's own letters in a book still on this phone, so the guard is `editable`, and
+    // `editable` must stay `own` and not a left book. A guard that dropped `own` would offer Review for someone else's words.
+    expect(page).toMatch(/const editable = own && !readOnly;/);
+    expect(page).toMatch(/editable && words === 'words' && \(unread \|\| entry\.wordsUnreviewed\) && \(/);
   });
 
   it('Review reads such a letter by entryId, and its one Keep step keeps it: the gate first, then keepReviewedWords, then countAfterSave', () => {
@@ -282,8 +326,8 @@ describe('[#53] the letter page and Review are wired this way', () => {
     }
   });
 
-  it('Review shows such a letter\'s words as stored: no Change words, no other book, and no second letter_saved', () => {
-    expect(review).toMatch(/\{!isSample && !editing && !later && \(/);
+  it('Review shows such a letter\'s words as stored: no Change words, no other book, and no second capture:letter_save', () => {
+    expect(review).toMatch(/\{!isSample && !editing && !later && foldedShow && \(/);
     expect(review).toMatch(/if \(listChildren\(\)\.length < 2 \|\| !draft \|\| later\) return;/);
     expect(review).toMatch(/onChangeBook=\{many && !later \? pickChild : undefined\}/); // no dead control for VoiceOver
     expect(between(review, 'const save = async', 'const keepRecordingOnly = async')).toMatch(/if \(!later\) trackLetterSaved\(\{/);

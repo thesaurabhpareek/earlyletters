@@ -11,9 +11,14 @@
  * and judges each one against the production profile: `apps/mobile/eas.json` `build.production.env`, read through
  * `apps/mobile/src/lib/capabilities.ts`, the same code the app runs.
  *
- * Not read: `packages/content/src/site.en.ts` and `pages.en.ts`. Nothing that ships imports them (apps/web depends
- * only on @scribe/brand and @scribe/design-tokens); they are read by the content lint tests alone. BL-556 deletes or
- * rewires them. The emails are not read either: no production build sends them.
+ * The website's words have one source, `apps/web/src/content/site.ts` and the copy under `apps/web/src`: BL-556
+ * removed `packages/content/src/site.en.ts` and `pages.en.ts`, which nothing rendered. The emails are not read: no
+ * production build sends them.
+ *
+ * A page that only a build with a capability links to, and that says on the page that the store build does not have
+ * it, is judged with that line in view (`QUALIFIED_PAGES`, BL-558): its claims of that one capability are true while
+ * the line is on the page word for word and the store build still lacks the capability. The page may draw the line
+ * only once the store build exists (CMO-24: /j draws it in launch mode); before then no reader holds the store build.
  *
  * A claim is one match of a rule's pattern in one string. `KNOWN_VIOLATIONS` lists today's false claims, each by the
  * string's key, the rule, the claim's words, the change that removes it (`removedBy`) and why. A second claim in a
@@ -46,6 +51,8 @@ type Profile = {
   sync: boolean;
   coParent: boolean;
   backup: boolean;
+  /** The photo switch (`EXPO_PUBLIC_PHOTOS`), read through lib/photos/flag.ts (NS-01-R19, NX-39-R37; BL-863). Off in production. */
+  photos: boolean;
   /**
    * Not a build switch, a fact of the edit engine: the default Word for word view removes ums and repeats, and the
    * speech model can mishear, so "every word exactly as you said it" is not true of the words (D-086; D-133 item 2,
@@ -77,6 +84,7 @@ beforeAll(async () => {
   const { capabilities } = await import('../../../apps/mobile/src/lib/capabilities');
   const { heardLanguagesForBuild, hearsOnlyEnglish } = await import('../../../apps/mobile/src/lib/language/heard-languages');
   const entry = await import('../../../apps/mobile/src/lib/family/entry.logic');
+  const { photosBuildEnabled } = await import('../../../apps/mobile/src/lib/photos/flag');
   const heard = heardLanguagesForBuild();
   profile = {
     // English only by either switch: ENGLISH_ONLY on, or a spoken-language list of English alone (D-125 item 2).
@@ -88,6 +96,7 @@ beforeAll(async () => {
     // store build hides "I was invited" (B12-5, visibleCoParentDoors with alpha false), so an invited person cannot join.
     coParent: capabilities.coParent && storeCoParentFlow(entry),
     backup: capabilities.backup,
+    photos: photosBuildEnabled(),
     wordsExactlyAsSaid: false,
   };
   capabilityCoParent = capabilities.coParent;
@@ -104,7 +113,7 @@ afterAll(() => {
 // The rules: claim patterns and the capability that has to be on for the claim to be true.
 // ---------------------------------------------------------------------------
 
-type RuleId = 'languages' | 'coParent' | 'sync' | 'backup' | 'exactWords';
+type RuleId = 'languages' | 'coParent' | 'sync' | 'backup' | 'exactWords' | 'photos' | 'readFrequency';
 
 type Rule = {
   id: RuleId;
@@ -206,7 +215,8 @@ const RULES: readonly Rule[] = [
     id: 'backup',
     // Our own recording backup, or iCloud. "Your iPhone's own backup" is the person's, and is true in every build.
     claims: [/\bbacked up\b|\bbacks? up\b|\bbacking up\b|\bour (own |encrypted )?backups?\b|\bencrypted backup\b|\brecording backup\b|\bicloud\b|\bcloud backups?\b/i],
-    truths: [/\byour iPhone's own backup\b/gi],
+    // "If iCloud Backup is on" is the person's own iPhone setting too (whereLive.iphoneBackup.body, D-033), not our backup.
+    truths: [/\byour iPhone's own backup\b/gi, /\bif iCloud Backup is on\b/gi],
     trueWhen: (p) => p.backup,
     needs: 'recording backup (EXPO_PUBLIC_BACKUP on)',
   },
@@ -215,6 +225,29 @@ const RULES: readonly Rule[] = [
     claims: [/\bexactly as you said\b|\bevery word (kept )?exactly\b|\bjust as you said\b/i],
     trueWhen: (p) => p.wordsExactlyAsSaid,
     needs: 'words kept exactly as said, which the default Word for word view does not do (D-133)',
+  },
+  {
+    id: 'photos',
+    // Starting a letter from a photo, or adding one to a letter: the surfaces `photoSurfaces` draws only with the switch on.
+    claims: [
+      /\b(?:add|attach|start from|begin with) (?:a|an|your|the|one or more) (?:photo|picture)s?\b/i,
+      /\bphotos? (?:with|beside|next to) (?:a|each|every|your) letters?\b/i,
+      /\b(?:photos|pictures) lens\b/i,
+    ],
+    trueWhen: (p) => p.photos,
+    needs: 'the photo switch (EXPO_PUBLIC_PHOTOS on, lib/photos/flag.ts)',
+  },
+  {
+    id: 'readFrequency',
+    // BL-863, NX-39-R55: no string says how often the app looks at anything. iOS decides when work runs, and a number is a promise.
+    claims: [
+      /\b(?:\d+|two|three|four|five|a few|several|many)(?: (?:or|to) (?:\d+|two|three|four|five))? times (?:a|each|per|every) (?:day|week|hour)\b/i,
+      /\b(?:once|twice) (?:a|each|per|every) (?:day|week|hour)\b/i,
+      /\b(?:checks?|looks?|reads?|scans?|updates?|refreshes) (?:every|each) (?:day|hour|night|morning)\b/i,
+      /\balways up to date\b/i,
+    ],
+    trueWhen: () => false,
+    needs: 'nothing: no claim of how often the app looks ships in any profile',
   },
 ];
 
@@ -233,7 +266,7 @@ function claimsOf(rule: Rule, text: string): string[] {
 /**
  * In-app lines that promise something and are shown in the production build whatever its switches say: first run,
  * the packaged story deck, the privacy lines, the language picker, the microphone purpose string, the Recordings
- * card and the Plus sheet. Paths are under `{ en, features, permissions }`; a path that no longer resolves fails the
+ * card, Where your letters live, the letter page's recording line and the Plus sheet. Paths are under `{ en, features, permissions }`; a path that no longer resolves fails the
  * test below.
  */
 const IN_APP_PROMISES = [
@@ -245,8 +278,16 @@ const IN_APP_PROMISES = [
   'en.trust.short',
   'en.trust.voice',
   'en.trust.firstRecording',
+  'en.trust.signIn',
+  'en.trust.settings',
   'en.settings.recordings.onPhoneTitle',
   'en.settings.recordings.onPhoneBody',
+  // BL-390: where recordings live, as the app says it today. Where your letters live replaced the Recordings card
+  // (app/settings/where-letters-live.tsx), and the letter page and Book card append book.recordingOnPhone.
+  'en.whereLive.onPhone',
+  'en.whereLive.onPhoneSynced',
+  'en.whereLive.iphoneBackup.body',
+  'en.book.recordingOnPhone',
   'en.plus',
   'features.billing',
   'features.language.picker',
@@ -279,10 +320,12 @@ function surfaces(p: Profile): Leaf[] {
     (leaf) => !(leaf.path in SWITCHED_LINES) || SWITCHED_LINES[leaf.path].shownWhen(p),
   );
   // The packaged deck is the fallback the app shows with no signed server bundle; keyed by card id, which never moves.
+  // The photo copy is drawn only with the photo switch on (photoSurfaces), so it is read only in a profile that has it.
+  const photoCopy = p.photos ? leaves(features.photos, 'features.photos') : [];
   const stories = onboardingStories.flatMap((card) =>
     (['headline', 'line'] as const).map((field) => ({ path: `stories.${card.id}.${field}`, text: card[field] })),
   );
-  return [...store, ...webContent, ...webSource, ...inApp, ...stories];
+  return [...store, ...webContent, ...webSource, ...inApp, ...photoCopy, ...stories];
 }
 
 type Claim = { key: string; rule: RuleId; claim: string };
@@ -290,9 +333,45 @@ type Claim = { key: string; rule: RuleId; claim: string };
 const surfaceCache = new Map<Profile, Leaf[]>();
 const cachedSurfaces = (p: Profile) => surfaceCache.get(p) ?? surfaceCache.set(p, surfaces(p)).get(p)!;
 
+/**
+ * Pages reached only from a link that a build with the capability writes, which tell every reader, on the page, that the
+ * App Store version does not have it (BL-558). On such a page a claim of that rule is not a promise about the store build:
+ * the page itself says the store build lacks it. The exemption holds only while
+ *  - the qualifier string is on the surface and says exactly `says` (so rewording it away brings every row back), and
+ *  - the rule is still false in the profile (once the store build has the flow, the qualifier is the false line, and the
+ *    test below fails until it is taken off the page).
+ * CMO-24: the /j page draws the qualifier only once the site is in launch mode (`launch.mode === 'live'`), when an App
+ * Store version exists; before launch the only readers hold a build that can open the invite, so the page's invite words
+ * are true for them. apps/web/test/invite-store-build.test.ts proves the line is in the server HTML in launch mode and
+ * absent before it; this test reads the line from the word table, where it stays in both modes.
+ */
+type QualifiedPage = { prefix: string; rule: RuleId; qualifier: string; says: RegExp; why: string };
+
+export const QUALIFIED_PAGES: readonly QualifiedPage[] = [
+  {
+    prefix: 'web.site.invite.',
+    rule: 'coParent',
+    qualifier: 'web.site.invite.storeBuild',
+    says: /^For now, the App Store version of \S.* doesn't have invites\.$/,
+    why: 'Only an alpha build writes /j invite links (entry.logic inviteDestination: servers on AND alpha); the page says the App Store version has no invites.',
+  },
+];
+
+/** Is the claim on a qualified page whose qualifier is in place? */
+function qualified(rule: RuleId, key: string, leaves: readonly Leaf[]): boolean {
+  return QUALIFIED_PAGES.some(
+    (q) => q.rule === rule && key.startsWith(q.prefix) && leaves.some((l) => l.path === q.qualifier && q.says.test(l.text)),
+  );
+}
+
 function claims(p: Profile): Claim[] {
-  return cachedSurfaces(p).flatMap(({ path, text }) =>
-    RULES.flatMap((r) => claimsOf(r, text).filter((claim) => !claimTrue(r, p, claim)).map((claim) => ({ key: path, rule: r.id, claim }))),
+  const all = cachedSurfaces(p);
+  return all.flatMap(({ path, text }) =>
+    RULES.flatMap((r) =>
+      claimsOf(r, text)
+        .filter((claim) => !claimTrue(r, p, claim) && !qualified(r.id, path, all))
+        .map((claim) => ({ key: path, rule: r.id, claim })),
+    ),
   );
 }
 
@@ -309,31 +388,17 @@ function claims(p: Profile): Claim[] {
 type KnownViolation = Claim & { removedBy: string; reason: string };
 
 const KNOWN_VIOLATIONS: readonly KnownViolation[] = [
-
-  // Co-parent lines about a person being invited or joining: the switch is on in the store build, but "I was invited" is hidden
-  // there (B12-5), so nobody can join. They become true when the join door is shown, or the copy changes (BL-557, BL-558).
-  { key: 'web.site.invite.title', rule: 'coParent', claim: 'invite', removedBy: 'BL-558', reason: '"An invite to share a book": production cannot invite.' },
-  { key: 'web.site.invite.line', rule: 'coParent', claim: 'invited', removedBy: 'BL-558', reason: '"Someone invited you to share a book": production cannot invite.' },
-  { key: 'web.site.invite.body', rule: 'coParent', claim: 'invite', removedBy: 'BL-558', reason: 'Says the invite opens in the app; production has no invites.' },
-  { key: 'web.site.invite.steps[0]', rule: 'coParent', claim: 'invite', removedBy: 'BL-558', reason: 'Step "Copy the invite": production has no invites.' },
-  { key: 'web.site.invite.steps[1]', rule: 'coParent', claim: 'invited', removedBy: 'BL-558', reason: 'Step "I was invited": a door production hides (BL-391).' },
-  { key: 'web.site.invite.steps[2]', rule: 'coParent', claim: 'invite', removedBy: 'BL-558', reason: 'Step "Paste the invite": production has no invites.' },
-  { key: 'web.site.invite.copy', rule: 'coParent', claim: 'invite', removedBy: 'BL-558', reason: 'Button "Copy the invite": production has no invites.' },
-  { key: 'web.site.invite.copied', rule: 'coParent', claim: 'invited', removedBy: 'BL-558', reason: 'Points to "I was invited", which production hides.' },
-  { key: 'web.site.invite.copyFailed', rule: 'coParent', claim: 'invited', removedBy: 'BL-558', reason: 'Points to "I was invited", which production hides.' },
-  { key: 'web.site.invite.missing', rule: 'coParent', claim: 'invite', removedBy: 'BL-558', reason: '"This page opened without its invite": production has no invites.' },
-  { key: 'web.site.invite.missing', rule: 'coParent', claim: 'invited', removedBy: 'BL-558', reason: 'Points to "I was invited", which production hides.' },
-  { key: 'web.site.invite.noScript', rule: 'coParent', claim: 'invited', removedBy: 'BL-558', reason: 'Points to "I was invited", which production hides.' },
-  { key: 'web.site.invite.notYou', rule: 'coParent', claim: 'invite', removedBy: 'BL-558', reason: '"If you were not expecting an invite": production has no invites.' },
+  // Empty. The 13 co-parent rows for the /j invite page (web.site.invite.*) went with BL-558: the page now says the App Store
+  // version has no invites, and QUALIFIED_PAGES reads its words with that line in view.
 ];
 
 /**
  * Today's count. Lower it when rows go; never raise it: a new false claim is fixed in the copy, not listed. It was 17 before
- * PR #698. Servers on made the sign-in and sync rows true (the authConfirm row went); the co-parent rows stay because the store
- * build hides the join door. PR #502 removed the two exactWords rows (D-133).
+ * PR #698. Servers on made the sign-in and sync rows true (the authConfirm row went); PR #502 removed the two exactWords rows
+ * (D-133); BL-558 removed the last 13, the /j invite page's co-parent rows (QUALIFIED_PAGES).
  * STORE_BUILD_CLAIMS below says which claims the store build may make and why.
  */
-const KNOWN_VIOLATIONS_CAP = 13;
+const KNOWN_VIOLATIONS_CAP = 0;
 
 const id = (c: Claim) => `${c.key} [${c.rule}] "${c.claim}"`;
 
@@ -386,7 +451,16 @@ describe('public claims match the production profile (RT-REL-03)', () => {
     // KNOWN_VIOLATIONS rows the change makes true.
     // Build 12 (founder, 8 Nov 2026) is servers on: sign-in and sync are true; backup stays off.
     // Co-parent is false here although the switch is on: the store build hides "I was invited" (see storeCoParentFlow).
-    expect(profile).toEqual({ englishOnly: true, heard: ['en'], signIn: true, sync: true, coParent: false, backup: false, wordsExactlyAsSaid: false });
+    expect(profile).toEqual({ englishOnly: true, heard: ['en'], signIn: true, sync: true, coParent: false, backup: false, photos: false, wordsExactlyAsSaid: false });
+  });
+
+  it('keeps the sign-in and Settings privacy lines in the read set (CLAIMS-1.0 F-05, LEGAL-REQ-044)', () => {
+    // Sign-in is on in production and Settings, Privacy is a screen families open; dropping either path would let a
+    // promise like "keeps your book safe" go unread while backup is off.
+    expect(IN_APP_PROMISES).toContain('en.trust.signIn');
+    expect(IN_APP_PROMISES).toContain('en.trust.settings');
+    expect(leaves(get(IN_APP_ROOT, 'en.trust.signIn'), 'en.trust.signIn').length).toBeGreaterThan(0);
+    expect(leaves(get(IN_APP_ROOT, 'en.trust.settings'), 'en.trust.settings').length).toBeGreaterThan(0);
   });
 
   it('reads every in-app promise path, every switched line and every web exclusion', () => {
@@ -397,13 +471,19 @@ describe('public claims match the production profile (RT-REL-03)', () => {
     expect(staleWebExclusions(), 'WEB_NOT_READ paths that no longer exist').toEqual([]);
   });
 
+  it('LEGAL-REQ-044: the sign-in and settings trust lines are read as in-app promises', () => {
+    const keys = cachedSurfaces(profile).map((l) => l.path);
+    expect(keys.some((k) => k.startsWith('en.trust.signIn'))).toBe(true);
+    expect(keys.some((k) => k.startsWith('en.trust.settings'))).toBe(true);
+  });
+
   it('reads the copy earlyletters.com renders, not only the content package', () => {
     const keys = cachedSurfaces(profile).map((l) => l.path);
     expect(keys.filter((k) => k.startsWith('web.site.scenes.')).length).toBeGreaterThan(50);
     expect(keys.some((k) => k.startsWith('web:scenes/S04Exact.tsx'))).toBe(true);
     expect(keys.some((k) => k.startsWith('web:lib/legal/privacy-copy.ts'))).toBe(true);
     expect(keys.some((k) => k.startsWith('features.billing.'))).toBe(true);
-    expect(keys.some((k) => k.startsWith('site.')), 'site.en.ts is not shipped, so it is not read').toBe(false);
+    expect(keys.some((k) => k.startsWith('site.')), 'only the website copy apps/web renders is read (BL-556)').toBe(false);
   });
 
   it('makes no new claim the production build cannot keep', () => {
@@ -418,6 +498,34 @@ describe('public claims match the production profile (RT-REL-03)', () => {
 
   it('caps the list at today\'s count', () => {
     expect(KNOWN_VIOLATIONS.length).toBeLessThanOrEqual(KNOWN_VIOLATIONS_CAP);
+  });
+
+  it('BL-558: exempts a qualified page only while its qualifier is on it and the store build still lacks the capability', () => {
+    const all = cachedSurfaces(profile);
+    for (const q of QUALIFIED_PAGES) {
+      const line = all.find((l) => l.path === q.qualifier);
+      expect(line, `${q.qualifier} is read`).toBeDefined();
+      expect(line!.text, `${q.qualifier} says the App Store version lacks it`).toMatch(q.says);
+      expect(q.why.trim()).not.toBe('');
+      // The qualifier is true only while the store build lacks the capability. When it gains it, take the line off the page
+      // and delete the QUALIFIED_PAGES row; the page's own claims are then true by the profile.
+      expect(RULES.find((r) => r.id === q.rule)!.trueWhen(profile), `${q.rule} is now true of the store build: ${q.qualifier} is false`).toBe(false);
+      // The page does carry claims of the rule, so the row does work; a row that exempts nothing goes.
+      const onPage = all.filter((l) => l.path.startsWith(q.prefix)).flatMap((l) => claimsOf(RULES.find((r) => r.id === q.rule)!, l.text));
+      expect(onPage.length, `${q.prefix} has ${q.rule} claims`).toBeGreaterThan(0);
+    }
+  });
+
+  it('BL-558: without its qualifier, a qualified page\'s claims count again, and only that rule is exempt', () => {
+    const page: Leaf[] = [
+      { path: 'web.site.invite.line', text: 'Someone invited you to share a book.' },
+      { path: 'web.site.invite.storeBuild', text: "For now, the App Store version of Asha's app doesn't have invites." },
+    ];
+    expect(qualified('coParent', 'web.site.invite.line', page)).toBe(true);
+    expect(qualified('coParent', 'web.site.invite.line', page.slice(0, 1))).toBe(false);
+    expect(qualified('coParent', 'web.site.invite.line', [page[0], { ...page[1], text: 'Invites are here.' }])).toBe(false);
+    expect(qualified('sync', 'web.site.invite.line', page)).toBe(false);
+    expect(qualified('coParent', 'web.site.scenes.s01.line', page)).toBe(false);
   });
 
   it('names, for every known violation, the change that removes it and why', () => {
@@ -448,6 +556,8 @@ const STORE_BUILD_CLAIMS: Readonly<Record<RuleId, { allowed: boolean | 'with the
   sync: { allowed: true, why: 'Servers are on in production (Build 12, founder, 8 Nov 2026): sign-in and sync work against scribe-prod.' },
   backup: { allowed: false, why: 'EXPO_PUBLIC_BACKUP is off in production until the restore drill passes (T27).' },
   exactWords: { allowed: false, why: 'The default view removes ums and repeats and the speech model can mishear (D-086, D-133 item 2): never true in any profile.' },
+  photos: { allowed: false, why: 'EXPO_PUBLIC_PHOTOS is written in no store profile (store-flags.test.ts): the photo start, lens and add actions are not drawn (NS-01-R19).' },
+  readFrequency: { allowed: false, why: 'No string says how often the app looks at anything: iOS decides when work runs (NX-39-R55). Never true in any profile.' },
 };
 
 /**
@@ -526,7 +636,7 @@ describe('what the store build may claim (RT-REL-03; PR #698)', () => {
 });
 
 describe('the claim rules', () => {
-  const offEverything: Profile = { englishOnly: true, heard: ['en'], signIn: false, sync: false, coParent: false, backup: false, wordsExactlyAsSaid: false };
+  const offEverything: Profile = { englishOnly: true, heard: ['en'], signIn: false, sync: false, coParent: false, backup: false, photos: false, wordsExactlyAsSaid: false };
   const falseIn = (r: Rule, p: Profile, text: string) => claimsOf(r, text).filter((c) => !claimTrue(r, p, c));
   const hits = (text: string) => RULES.filter((r) => falseIn(r, offEverything, text).length > 0).map((r) => r.id);
   const claimed = (rule: RuleId, text: string) => claimsOf(RULES.find((r) => r.id === rule)!, text);
@@ -558,10 +668,13 @@ describe('the claim rules', () => {
     expect(hits('Letters follow you to all your devices.')).toEqual(['sync']);
     expect(hits('Log in on your next phone.')).toEqual(['sync']);
     expect(hits('Recordings are saved to iCloud.')).toEqual(['backup']);
+    // The iCloud Backup truth takes out only the condition: a claim beside it is still read (BL-390).
+    expect(hits('Your book comes back from iCloud, if iCloud Backup is on.')).toEqual(['backup']);
   });
 
   it('leaves the true lines alone', () => {
     expect(hits("The original recording stays with each letter, on your phone and in your iPhone's own backup if you use one.")).toEqual([]);
+    expect(hits('Includes your recordings, if iCloud Backup is on.')).toEqual([]);
     expect(hits('This version works in English.')).toEqual([]);
     expect(hits('More languages follow one at a time, each after a native speaker has checked it.')).toEqual([]);
     expect(hits('Other languages are coming in a later update.')).toEqual([]);
@@ -605,7 +718,7 @@ describe('the claim rules', () => {
   });
 
   it('drops a rule once its capability is on', () => {
-    const on: Profile = { englishOnly: false, heard: ['en', 'hi', 'es', 'zh', 'fr', 'ar', 'pt'], signIn: true, sync: true, coParent: true, backup: true, wordsExactlyAsSaid: false };
+    const on: Profile = { englishOnly: false, heard: ['en', 'hi', 'es', 'zh', 'fr', 'ar', 'pt'], signIn: true, sync: true, coParent: true, backup: true, photos: true, wordsExactlyAsSaid: false };
     const text = 'Hindi; invite your co-parent; sign in to sync; backed up to iCloud; exactly as you said it';
     expect(RULES.filter((r) => falseIn(r, on, text).length > 0).map((r) => r.id)).toEqual(['exactWords']);
   });
@@ -631,5 +744,60 @@ describe('the claim rules', () => {
       expect(LANGUAGE_NAMES.map((n) => n.toLowerCase()), name).toContain(name);
       expect(['hi', 'es', 'zh', 'fr', 'ar', 'pt'], name).toContain(code);
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The photo switch and the read-frequency ban (BL-863, NX-39-R55; rescoped from #757 onto lib/photos/flag.ts).
+// The Memory Library switches of #757 are not here: those rows are parked (BL-849, NS-49-R25), and 1.x has no photo
+// usage string or PhotoKit. Nothing in this block adds or changes content.
+// ---------------------------------------------------------------------------
+
+describe('[NX-39-R55] a photo claim ships only with the photo switch, and no frequency claim ships at all', () => {
+  const off: Profile = { englishOnly: true, heard: ['en'], signIn: false, sync: false, coParent: false, backup: false, photos: false, wordsExactlyAsSaid: false };
+  const on: Profile = { ...off, photos: true };
+  const ruleOf = (id: RuleId) => RULES.find((r) => r.id === id)!;
+  const falseIn = (p: Profile, text: string) => RULES.filter((r) => claimsOf(r, text).some((c) => !claimTrue(r, p, c))).map((r) => r.id);
+
+  it('reads the photo switch through lib/photos/flag.ts and is off in the production profile', async () => {
+    const { parsePhotosFlag } = await import('../../../apps/mobile/src/lib/photos/flag');
+    expect(profile.photos).toBe(false);
+    expect(['on', ' ON ', 'On'].map(parsePhotosFlag)).toEqual([true, true, true]);
+    expect(['true', '1', 'off', '', undefined, null].map(parsePhotosFlag)).toEqual([false, false, false, false, false, false]);
+  });
+
+  it('fails a photo claim while the switch is off, and passes it with the switch on', () => {
+    for (const text of ['Start from a photo.', 'Add a photo to a letter.', 'Attach your photo.', 'A photo with each letter.', 'Switch to the Photos lens.']) {
+      expect(falseIn(off, text), text).toEqual(['photos']);
+      expect(falseIn(on, text), text).toEqual([]);
+    }
+  });
+
+  it('fails every read-frequency and freshness line in every profile, the photo switch on included', () => {
+    for (const text of ['It looks two or three times a day.', 'Checks 2 to 3 times a day.', 'We look a few times a day.', 'It checks every day.', 'Always up to date.', 'Looks twice a day.']) {
+      for (const p of [off, on]) expect(falseIn(p, text), text).toContain('readFrequency');
+    }
+    expect(ruleOf('readFrequency').trueWhen(on)).toBe(false);
+  });
+
+  it('leaves true lines alone', () => {
+    for (const text of ['Reminders stay quiet from 9:30 PM to 7 AM.', 'Choose the days you want a reminder for.', 'Every year', 'Keep the app current via the App Store.', 'Never your letters, recordings, photos or anyone else.']) {
+      expect(falseIn(off, text), text).toEqual([]);
+    }
+  });
+
+  it('reads no photo or frequency claim on any shipped surface in the production profile', () => {
+    const rules = new Set<RuleId>(['photos', 'readFrequency']);
+    expect(claims(profile).filter((c) => rules.has(c.rule)).map(id)).toEqual([]);
+  });
+
+  it('reads the photo copy once the switch is on, and finds no frequency claim and no promise of where a picture is kept in it', () => {
+    const leavesOn = cachedSurfaces(on).filter((l) => l.path.startsWith('features.photos.'));
+    expect(leavesOn.length, 'the photo copy is read when the switch is on').toBeGreaterThan(20);
+    expect(cachedSurfaces(off).some((l) => l.path.startsWith('features.photos.'))).toBe(false);
+    expect(claims(on).filter((c) => c.key.startsWith('features.photos.')).map(id)).toEqual([]);
+    // The photo copy waits for the counsel-cleared label (NX-39-R1): it says nothing about where a picture is kept or sent.
+    const kept = /\b(?:stays?|kept|stored|saved|lives?) (?:only )?on (?:this|your|the) (?:phone|iphone)\b|\bnever leaves\b|\bnothing (?:is sent|leaves)\b|\bsent to us\b|\bicloud\b/i;
+    expect(leavesOn.filter((l) => kept.test(l.text)).map((l) => l.path)).toEqual([]);
   });
 });

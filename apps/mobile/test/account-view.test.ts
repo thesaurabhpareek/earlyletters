@@ -8,8 +8,8 @@
  * sensitive-data step (account.tsx); it is never a one-tap consent.
  */
 import { describe, expect, it } from 'vitest';
-import { accountView, nextEndedEarly, waitEndedEarly } from '../src/components/auth/account-view.logic';
-import { authReducer, initialAuthState, type AuthEvent, type AuthState, type SyncGate } from '../src/lib/auth/machine.logic';
+import { accountView, heldEndedEarly, nextEndedEarly, NOT_ENDED_EARLY, waitEndedEarly, type EndedEarly } from '../src/components/auth/account-view.logic';
+import { authReducer, initialAuthState, type AuthEvent, type AuthState, type PendingUploads, type SyncGate } from '../src/lib/auth/machine.logic';
 
 const U = '11111111-1111-4111-8111-111111111111';
 const FULL: SyncGate = { termsCurrent: true, ageAttested: true, sensitiveData: true, contentAllowed: true };
@@ -162,8 +162,8 @@ describe('[BL-451] a wait that ends before the letters are sent is said on the s
   });
 });
 
-describe('[BL-451] the signed-out page\'s early-end line, one state change at a time (nextEndedEarly, as account.tsx calls it)', () => {
-  /** Each event through the real machine, then the line's step, as the Account page sees it: [shown, announced]. */
+describe('[BL-451] the signed-out page\'s early-end line, one state change at a time (nextEndedEarly, as the auth provider calls it)', () => {
+  /** Each event through the real machine, then the line's step, as the auth provider takes it: [shown, announced]. */
   const walk = (from: AuthState, events: AuthEvent[], shown = false) => {
     let s = from;
     let on = shown;
@@ -214,5 +214,109 @@ describe('[BL-451] the signed-out page\'s early-end line, one state change at a 
     expect(nextEndedEarly(out, out, true)).toEqual({ shown: true, announce: false });
     expect(nextEndedEarly(out, out, false)).toEqual({ shown: false, announce: false });
     expect(nextEndedEarly(ready(), ready(), false)).toEqual({ shown: false, announce: false });
+  });
+});
+
+describe('[BL-479][CPO-105] the line as the auth provider holds it (heldEndedEarly): it outlives the Account page', () => {
+  /** Each event through the real machine, then the provider's step; returns every held value in order. */
+  const hold = (from: AuthState, events: AuthEvent[], start: EndedEarly = NOT_ENDED_EARLY) => {
+    let s = from;
+    let held = start;
+    return events.map((e) => {
+      const next = authReducer(s, e);
+      held = heldEndedEarly(s, next, held);
+      s = next;
+      return held;
+    });
+  };
+  const waiting = () => authReducer(ready(), { type: 'SIGN_OUT_REQUESTED', reason: 'user', pendingUploads: 2 });
+  const LOST: AuthEvent = { type: 'SIGNED_OUT' };
+
+  it('ends early, then holds through every later change while signed out: `said` moves once, when it first shows signed out', () => {
+    expect(hold(waiting(), [DECLINED_GATE, LOST, { type: 'START', method: 'email' }, { type: 'CANCELLED' }])).toEqual([
+      { shown: true, said: 0 },
+      { shown: true, said: 1 },
+      { shown: true, said: 1 },
+      { shown: true, said: 1 },
+    ]);
+  });
+
+  it('goes at the next sign-in, and a second early end later is said again', () => {
+    const steps = hold(waiting(), [
+      LOST,
+      { type: 'SIGNED_IN', userId: U, method: 'email' },
+      { type: 'GATE_LOADED', gate: FULL, sensitiveDeclined: false },
+      { type: 'SIGN_OUT_REQUESTED', reason: 'user', pendingUploads: 1 },
+      LOST,
+    ]);
+    expect(steps.map((h) => h.shown)).toEqual([true, false, false, false, true]);
+    expect(steps.map((h) => h.said)).toEqual([1, 1, 1, 1, 2]);
+  });
+
+  it('a change that moves nothing gives back the same object (the provider renders nothing more)', () => {
+    const out = authReducer(waiting(), LOST);
+    const held = { shown: true, said: 1 };
+    expect(heldEndedEarly(out, out, held)).toBe(held);
+    expect(heldEndedEarly(ready(), ready(), NOT_ENDED_EARLY)).toBe(NOT_ENDED_EARLY);
+  });
+
+  it('a wait that drains, or "Stay signed in": nothing held', () => {
+    expect(hold(waiting(), [{ type: 'UPLOADS_DRAINED' }, LOST]).at(-1)).toEqual(NOT_ENDED_EARLY);
+    expect(hold(waiting(), [{ type: 'SIGN_OUT_WAIT_CANCELLED' }]).at(-1)).toEqual(NOT_ENDED_EARLY);
+  });
+});
+
+describe('[BL-478] point 2: a gate answer after the queue already emptied is no early end (A-REQ-033)', () => {
+  /** The same walk as the auth provider's: each event through the real machine, then the early-end line's step. */
+  const walk = (from: AuthState, events: AuthEvent[]) => {
+    let s = from;
+    let on = false;
+    return events.map((e) => {
+      const next = authReducer(s, e);
+      const step = nextEndedEarly(s, next, on);
+      s = next;
+      on = step.shown;
+      return [step.shown, step.announce] as const;
+    });
+  };
+  const waiting = () => authReducer(ready(), { type: 'SIGN_OUT_REQUESTED', reason: 'user', pendingUploads: 2 });
+  /** Sync turned off by a gate answer, with the queue as readGateInOrder read it after that answer. */
+  const offWith = (pendingUploads: PendingUploads | number): AuthEvent => ({ ...DECLINED_GATE, pendingUploads });
+  const LOST: AuthEvent = { type: 'SIGNED_OUT' };
+
+  it('the mutant: the outbox emptied, then a gate answer turned sync off before the drain was noticed: no line, then or signed out', () => {
+    expect(walk(waiting(), [offWith(0), LOST])).toEqual([[false, false], [false, false]]);
+    expect(walk(waiting(), [offWith({ kind: 'count', n: 0 }), LOST])).toEqual([[false, false], [false, false]]);
+  });
+
+  it('the wait still ends at once and nothing more is sent', () => {
+    const w = waiting();
+    const ended = authReducer(w, offWith(0));
+    expect(accountView(ended, false)).toMatchObject({ signOut: 'closing', staySignedIn: false });
+    expect(waitEndedEarly(w, ended)).toBe(false);
+  });
+
+  it('letters still queued, a queue that could not be read, or no count at all: the line, as before', () => {
+    for (const e of [offWith(1), offWith({ kind: 'unknown' }), DECLINED_GATE] as AuthEvent[]) {
+      expect(walk(waiting(), [e, LOST])).toEqual([[true, false], [true, true]]);
+    }
+  });
+
+  it('a wait that began before the gate was read and then drained (sync still unknown) is no early end either', () => {
+    const blind = authReducer(OFFLINE(), { type: 'SIGN_OUT_REQUESTED', reason: 'user', pendingUploads: { kind: 'unknown' } });
+    expect(walk(blind, [{ type: 'UPLOADS_DRAINED' }, LOST])).toEqual([[false, false], [false, false]]);
+    expect(walk(blind, [offWith(0), LOST])).toEqual([[false, false], [false, false]]);
+    expect(walk(blind, [offWith(3), LOST])).toEqual([[true, false], [true, true]]);
+  });
+});
+
+describe('[BL-478] point 3: an Apple revocation during the person\'s own wait takes "Stay signed in" away (A-REQ-033)', () => {
+  it('the row goes once the revocation is held, and the wait is the revocation\'s', () => {
+    const waiting = authReducer(ready(), { type: 'SIGN_OUT_REQUESTED', reason: 'user', pendingUploads: 2 });
+    expect(accountView(waiting, false).staySignedIn).toBe(true);
+    const revoked = authReducer(waiting, { type: 'SIGN_OUT_REQUESTED', reason: 'apple_revoked', pendingUploads: 2 });
+    expect(revoked).toMatchObject({ status: 'signingOut', reason: 'apple_revoked', waitingForUploads: true, sync: 'on' });
+    expect(accountView(revoked, false)).toMatchObject({ signOut: 'waiting', staySignedIn: false });
+    expect(waitEndedEarly(waiting, revoked)).toBe(false);
   });
 });

@@ -31,7 +31,7 @@ import { TrashIcon } from 'phosphor-react-native/src/icons/Trash';
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { BackHandler, Platform, Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, { Easing, FadeIn, ReduceMotion, runOnJS, useAnimatedStyle, useSharedValue, withDelay, withTiming } from 'react-native-reanimated';
+import Animated, { FadeIn, ReduceMotion, runOnJS, useAnimatedStyle, useSharedValue, withDelay, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { tokens } from '@scribe/design-tokens';
 import { CardToPage, PageOpening, cardRects, useCardToPageClose, type Opening } from '@/components/motion/card-transition';
@@ -44,29 +44,35 @@ import { UIProvider } from '@/components/ui/provider';
 import { BackButton, ModalHeader } from '@/components/ui/screen-header';
 import { letterStartY, topBarHeight } from '@/lib/letter-top-bar.logic';
 import { SIZE_WORD_MAX_SCALE, showsSizeWord } from '@/lib/reader-words.logic';
+import { sizeControlMinHeight, sizeWordStacks } from '@/lib/size-control.logic';
 import { Sheet } from '@/components/ui/sheet';
 import { StateScreen } from '@/components/ui/state-screen';
 import { Text } from '@/components/ui/text';
 import { TextField } from '@/components/ui/text-field';
 import { useToast } from '@/components/ui/toast';
-import { useFontScale, useTheme } from '@/lib/a11y';
+import { announce, useFontScale, useTheme } from '@/lib/a11y';
 import { track } from '@/lib/analytics/track';
+import { useSaidOnChange } from '@/lib/said-on-change';
 import { copy, fill } from '@/lib/copy';
 import { letterDateline } from '@/lib/dates';
+import { carriesWords, playUnderDateline } from '@/lib/play-placement.logic';
 import { haptic } from '@/lib/haptics';
 import { downloadingLine } from '@/lib/models/speech-download.logic';
 import { planFor } from '@/lib/models/speech-packs';
 import { clearReadItBack, isReadItBack } from '@/lib/read-it-back';
 import {
   deleteEntry,
+  deleteLeftBookLetter,
   getActiveChild,
   getChild,
   getEntry,
   listDeleted,
+  listLeftBooks,
   setEntryDate,
   setEntryInBook,
   todayISO,
   canTypeWordsFor,
+  canChangeLetterWords,
   setTypedWordsForWaitingEntry,
   subscribeTo,
   undeleteEntry,
@@ -74,7 +80,7 @@ import {
   type Entry,
   type OccurredPrecision,
 } from '@/lib/store';
-import { useMotion, useReducedMotion } from '@/lib/motion';
+import { curve, useMotion, useReducedMotion } from '@/lib/motion';
 import { ROUTES, canCarry, type Move } from '@/lib/transitions.logic';
 import { languageFor, retryWords, startSpeechDownload, waitingForLanguageNote } from '@/lib/transcription-queue';
 import { wordsCopy } from '@/lib/transcription-queue/copy';
@@ -90,10 +96,15 @@ import { entryDateline, movedToast } from '@/components/book/date-change.logic';
 import { DateSheet } from '@/components/book/date-sheet';
 import { exactViewAvailable, provenanceLine as provenanceLineOf } from '@/lib/provenance';
 import { ConfirmSheet } from '@/components/book/confirm-sheet';
+import { ChangeRows, ChangeWordsSheet } from '@/components/book/change-words';
+import { offersChangeWords } from '@/components/book/change-words.logic';
+import { leftBookDeleteBody } from '@/components/settings/left-books.logic';
 import { CARD_TEXT_GAP, CARD_TEXT_INSET, PrivateChip, excerptOf } from '@/components/book/letter-card';
 import { letterWords } from '@/components/book/letter-words.logic';
 import { wordsCardKind, wordsCardState, type WordsCardKind } from '@/components/book/words-card.logic';
 import { isQuietMark, showsSignature } from '@/components/book/quiet-day.logic';
+import { readsFromLetter } from '@/components/book/read-from-here.logic';
+import { readTheYearOn } from '@/components/book/read-year.logic';
 import { ReadingSizeSheet } from '@/components/book/reading-size-sheet';
 import { authorOf, getReadingSize, isOwnEntry, setReadingSize, type ReadingSize } from '@/components/child/child-store';
 
@@ -107,7 +118,12 @@ const MEASURE_MS = 4 * 16;
 /** The rest of the page shows once the carried words are this close to home: under the gap below them. */
 const REST_WITHIN_PT = 4;
 /** On Back the rest of the page leaves this fast (six frames), before the words go back: a quick, legible answer. */
-const REST_OUT_MS = 96;
+const REST_OUT_MS = tokens.motion.cardToPage.restOutMs;
+
+/** Whether the letter is in a book this phone has left (BL-444): read only. Asked through the store's gated list. */
+function isLeftBookLetter(entry: Entry): boolean {
+  return listLeftBooks().some((b) => b.id === entry.childId);
+}
 
 /** UIProvider is a no-op once the root layout mounts it (Sheet and Toast need it). */
 export default function LetterScreen() {
@@ -147,11 +163,7 @@ function Letter() {
     [id],
   );
 
-  // letter_opened once per open (who wrote it, relative to you, and whether it has a recording; never which letter).
-  useEffect(() => {
-    const e = getEntry(id);
-    if (e && !isQuietMark(e)) track('letter_opened', { author_relation: isOwnEntry(e) ? 'self' : 'other_parent', has_audio: !!e.audioUri });
-  }, [id]);
+  // Opening a letter is the `screen_view` of the generated name `book:letter_detail_screen_view` (one id for every letter), not an event of its own (BL-2175).
 
   const child = entry ? ((entry.childId ? getChild(entry.childId) : null) ?? getActiveChild()) : null;
 
@@ -170,12 +182,15 @@ function Letter() {
   const dateline = entryDateline(child, entry);
   const spokenDateline = monthOnly ? dateline : letterDateline(child, entry.occurredOn);
   // The picture sits between the dateline and the words (ruling NS-01-C01-order). A letter with a picture hands off with
-  // the plain 200 ms fade (the carry moves dateline and words as one rigid block); a letter without one carries as before.
+  // the plain 200 ms fade (the carry moves dateline and words as one rigid block); so does Play under the dateline from AX1 up (carriesWords).
   const hasPicture =
     !!storedPhoto && words !== 'waiting' && photoSurfaces({ build: photosBuildEnabled(), paused: photosPausedNow() }).addActions;
-  const picture = hasPicture ? <LetterPicture entryId={entry.id} own={isOwnEntry(entry)} columnWidth={screenWidth - 2 * CARD_TEXT_INSET} /> : null;
+  const picture = hasPicture ? <LetterPicture entryId={entry.id} own={isOwnEntry(entry) && !isLeftBookLetter(entry)} columnWidth={screenWidth - 2 * CARD_TEXT_INSET} /> : null;
+  // From AX1 up Play sits directly under the dateline, above the picture (BL-1789, CDESO-1); the opening draws it, on the page's own copy only.
+  const playFirst = playUnderDateline(fontScale) && entry.captureMode !== 'typed';
+  const play = playFirst ? <AudioPlayer entryId={entry.id} /> : null;
   const openingFor: Opening = (focus) => (
-    <OpeningBlock focusRef={focus} dateline={dateline} spokenDateline={spokenDateline} text={text} note={shownNote} scale={scale} swapKey={`${size}:${showOriginal}`} picture={picture} />
+    <OpeningBlock focusRef={focus} dateline={dateline} spokenDateline={spokenDateline} text={text} note={shownNote} scale={scale} swapKey={`${size}:${showOriginal}`} picture={picture} play={focus ? play : null} />
   );
 
   const page = (
@@ -186,13 +201,14 @@ function Letter() {
         onSize={(v) => {
           setSize(v);
           setReadingSize(v);
-          track('settings_changed', { key: 'reading_size' });
+          track('me:setting_update', { key: 'reading_size' });
         }}
         showOriginal={showOriginal}
         onToggleOriginal={() => setShowOriginal((v) => !v)}
         opening={openingFor}
         openingLineHeight={lineHeightFor(shownNote ? 'footnote' : 'letterBody', fontScale, scale)}
         hasPicture={hasPicture}
+        playFirst={playFirst}
         words={words}
         onEntry={setEntry}
       />
@@ -220,6 +236,7 @@ function OpeningBlock({
   scale,
   swapKey,
   picture,
+  play,
 }: {
   focusRef: RefObject<any> | null;
   dateline: string;
@@ -229,6 +246,8 @@ function OpeningBlock({
   scale: number;
   swapKey: string;
   picture?: ReactNode;
+  /** Play, from AX1 up: directly under the dateline, above the picture (BL-1789). Only the page's own copy carries it. */
+  play?: ReactNode;
 }) {
   return (
     <View style={{ gap: CARD_TEXT_GAP }}>
@@ -236,10 +255,11 @@ function OpeningBlock({
       <Text ref={focusRef ?? undefined} variant="letterDateline" caps accessibilityLabel={spokenDateline} asHeading={1} testID={focusRef ? 'letter.dateline' : undefined}>
         {dateline}
       </Text>
-      {/* The picture, when the letter has one: second in order, after the one level 1 heading and before the words. */}
+      {play}
+      {/* The picture, when the letter has one: second in order (after Play, from AX1 up), after the one level 1 heading and before the words. */}
       {picture}
-      {/* "Exactly as said" and Reading Size cross-fade the words over 150 ms; the size itself never animates. */}
-      <Animated.View key={swapKey} entering={focusRef ? FadeIn.duration(150).reduceMotion(ReduceMotion.Never) : undefined}>
+      {/* "Exactly as said" and Reading Size cross-fade the words over `swapMs`; the size itself never animates. */}
+      <Animated.View key={swapKey} entering={focusRef ? FadeIn.duration(tokens.motion.swapMs).reduceMotion(ReduceMotion.Never) : undefined}>
         {note ? (
           <AppNote scale={scale}>{text}</AppNote>
         ) : (
@@ -262,11 +282,13 @@ type PageProps = {
   opening: Opening;
   openingLineHeight: number;
   hasPicture: boolean;
+  /** Play is drawn by the opening (under the dateline), not after the words. */
+  playFirst: boolean;
   words: ReturnType<typeof letterWords>;
   onEntry: (e: Entry) => void;
 };
 
-function Page({ entry, child, size, onSize, showOriginal, onToggleOriginal, opening, openingLineHeight, hasPicture, words, onEntry }: PageProps) {
+function Page({ entry, child, size, onSize, showOriginal, onToggleOriginal, opening, openingLineHeight, hasPicture, playFirst, words, onEntry }: PageProps) {
   const { c } = useTheme();
   const insets = useSafeAreaInsets();
   const toast = useToast();
@@ -288,7 +310,7 @@ function Page({ entry, child, size, onSize, showOriginal, onToggleOriginal, open
     const pageY = pageTop;
     const column = { x: CARD_TEXT_INSET, y: pageY, width: screen.width - 2 * CARD_TEXT_INSET, height: Number.MAX_SAFE_INTEGER, lineHeight: openingLineHeight };
     return pageRestPlan({
-      carried: !hasPicture && !!r && !reduced && canCarry(r.text, column),
+      carried: carriesWords({ hasPicture, fontScale }) && !!r && !reduced && canCarry(r.text, column),
       holdMs: tokens.motion.cardToPage.holdMs,
       measureMs: MEASURE_MS,
       spring: tokens.motion.standard,
@@ -300,7 +322,7 @@ function Page({ entry, child, size, onSize, showOriginal, onToggleOriginal, open
   const restOpacity = useSharedValue(rest.showAtMs ? 0 : 1);
   useEffect(() => {
     if (!rest.showAtMs) return;
-    restOpacity.value = withDelay(rest.showAtMs, withTiming(1, { duration: rest.fadeMs, easing: Easing.linear, reduceMotion: ReduceMotion.Never }));
+    restOpacity.value = withDelay(rest.showAtMs, withTiming(1, { duration: rest.fadeMs, easing: curve('veil'), reduceMotion: ReduceMotion.Never }));
   }, [rest, restOpacity]);
   const restSignature = useAnimatedStyle(() => ({ opacity: restOpacity.value }));
   const restBody = useAnimatedStyle(() => ({ opacity: restOpacity.value }));
@@ -313,7 +335,7 @@ function Page({ entry, child, size, onSize, showOriginal, onToggleOriginal, open
       restOpacity.value = 0; // a Back before the rest showed: it never comes in
       return leave();
     }
-    restOpacity.value = withTiming(0, { duration: REST_OUT_MS, easing: Easing.linear, reduceMotion: ReduceMotion.Never });
+    restOpacity.value = withTiming(0, { duration: REST_OUT_MS, easing: curve('veil'), reduceMotion: ReduceMotion.Never });
     leaveTimer.current = setTimeout(leave, REST_OUT_MS);
   }, [rest, restOpacity, leave]);
   useEffect(() => () => clearTimeout(leaveTimer.current), []);
@@ -334,6 +356,8 @@ function Page({ entry, child, size, onSize, showOriginal, onToggleOriginal, open
   const [dateOpen, setDateOpen] = useState(false);
   // "Write the words" sheet: open state lives here, with the sheet, so it outlives the words card (below).
   const [writing, setWriting] = useState(false);
+  // "Change words" on a saved letter (BL-413): the person's own words, each change put back on its own.
+  const [changing, setChanging] = useState(false);
   // Words that arrived after the letter was saved and have not been read back yet (D-086).
   const [unread, setUnread] = useState(() => isReadItBack(entry.id));
   useEffect(() => subscribeTo('entries', () => setUnread(isReadItBack(entry.id))), [entry.id]);
@@ -343,13 +367,38 @@ function Page({ entry, child, size, onSize, showOriginal, onToggleOriginal, open
   const spoken = entry.captureMode !== 'typed';
   const typedWords = provenanceOf(entry) === 'typed'; // typed, or typed for a recording that had no words
   const own = isOwnEntry(entry);
+  // A letter of a book this phone has left (BL-444, D-113) opens to read: no Add to book, Change the date, Delete, words
+  // to write, review or picture controls. Every one of those writes would queue an op for a book the server no longer
+  // lets this person write to. The one write kept is Delete, through its own door (`deleteLeftBookLetter`, BL-1960, BL-1961).
+  const readOnly = isLeftBookLetter(entry);
+  const editable = own && !readOnly;
   const canShowOriginal = exactViewAvailable(entry, { own, hasWords: words === 'words' });
   // One provenance line (S27): "Spoken, with small fixes. Recording kept on this phone." The other parent's
   // recording is on their phone, which the player's place says (D-073), so the line names only how it was made, and
   // only that it was spoken: this phone never holds their raw words, so it cannot know whether any fix was made (S8).
   const provenanceLine = provenanceLineOf(entry, { own, audioUri: entry.audioUri, words: copy.book.provenance, recordingOnPhone: copy.book.recordingOnPhone });
   // The words card: a recording waiting for its words, or one with no words that the store can still take words for (S3).
-  const wordsCard = wordsCardKind({ own, words, canWrite: words === 'nobodySpoke' && canTypeWordsFor(entry.id) });
+  const wordsCard = readOnly ? null : wordsCardKind({ own, words, canWrite: words === 'nobodySpoke' && canTypeWordsFor(entry.id) });
+  const changeWords = offersChangeWords({ editable, hasWords: words === 'words', canChange: editable && canChangeLetterWords(entry.id) });
+  // Read from here (BL-1792, spec 13 section 5): the first row of this letter's list, only on a letter Read together can
+  // play (never private or waiting; RYT-07), on the other parent's letters too (reading is not editing). Behind the flag.
+  const readFromRow = readsFromLetter(entry, { yearsOn: readTheYearOn(process.env.EXPO_PUBLIC_READ_THE_YEAR), leftBook: readOnly }) ? (
+    <ListRow
+      title={copy.readTogether.fromHere}
+      leading={<BookOpenIcon size={20} color={c.text} />}
+      minHeight={tokens.target.primary}
+      accessibilityHint={copy.readTogether.fromHereLetterA11y}
+      onPress={() => router.push({ pathname: '/read-together', params: { childId: child.id, from: entry.id } })}
+      testID="letter.readFromHere"
+    />
+  ) : null;
+
+  // "Words are ready. Read it back." (D-086): its card is a polite live region, which iOS does not read, so VoiceOver
+  // hears the heading once when the words arrive while the letter is open (PER4-018). Opening on the card says nothing,
+  // as the live region would not; the page says it, not the card, because the card mounts on both. The same condition
+  // that draws the card below (test/live-region-said-on-change.test.ts pins the two together).
+  const readItBack = editable && words === 'words' && (unread || !!entry.wordsUnreviewed);
+  useSaidOnChange(readItBack ? wordsCopy.waiting.readyBody : null, (line) => announce(line));
 
   const aa = (
     <Pressable
@@ -359,13 +408,14 @@ function Page({ entry, child, size, onSize, showOriginal, onToggleOriginal, open
       {...LARGE_CONTENT(copy.reader.readingSizeA11y)}
       hitSlop={6}
       testID="letter.readingSize"
-      className="mr-1 h-11 min-w-11 items-center justify-center rounded-full px-2 active:bg-secondary">
-      <View className="flex-row items-center gap-1.5">
+      style={{ minHeight: sizeControlMinHeight(fontScale) }}
+      className="mr-1 min-w-11 items-center justify-center rounded-full px-2 active:bg-secondary">
+      <View className={sizeWordStacks(fontScale) ? 'items-center' : 'flex-row flex-wrap items-center justify-center gap-1.5'}>
         <Text variant="title2" tone="accent" maxFontSizeMultiplier={1.3}>
           {copy.reader.readingSizeButton}
         </Text>
         {showsSizeWord(fontScale) ? (
-          <Text variant="labelSmall" tone="accent" maxFontSizeMultiplier={SIZE_WORD_MAX_SCALE} testID="letter.readingSize.word">
+          <Text variant="labelSmall" tone="accent" maxFontSizeMultiplier={SIZE_WORD_MAX_SCALE} className="text-center" testID="letter.readingSize.word">
             {copy.reader.readingSizeWord}
           </Text>
         ) : null}
@@ -375,7 +425,7 @@ function Page({ entry, child, size, onSize, showOriginal, onToggleOriginal, open
 
   const toggleInBook = () => {
     const next = !entry.inBook;
-    setEntryInBook(entry.id, next);
+    if (!setEntryInBook(entry.id, next)) return toast.show({ message: copy.errors.generic.title });
     haptic('tap');
     onEntry({ ...entry, inBook: next });
     toast.show({ message: next ? fill(copy.review.destination.addedToast, { child: child.name }) : copy.review.destination.privateToast });
@@ -397,9 +447,15 @@ function Page({ entry, child, size, onSize, showOriginal, onToggleOriginal, open
   const remove = () => {
     setConfirmOpen(false);
     const gone = entry;
-    deleteEntry(gone.id); // tombstone; waits 30 days on the Recently deleted shelf
+    // A left book's letter has no Undo: the restore is refused (BL-1959), so the toast offers none.
+    if (readOnly) {
+      if (!deleteLeftBookLetter(gone.id)) return toast.show({ message: copy.errors.generic.title });
+      haptic('warning');
+      toast.show({ message: copy.settings.delete.entryToast });
+      return back();
+    }
+    if (!deleteEntry(gone.id)) return toast.show({ message: copy.errors.generic.title }); // tombstone; waits 30 days on the Recently deleted shelf; false for a left book (BL-1959)
     haptic('warning');
-    track('letter_deleted', { action: 'deleted', destination: gone.inBook ? 'book' : 'private' });
     if (belowIsBook(navigation.getState() as NavState)) bookHandoff.deleted(gone);
     else
       toast.show({
@@ -407,8 +463,8 @@ function Page({ entry, child, size, onSize, showOriginal, onToggleOriginal, open
         action: {
           label: copy.common.undoButton,
           onPress: () => {
-            track('letter_deleted', { action: 'restored', destination: gone.inBook ? 'book' : 'private' });
-            undeleteEntry(gone.id);
+            // BL-1959: a left book refuses the restore, and the toast says so. No analytics event (CR-225).
+            if (!undeleteEntry(gone.id)) return toast.show({ message: copy.settings.delete.restoreRefusedToast });
           },
         },
       });
@@ -429,7 +485,7 @@ function Page({ entry, child, size, onSize, showOriginal, onToggleOriginal, open
               {copy.review.originalLabel}
             </Text>
           ) : null}
-          {CARD_MODE ? <PageOpening lineHeight={openingLineHeight} carry={!hasPicture} /> : opening(ownOpening)}
+          {CARD_MODE ? <PageOpening lineHeight={openingLineHeight} carry={carriesWords({ hasPicture, fontScale })} /> : opening(ownOpening)}
           {showsSignature(words) || showOriginal ? (
             <Animated.View style={restSignature} className="self-end">
               <Text variant="signature" scale={tokens.readingScale[size]}>
@@ -440,13 +496,13 @@ function Page({ entry, child, size, onSize, showOriginal, onToggleOriginal, open
         </View>
 
         <Animated.View style={[{ gap: 28 }, restBody]}>
-        {spoken && <AudioPlayer entryId={entry.id} />}
+        {spoken && !playFirst && <AudioPlayer entryId={entry.id} />}
         {/* The picture's controls (add, change, words, remove) stay after the words and Play; the picture itself is drawn by the
             opening, between the dateline and the words (CL-116 C-01, ruling NS-01-C01-order): absent when photos are off. */}
-        {words !== 'waiting' ? <LetterPhoto entryId={entry.id} finalText={entry.finalText} own={own} /> : null}
+        {words !== 'waiting' ? <LetterPhoto entryId={entry.id} finalText={entry.finalText} own={editable} /> : null}
 
         {wordsCard && <WaitingCard entry={entry} kind={wordsCard} onWrite={() => setWriting(true)} />}
-        {own && words === 'words' && (unread || entry.wordsUnreviewed) && (
+        {editable && words === 'words' && (unread || entry.wordsUnreviewed) && (
           <ReadItBackCard
             typed={typedWords}
             onRead={() => {
@@ -471,6 +527,7 @@ function Page({ entry, child, size, onSize, showOriginal, onToggleOriginal, open
               </Text>
             </View>
             <PrivateChipSlot shown={!entry.inBook} color={c.text} />
+            {changeWords && <ChangeRows entryId={entry.id} />}
             {canShowOriginal && (
               <Button
                 variant="quiet"
@@ -484,9 +541,18 @@ function Page({ entry, child, size, onSize, showOriginal, onToggleOriginal, open
           </View>
         )}
 
-        {own && (
+        {editable && (
           <View style={{ marginHorizontal: 20 - CARD_TEXT_INSET }}>
             <ListSection>
+              {readFromRow}
+              {changeWords && (
+                <ListRow
+                  title={copy.review.editTextButton}
+                  leading={<PencilSimpleLineIcon size={20} color={c.text} />}
+                  onPress={() => setChanging(true)}
+                  testID="letter.changeWords.open"
+                />
+              )}
               <ListRow
                 title={entry.inBook ? copy.book.entryMenu.makePrivate : copy.book.entryMenu.moveToBook}
                 leading={entry.inBook ? <LockSimpleIcon size={20} color={c.text} /> : <BookOpenIcon size={20} color={c.text} />}
@@ -503,7 +569,25 @@ function Page({ entry, child, size, onSize, showOriginal, onToggleOriginal, open
                 variant="destructive"
                 leading={<TrashIcon size={20} color={c.destructive} />}
                 onPress={() => setConfirmOpen(true)}
-                accessibilityHint={copy.settings.delete.entryConfirm}
+                accessibilityHint={copy.book.entryMenu.deleteHint}
+              />
+            </ListSection>
+          </View>
+        )}
+        {!editable && readFromRow && (
+          <View style={{ marginHorizontal: 20 - CARD_TEXT_INSET }}>
+            <ListSection>{readFromRow}</ListSection>
+          </View>
+        )}
+        {readOnly && own && (
+          <View style={{ marginHorizontal: 20 - CARD_TEXT_INSET }}>
+            <ListSection>
+              <ListRow
+                title={copy.book.entryMenu.deleteButton}
+                variant="destructive"
+                leading={<TrashIcon size={20} color={c.destructive} />}
+                onPress={() => setConfirmOpen(true)}
+                testID="letter.deleteLeftBook"
               />
             </ListSection>
           </View>
@@ -517,18 +601,19 @@ function Page({ entry, child, size, onSize, showOriginal, onToggleOriginal, open
           puts the letter on the server), and the person's typing must never go with it: while the sheet is open it stays
           mounted, with its text, whatever the card does (S3, lens notes on #373). */}
       {(wordsCard || writing) && <WordsSheet entryId={entry.id} open={writing} onClose={() => setWriting(false)} />}
+      {(changeWords || changing) && <ChangeWordsSheet entry={entry} open={changing} onClose={() => setChanging(false)} />}
 
       <ConfirmSheet
         open={confirmOpen}
         title={copy.settings.delete.entryTitle}
-        body={copy.settings.delete.entryBody}
+        body={readOnly ? leftBookDeleteBody(entry) : copy.settings.delete.entryBody}
         confirmLabel={copy.settings.delete.entryConfirm}
         keepLabel={copy.settings.delete.keepButton}
         onKeep={() => setConfirmOpen(false)}
         onConfirm={remove}
       />
 
-      {own && (
+      {editable && (
         <DateSheet open={dateOpen} child={child} entry={entry} todayISO={todayISO()} onClose={() => setDateOpen(false)} onSave={changeDate} />
       )}
 
@@ -626,24 +711,29 @@ function WaitingCard({ entry, kind, onWrite }: { entry: Entry; kind: WordsCardKi
   const { failed, retryable, packWait } = state;
   // D-111 item 4: a language this build does not hear yet; the letter waits for its language (from the job, no read).
   const languageWait = state.languageWait ? waitingForLanguageNote(job) : null;
-  const p = download.progress;
-  const reason = failed
-    ? copy.errors.transcriptionFailed.body
-    : languageWait
-      ? languageWait
-      : packWait
-        ? download.hold === 'waiting_for_wifi'
-          ? wordsCopy.pack.waitingForWifi
-          : download.hold === 'no_space'
-            ? wordsCopy.pack.noSpace
-            : p !== null
-              ? downloadingLine(p, (n) => fill(wordsCopy.pack.progress, { n }))
-              : fill(wordsCopy.pack.sizeLine, { size: Math.round(planFor([language]).bytes / 1e6) })
-        : null;
+  const reasonAt = (p: number | null) =>
+    failed
+      ? copy.errors.transcriptionFailed.body
+      : languageWait
+        ? languageWait
+        : packWait
+          ? download.hold === 'waiting_for_wifi'
+            ? wordsCopy.pack.waitingForWifi
+            : download.hold === 'no_space'
+              ? wordsCopy.pack.noSpace
+              : p !== null
+                ? downloadingLine(p, (n) => fill(wordsCopy.pack.progress, { n }))
+                : fill(wordsCopy.pack.sizeLine, { size: Math.round(planFor([language]).bytes / 1e6) })
+          : null;
+  const progress = download.progress;
+  const reason = reasonAt(progress);
+  // VoiceOver hears the reason once when it changes (PER4-018; iOS does not read the live region below): the phase, not
+  // each percent, as Settings > Storage does. A moving download is said as the card's own line below 1%, "Downloading".
+  useSaidOnChange(reasonAt(progress === null ? null : 0), (line) => announce(line));
 
   const primary = retryable ? (
     <Button size="md" label={w.retryButton} onPress={() => retryWords(entry.id)} testID="letter.retry" />
-  ) : packWait && p === null ? (
+  ) : packWait && progress === null ? (
     <Button size="md" label={w.readyButton} onPress={() => void startSpeechDownload(language)} testID="letter.getReady" />
   ) : null;
 
@@ -663,6 +753,8 @@ function WordsSheet({ entryId, open, onClose }: { entryId: string; open: boolean
   // The store refused the words (the letter has words now, or is on the server): the typing stays, the sheet stays open,
   // and the person is told their words are still here. Nothing typed is ever dropped.
   const [refused, setRefused] = useState(false);
+  // The refusal line is a polite live region, which iOS does not read: VoiceOver hears it once when it shows (PER4-018).
+  useSaidOnChange(refused ? copy.review.saveFailed : null, (line) => announce(line));
   return (
     <Sheet open={open} onClose={onClose} title={w.writeLabel} testID="letter.writeWords">
       <View className="gap-3 pb-2">

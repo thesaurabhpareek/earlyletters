@@ -10,7 +10,7 @@ Labels: **V** verified on a vendor page or in installed source on 3 Oct 2026 (so
 2. **An `e2e` EAS build profile** (simulator `.app`, release JavaScript, `EXPO_PUBLIC_E2E=1`): request B-1 in `TESTID_REQUESTS.md`.
 3. **An e2e backend** for the flows tagged `needs-backend` (E2E-09, 12, 13): a separate Supabase project, section 5 of `TESTID_REQUESTS.md`. Flows without that tag run fully offline on the simulator.
 
-`node apps/mobile/e2e/bin/lint-flows.mjs` runs anywhere and checks the YAML, the file references and that every id a flow uses is on the request list.
+`node apps/mobile/e2e/bin/lint-flows.mjs` runs anywhere and checks the YAML, the file references and that every id a flow uses is on the request list. It also checks every id (regex ids too) against real `testID` declarations in `apps/mobile/src`; ids still missing are on `not-in-app.txt` (shrink-only), a flow tapping one carries a `# BLOCKED` header, and `run-suite.sh` and `run-p0-nightly.sh` skip it and print the ids (`bin/blocked-ids.mjs`).
 
 ## 2. The flows
 
@@ -28,13 +28,14 @@ TDD 07 planned 15 flows on 3 Oct morning; the founder's decisions that day chang
 | E2E-08 | `E2E-08-delete-and-undo.yaml` | Delete, Undo, delete again: gone from the book, also after relaunch | offline |
 | E2E-09 | `E2E-09-account-deletion.yaml` | Account deletion: Export offered first, typed confirm, scheduled; cancel; server row scheduled then cancelled | backend |
 | E2E-10 | `E2E-10-export.yaml` + `bin/inspect-export.sh` | Export offline with no Plus UI; ZIP contents and manifest hashes | offline |
-| E2E-11 | `E2E-11-analytics-consent.yaml` | Usage and crash reports off by default, on, off, each surviving a relaunch; the consent sheet block is pending (not mounted in the app yet) | none |
+| E2E-11 | `E2E-11-analytics-consent.yaml` | Usage sharing off by default, on, off, each surviving a relaunch; the consent sheet block is pending (not mounted in the app yet) | none |
 | E2E-12 | `E2E-12-sign-in-email.yaml` | Email code sign-in, Terms with the 18+ line, sensitive-data consent; optional universal-link variant | backend |
 | E2E-13 | `E2E-13a/b/c-*.yaml` + `bin/run-coparent.sh` | Co-parent invite round trip on two simulators: Mama invites, Papa joins through the 18+ gate and sign-in, Mama sees Papa | backend, 2 simulators |
 | E2E-14 | `E2E-14-restore-purchases.yaml` | Apple's store view with the StoreKit file, a test purchase, Restore purchases | app run from Xcode |
 | E2E-15 | `E2E-15-voiceover-smoke.yaml` | AX5 in light and dark: every P0 control reachable and enabled, screenshots for a human look; the VoiceOver walk is manual (DEVICE_TEST_PLAN S1-23) | offline |
 | E2E-17 | `E2E-17a-export-listening-copy.yaml`, `E2E-17b-export-original-only.yaml` + `bin/inspect-export.sh --originals` | Added 15 Oct (PRD V2 07 section 2.6). With a listening copy on the phone, export carries only the originals, byte for byte (F15-REQ-001, F15-REQ-002); 17b switches the player to the original and exports again: the same originals with the same hashes. The inspector fails if a listening copy's bytes are in the ZIP, if an original's hash differs from its capture hash, or if the seed made no recordings | offline, seed `asha-recordings` |
 | E2E-20 | `E2E-20-providers-build12.yaml` | NX-40 H5, NX-40-R7 (BL-894). The sign-in sheet shows email and no Google button and no passkey link in a profile with no Google ids and no passkey switch. Which NX-40 row has which proof, and who runs the device-only ones, is `NX-40-ROWS.md` | backend |
+| E2E-21 | `E2E-21-keep-and-leave.yaml` | LEGAL-REQ-050 (BL-221). Free phone past the 2 free letters: a new letter at Keep waits whole; reading, playing, Read together and export show no Plus sheet. BLOCKED (not in `run-suite.sh`): the launch seam, the `asha-recordings` seed and 13 testIDs; the list is in the flow header | offline, seed `asha-recordings` |
 
 ### The P0 nightly set
 

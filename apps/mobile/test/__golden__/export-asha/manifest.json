@@ -1,6 +1,6 @@
 {
   "format": "early-letters-export",
-  "format_version": "1.6.0",
+  "format_version": "1.8.0",
   "generated_at": "2027-03-15T10:00:00.000Z",
   "app_version": "1.0.0",
   "engine_version": 3,
@@ -14,20 +14,20 @@
     "audio": 5,
     "audio_missing": 2,
     "audio_mismatch": 1,
-    "photos": 0,
+    "photos": 1,
     "books": 2
   },
   "files": [
     {
       "path": "README.txt",
-      "bytes": 3293,
-      "sha256": "2482889711186284dde9839442d4108e4901f4c7f63f6835af73ca1d9933b4d1",
+      "bytes": 4017,
+      "sha256": "5e75017ea7057702146aa5421bf143dea397c35a5dc384b42a973db4d1d1cab0",
       "media_type": "text/plain; charset=utf-8"
     },
     {
       "path": "schema/export-v1.schema.json",
-      "bytes": 29259,
-      "sha256": "bc652d36c48207305ee2ffc8ee2da14cbad6d219bf6ef2efe351876785d325b9",
+      "bytes": 32197,
+      "sha256": "91f515133577f080f37a115e976c693acbaffcb2c4a9921c0dd5bf513b95f0c7",
       "media_type": "application/json"
     },
     {
@@ -127,10 +127,10 @@
       "media_type": "text/plain; charset=utf-8"
     },
     {
-      "path": "index.html",
-      "bytes": 5879,
-      "sha256": "2956a134ae43a27e5ebbd60ea1b3c655252ecfcd2baec70208a3a9cbb768056f",
-      "media_type": "text/html; charset=utf-8"
+      "path": "waiting/w9.txt",
+      "bytes": 143,
+      "sha256": "e46bcd1892005e241cd4469162561c2554592b6203761c0e702b2adb975ec663",
+      "media_type": "text/plain; charset=utf-8"
     },
     {
       "path": "audio/e2.m4a",
@@ -163,21 +163,51 @@
       "media_type": "audio/mp4"
     },
     {
+      "path": "not-in-the-book/recording-5a1e0000-0000-4000-8000-000000000388.m4a",
+      "bytes": 1500,
+      "sha256": "16e07b98e6d414a656f1b57e36f4c7ed6bf44717c7b747c4e8552c78059c4043",
+      "media_type": "audio/mp4"
+    },
+    {
+      "path": "photos/e2/m-asha-0001.jpg",
+      "bytes": 140,
+      "sha256": "4ad816f085df83ff32998edb12ec8517713c79570183b796d4197292d23d1c30",
+      "media_type": "image/jpeg"
+    },
+    {
+      "path": "index.html",
+      "bytes": 6323,
+      "sha256": "a1889a15caa08a9c207913d34ee9288c00570cd3000b5d04cc9e00b4d916c533",
+      "media_type": "text/html; charset=utf-8"
+    },
+    {
       "path": "data/children.json",
       "bytes": 604,
-      "sha256": "4641055bb7d8cfbe6d4b97de0706cb068d66dac1f82efa3f2d65c14379724340",
+      "sha256": "b780465be7df394a5a035df7f483d1c3efcb59b6fdf44a9642742ae7a3ec4a55",
       "media_type": "application/json"
     },
     {
       "path": "data/entries.json",
-      "bytes": 14950,
-      "sha256": "443595bfa08654373efdc39426d2dab47f6e4d523e649348de8dcad3bdb9ad0f",
+      "bytes": 15230,
+      "sha256": "fc3de0bb5628b22bbfb9ded672f01a4a80b92db837560d502e4f2889cd00837b",
       "media_type": "application/json"
     },
     {
       "path": "data/account.json",
       "bytes": 1291,
-      "sha256": "3e2c6d45e6964e2f43e774ef69997b6857ed204e0b66e8342eef811c94b7d016",
+      "sha256": "fa5332a206310c2bca5a222b859606102e07dce62dc0b91967120c1e420141f9",
+      "media_type": "application/json"
+    },
+    {
+      "path": "data/waiting.json",
+      "bytes": 590,
+      "sha256": "94245680f52a4835093268d86aa455b2e9dff123d945c703607799c4e4a375d1",
+      "media_type": "application/json"
+    },
+    {
+      "path": "data/not_in_the_book.json",
+      "bytes": 604,
+      "sha256": "b510bab9d5595d2b6179531b9ae1be36429482193277520d2209e3992a7fd198",
       "media_type": "application/json"
     }
   ]

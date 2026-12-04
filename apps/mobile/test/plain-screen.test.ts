@@ -13,7 +13,7 @@ import { en } from '@scribe/content';
 import { describe, expect, it } from 'vitest';
 import { LINE_ART, penWidth } from '../src/components/ui/line-art.data';
 import { STATE_LAYOUT } from '../src/components/ui/state-screen.logic';
-import { PLAIN_ART, PLAIN_LAYOUT, PLAIN_TYPE, plainArt, plainButton } from '../src/components/resilience/plain-screen.styles';
+import { PLAIN_ART, PLAIN_LAYOUT, PLAIN_TYPE, plainActionsInline, plainArt, plainButton } from '../src/components/resilience/plain-screen.styles';
 
 const SRC = join(__dirname, '..', 'src');
 const read = (rel: string) => readFileSync(join(SRC, rel), 'utf8');
@@ -86,8 +86,8 @@ describe('PlainScreen look (S50, S51)', () => {
     expect(src).toMatch(/<PageDrawing wash=\{c\.accentSoft\} line=\{c\.textMuted\}/);
     // The drawing is the one part allowed to fail: a boundary around it renders nothing instead.
     expect(src).toMatch(/<DrawingBoundary>\s*<PageDrawing/);
-    expect(src).toMatch(/static getDerivedStateFromError\(\) \{\s*return \{ failed: true \};/);
-    expect(src).toMatch(/return this\.state\.failed \? null : this\.props\.children;/);
+    // The boundary itself is in its own file and is run in drawing-boundary.test.ts.
+    expect(src).toMatch(/from '\.\/drawing-boundary'/);
   });
 
   it('the title is a header, and a busy button cannot be pressed twice', () => {
@@ -100,7 +100,7 @@ describe('PlainScreen look (S50, S51)', () => {
     const src = code(read('components/resilience/plain-screen.tsx'));
     const effect = src.slice(src.indexOf('useEffect(() => {\n    if (!note) return;'), src.indexOf('}, [note, noteKey]);'));
     expect(effect.length).toBeGreaterThan(0);
-    expect(effect).toMatch(/setTimeout\(\(\) => \{\s*try \{\s*scroll\.current\?\.scrollToEnd\(\{ animated: false \}\);\s*AccessibilityInfo\.announceForAccessibility\(note\);\s*\} catch/);
+    expect(effect).toMatch(/setTimeout\(\(\) => \{\s*try \{\s*scroll\.current\?\.scrollToEnd\(\{ animated: false \}\);\s*if \(Platform\.OS !== 'android'\) AccessibilityInfo\.announceForAccessibility\(note\);\s*\} catch/);
     expect(effect).toMatch(/return \(\) => clearTimeout\(id\);/);
     expect(src).toMatch(/<ScrollView\s+ref=\{scroll\}/);
     // The note is copy from packages/content (LaunchRecovery passes stillClosed, exportNothing or exportFailed), never an error.
@@ -162,10 +162,12 @@ describe('nothing that can throw before render (S50)', () => {
     '@/lib/resilience/recovery-export',
     '@/components/ui/line-art.data',
     '@/components/ui/state-screen.logic',
+    '@/lib/a11y.logic', // pure: the font-scale thresholds, no imports
     './plain-screen',
+    './drawing-boundary', // react only
     './plain-screen.styles',
   ]);
-  const FILES = ['components/resilience/plain-screen.tsx', 'components/resilience/plain-screen.styles.ts', 'components/resilience/error-boundary.tsx', 'components/resilience/launch-recovery.tsx'];
+  const FILES = ['components/resilience/plain-screen.tsx', 'components/resilience/plain-screen.styles.ts', 'components/resilience/error-boundary.tsx', 'components/resilience/launch-recovery.tsx', 'components/resilience/drawing-boundary.tsx'];
 
   it('imports only plain modules: no theme provider, no motion, no design-system components', () => {
     for (const f of FILES) {
@@ -184,6 +186,7 @@ describe('nothing that can throw before render (S50)', () => {
     for (const f of ['components/ui/line-art.data.ts', 'components/ui/state-screen.logic.ts']) {
       for (const m of imports(read(f))) expect(['@scribe/design-tokens', '@/components/ui/line-art.data'], `${f} imports ${m}`).toContain(m);
     }
+    expect(imports(read('lib/a11y.logic.ts'))).toEqual([]);
   });
 
   it('launch.logic.ts, which the launch screen reads for its view and its taps, imports only a type', () => {
@@ -259,5 +262,20 @@ describe('the 404 (S49)', () => {
 
   it('never reads, shows or logs the address', () => {
     expect(src).not.toMatch(/usePathname|useLocalSearchParams|useGlobalSearchParams|useSegments|console\.|track\(/);
+  });
+});
+
+describe('[BL-495 point 4] large text: the buttons follow the words inside the scroll', () => {
+  it('from AX1 the actions are inline after the words, as StateScreen and the sign-in sheet do; below it they stay pinned', () => {
+    expect(plainActionsInline(1)).toBe(false);
+    expect(plainActionsInline(1.353)).toBe(false);
+    expect(plainActionsInline(1.786)).toBe(true);
+    expect(plainActionsInline(3.571)).toBe(true);
+  });
+
+  it('the screen reads the real font scale and draws one set of buttons, in the scroll when inline and under it when pinned', () => {
+    const src = code(read('components/resilience/plain-screen.tsx'));
+    expect(src).toMatch(/plainActionsInline\(useWindowDimensions\(\)\.fontScale \|\| 1\)/);
+    expect(src).toMatch(/\{inline \? buttons : null\}\s*<\/View>\s*<\/ScrollView>\s*\{inline \? null : buttons\}/);
   });
 });

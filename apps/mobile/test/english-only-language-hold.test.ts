@@ -343,21 +343,71 @@ describe('[D-111 item 4] the line itself', () => {
     expect(features.language.waitingForLanguage).toBe(LINE);
   });
 
-  it('is two short plain sentences: the recording waits for its language, and other languages come in a later update', () => {
+  it('is two short plain sentences: the recording is kept, and this version writes down English (exec ruling 23 Nov 2026, L12)', () => {
     expect(LINE.trim()).toBe(LINE);
     const sentences = LINE.split(/(?<=\.)\s+/);
     expect(sentences).toHaveLength(2);
     for (const s of sentences) expect(s).toMatch(/^[A-Z][^.!?]*\.$/);
-    expect(sentences[0]).toMatch(/\bwaiting for its language\b/);
-    expect(sentences[1]).toBe(languageCopy.picker.englishOnly);
+    expect(sentences[0]).toBe('This recording is kept.');
+    expect(sentences[1]).toBe('This version writes down English.');
+    // The picker note says the same thing about the spoken side; neither line promises a later update.
+    expect(languageCopy.picker.englishOnly).toBe('This version writes down letters spoken in English.');
+    expect(LINE).not.toMatch(/later update|coming/i);
   });
 
-  it('names no language, promises no date, and uses no loss, gap, machine-writing or gendered words', () => {
-    expect(LINE).not.toMatch(/\b(English|Hindi|Spanish|Chinese|Mandarin|French|Arabic|Portuguese)\b/);
+  it('names no language but English (the build\'s own), promises no date, and uses no loss, gap, machine-writing or gendered words', () => {
+    expect(LINE).not.toMatch(/\b(Hindi|Spanish|Chinese|Mandarin|French|Arabic|Portuguese)\b/);
     expect(LINE).not.toMatch(/\d/);
     expect(LINE).not.toMatch(/\b(soon|shortly|tomorrow|next (week|month|year)|this (week|month|year))\b/i);
     expect(LINE).not.toMatch(/\b(lose|lost|miss|missing|sorry|unfortunately|can'?t|cannot|only|wrong|error|failed|yet)\b/i);
     expect(LINE).not.toMatch(/\b(AI|smart|magic|generat\w*|rewrit\w*|polish\w*|improv\w*|correct\w*|translat\w*)\b/i);
     expect(LINE).not.toMatch(/\b(he|she|him|her|his|hers|son|daughter|boy|girl)\b/i);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// BL-1312 and BL-1313: what a pause leaves untouched, and the language on every call
+// ---------------------------------------------------------------------------
+
+describe('[FR-LOC-28] a language paused or removed: nothing deleted, translated or re-run in another language', () => {
+  it('pause, a second launch (a second account on the phone) and return: audio kept, saved words untouched, never heard in English, then heard in its own language', async () => {
+    fake.entries.set('letter-es-typed', { id: 'letter-es-typed', childId: 'child-asha', audioUri: uri('letter-es-typed'), audioDurationMs: 30_000, capturedAt: '2026-10-18T19:00:00.000Z', transcriptStatus: 'ready', finalText: 'Asha typed these words' });
+    addWaitingLetter('letter-es', 'es');
+    addDraft('draft-es', 'es');
+    const queue = await launch(true); // the language is paused (removed from the build's list)
+    queue.requestWords('draft-es');
+    await settle();
+    expect(fake.heard).toEqual([]); // never sent to another recogniser, English included
+    expect(fake.drafts.get('draft-es')?.audioUri).toBe(uri('draft-es'));
+    expect(fake.entries.get('letter-es')).toMatchObject({ audioUri: uri('letter-es'), transcriptStatus: 'waiting', finalText: null });
+    expect(fake.entries.get('letter-es-typed')).toMatchObject({ transcriptStatus: 'ready', finalText: 'Asha typed these words' });
+    expect(queue.waitingForLanguageNote(queue.wordsJob('draft-es'))).toBe(LINE); // a plain line says the words are waiting
+    while (stops.length) stops.pop()!();
+
+    await launch(true); // a second account signs in on the same phone: still paused, still nothing lost
+    await settle();
+    expect(fake.heard).toEqual([]);
+    expect(fake.entries.get('letter-es')?.transcriptStatus).toBe('waiting');
+    while (stops.length) stops.pop()!();
+
+    await launch(false); // the language returns
+    await settle();
+    expect(fake.heard.map((h) => `${h.id}:${h.language}`).sort()).toEqual(['letter-es:es']);
+    expect(fake.entries.get('letter-es-typed')?.finalText).toBe('Asha typed these words');
+    expect(fake.settings.get('speech.language')).toBe('es'); // the stored choice was never rewritten
+  });
+});
+
+describe('[NS-17-R6] language is chosen, never detected: every call the queue makes passes the letter\'s own code', () => {
+  it('each language, heard in the build that has it, reaches the recogniser as exactly that code', async () => {
+    for (const l of SPEECH_LANGUAGES) {
+      fake.heard.length = 0;
+      const queue = await launch(false);
+      addDraft(`draft-${l}`, l);
+      queue.requestWords(`draft-${l}`);
+      await settle();
+      expect(fake.heard, l).toEqual([{ id: `draft-${l}`, language: l }]);
+      while (stops.length) stops.pop()!();
+    }
   });
 });

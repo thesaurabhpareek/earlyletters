@@ -8,6 +8,8 @@ Labels: **Verified** means checked on an opened vendor page or in installed libr
 | File | For |
 |---|---|
 | [SECURITY.md](SECURITY.md) | Every secret and who holds it, key rotation, least privilege, the Supabase settings checklist, the Sign in with Apple key for token revocation |
+| [WISP.md](WISP.md) | Written information security programme, short form (LEGAL-REQ-028): who owns security, what it covers, the safeguards and where each lives. Draft for the CISO read |
+| [RISK_REGISTER.md](RISK_REGISTER.md) | The security risks found in these documents, scored, with controls, owner role and next action. Draft for the CISO read |
 | [DOMAINS.md](DOMAINS.md) | earlyletters.com and earlyletters.app at Porkbun: account security, every DNS record, DMARC plan, CAA, Vercel, packs CDN, universal links, addresses, security.txt |
 | [PACKS_HOSTING.md](PACKS_HOSTING.md) | Language packs, speech models and signed documents on `packs.earlyletters.app`: signing key, bucket, upload, verify, rollback, cost |
 | [well-known/](well-known/) | Files the website must serve: `apple-app-site-association`, `security.txt` |
@@ -19,6 +21,7 @@ Labels: **Verified** means checked on an opened vendor page or in installed libr
 | [runbooks/staging-smoke.md](runbooks/staging-smoke.md) | The content-free check after every staging deploy (RA-07-06): policy versions, pepper, statement logging, cron, function health routes, sign-up |
 | [runbooks/suspected-data-leak.md](runbooks/suspected-data-leak.md) | First hour of a suspected exposure |
 | [runbooks/speech-models-on-r2.md](runbooks/speech-models-on-r2.md) | Founder steps to serve the speech models from `packs.earlyletters.app` with Hugging Face as the mirror, before external testers and public users |
+| [MAIL-PREFLIGHT.md](MAIL-PREFLIGHT.md) | Before sign-in codes go to real users: DNS (SPF, DKIM, DMARC), Resend, production SMTP, rate limit, expiry, test inboxes, bounces; `scripts/release/mail-preflight.mjs` (BL-2173) |
 | [AUTH_SETTINGS.md](AUTH_SETTINGS.md) | The register of hosted Supabase Auth settings the repo cannot see: the value the code assumes, where the founder reads it, how a mismatch shows, the way back (all hosted values [U] until read) |
 | AUTH_SETUP.md, APP_STORE_CONNECT_SUBSCRIPTIONS.md, APP_SIZE.md | Other owners (sign-in, subscriptions, app size) |
 | [PRODUCTION_VARIABLES.md](PRODUCTION_VARIABLES.md) | The `production` build profile and EAS environment variables for build 12, names only: written, set by the founder, and forbidden |

@@ -16,11 +16,13 @@
  * version and copyright, which are the authors' (lib/licences.ts). No drawing, no lamp, no motion.
  */
 import { Stack } from 'expo-router';
+import * as WebBrowser from 'expo-web-browser';
 import { CaretDownIcon } from 'phosphor-react-native/src/icons/CaretDown';
 import { CaretRightIcon } from 'phosphor-react-native/src/icons/CaretRight';
 import { useMemo, useState } from 'react';
 import { Platform, Pressable, SectionList, View } from 'react-native';
 import { licences } from '@scribe/content';
+import { tokens } from '@scribe/design-tokens';
 import { Text } from '@/components/ui/text';
 import { useTheme } from '@/lib/a11y';
 import type * as Licences from '@/lib/licences';
@@ -80,6 +82,17 @@ export default function LicensesScreen() {
             <Text variant="subhead">{licences.libraries}</Text>
           </View>
         }
+        ListFooterComponent={
+          // DB-IP's licence (CC BY 4.0) asks for this link wherever its country lookup is used (BL-553).
+          <Pressable
+            onPress={() => void WebBrowser.openBrowserAsync(licences.geoAttribution.href).catch(() => undefined)}
+            role="link"
+            accessibilityLabel={licences.geoAttribution.text}
+            testID="licences.geo"
+            className="mt-6 min-h-11 justify-center px-4">
+            <Text variant="footnote">{licences.geoAttribution.text}</Text>
+          </Pressable>
+        }
         renderSectionHeader={({ section }) => (
           <View className="gap-1 px-4 pb-2 pt-6">
             <Text variant="footnote" caps asHeading style={{ letterSpacing: 0.6 }}>
@@ -90,7 +103,7 @@ export default function LicensesScreen() {
         )}
         renderItem={({ item, index, section }) => (
           <View className={`bg-card dark:border-x dark:border-border ${index === 0 ? 'rounded-t-lg dark:border-t' : ''} ${index === section.data.length - 1 ? 'rounded-b-lg dark:border-b' : ''}`}>
-            {index > 0 ? <View className="ml-4 h-px bg-border" style={{ height: 0.5 }} /> : null}
+            {index > 0 ? <View className="ml-4 bg-border" style={{ height: tokens.stroke.hairline }} /> : null}
             <LicenceRow row={item} open={open === item.key} onToggle={() => setOpen((k) => (k === item.key ? null : item.key))} />
           </View>
         )}

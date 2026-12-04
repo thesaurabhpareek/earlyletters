@@ -294,7 +294,8 @@ export interface PulledRow {
   capture_mode: string;
   edit_level: string;
   prompt_key: string | null;
-  engine_version: number;
+  /** Own rows only (FR-AIS-08, 20261123200000): book_entries no longer carries it, so another member's row has none. */
+  engine_version?: number;
   raw_transcript?: string;
   machine_edits?: unknown[];
   final_text: string;
@@ -368,6 +369,8 @@ export interface PullResponse {
   /** v1 (WP-F16-17): this author's own held drafts after the held cursor. */
   held?: { rows: (PulledHeld | PulledHeldGone)[]; cursor: string | null; more: boolean };
   more?: boolean;
+  /** FR-PRV-20: an empty page because consent is not current; not "nothing changed". */
+  withheld?: 'consent';
 }
 
 // ── Engine state ───────────────────────────────────────────────────────────

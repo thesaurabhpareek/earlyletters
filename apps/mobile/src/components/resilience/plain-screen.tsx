@@ -12,8 +12,8 @@
  * throws and nothing waits for it. Reads the saved appearance when it can and falls back to the system scheme.
  * It never shows an error message, code or stack. Dynamic Type works (no fixed heights on text).
  */
-import { Component, useEffect, useRef, type ReactNode } from 'react';
-import { AccessibilityInfo, Pressable, ScrollView, Text, View, useColorScheme } from 'react-native';
+import { useEffect, useRef } from 'react';
+import { AccessibilityInfo, Platform, Pressable, ScrollView, Text, View, useColorScheme, useWindowDimensions } from 'react-native';
 import { initialWindowMetrics } from 'react-native-safe-area-context';
 import Svg, { Circle, Path } from 'react-native-svg';
 import * as SplashScreen from 'expo-splash-screen';
@@ -21,7 +21,8 @@ import * as SystemUI from 'expo-system-ui';
 import { tokens } from '@scribe/design-tokens';
 import { loadFonts } from '@/components/ui/fonts';
 import { getSettingIfOpen } from '@/lib/store';
-import { PLAIN_LAYOUT, PLAIN_TYPE, plainArt, plainButton } from './plain-screen.styles';
+import { DrawingBoundary } from './drawing-boundary';
+import { PLAIN_BODY_BALANCED, PLAIN_LAYOUT, PLAIN_TYPE, plainActionsInline, plainArt, plainButton } from './plain-screen.styles';
 
 export type PlainAction = { label: string; onPress: () => void; kind?: 'primary' | 'quiet'; busy?: boolean };
 
@@ -37,20 +38,6 @@ export function useSchemeSafely(): 'light' | 'dark' {
 }
 
 const ART = plainArt();
-
-/**
- * The last resort on the one screen that must always draw: if the drawing itself throws (react-native-svg missing or
- * failing), the screen goes on without it. The words and the buttons never depend on it.
- */
-class DrawingBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
-  state = { failed: false };
-  static getDerivedStateFromError() {
-    return { failed: true };
-  }
-  render() {
-    return this.state.failed ? null : this.props.children;
-  }
-}
 
 /** The page drawing, complete and still, in the scheme's own colours. Decorative. */
 function PageDrawing({ wash, line }: { wash: string; line: string }) {
@@ -68,9 +55,10 @@ function PageDrawing({ wash, line }: { wash: string; line: string }) {
 
 /**
  * `noteKey` tells a new note from the last one when the words are the same (a second failed Try again says what the first
- * did): a different key is a new line, announced again. Never shown.
+ * did): a different key is a new line, announced again. Never shown. `balanceBody` draws the body with
+ * PLAIN_BODY_BALANCED, so its last word is not left alone on a line (BL-492 point 1); without it the body wraps as before.
  */
-export function PlainScreen({ title, body, hint, note, noteKey, actions }: { title: string; body: string; hint?: string; note?: string; noteKey?: number; actions: PlainAction[] }) {
+export function PlainScreen({ title, body, balanceBody, hint, note, noteKey, actions }: { title: string; body: string; balanceBody?: boolean; hint?: string; note?: string; noteKey?: number; actions: PlainAction[] }) {
   const scheme = useSchemeSafely();
   const c = tokens[scheme];
   // The safe area as the app launched (a constant: no provider to read it from).
@@ -110,7 +98,8 @@ export function PlainScreen({ title, body, hint, note, noteKey, actions }: { tit
     const id = setTimeout(() => {
       try {
         scroll.current?.scrollToEnd({ animated: false });
-        AccessibilityInfo.announceForAccessibility(note);
+        // Android reads the live region on the note; speaking it here as well said it twice (BL-467 point 4).
+        if (Platform.OS !== 'android') AccessibilityInfo.announceForAccessibility(note);
       } catch {
         // the note is still on the page, in reading order
       }
@@ -119,6 +108,33 @@ export function PlainScreen({ title, body, hint, note, noteKey, actions }: { tit
   }, [note, noteKey]);
 
   const L = PLAIN_LAYOUT;
+  // From AX1 the buttons follow the words inside the scroll, so large text never leaves a sliver to read in (BL-495 point 4).
+  const inline = plainActionsInline(useWindowDimensions().fontScale || 1);
+  const buttons = (
+    <View style={{ paddingHorizontal: inline ? 0 : L.gutter, paddingTop: tokens.space[2], gap: tokens.space[1], alignSelf: 'stretch' }}>
+      {actions.map((a, i) => {
+        const s = plainButton(a.kind ?? 'primary', c, !!a.busy);
+        return (
+          <Pressable
+            // By place, not by label: the export button's words change while it works, and a new key would
+            // remount it and drop VoiceOver focus.
+            key={i}
+            accessibilityRole="button"
+            accessibilityLabel={a.label}
+            accessibilityState={{ busy: !!a.busy, disabled: !!a.busy }}
+            disabled={a.busy}
+            onPress={a.onPress}
+            style={({ pressed }) => ({ ...s.container, opacity: pressed ? 0.85 : 1 })}
+          >
+            <Text maxFontSizeMultiplier={PLAIN_TYPE.button.maxScale} style={s.label}>
+              {a.label}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+
   return (
     <View style={{ flex: 1, backgroundColor: c.bg, paddingTop: insets?.top ?? 0, paddingBottom: Math.max(insets?.bottom ?? 0, tokens.space[3]) }}>
       <ScrollView
@@ -135,7 +151,7 @@ export function PlainScreen({ title, body, hint, note, noteKey, actions }: { tit
             <Text ref={heading} accessibilityRole="header" maxFontSizeMultiplier={PLAIN_TYPE.title.maxScale} style={{ ...PLAIN_TYPE.title.style, color: c.text, textAlign: 'center' }}>
               {title}
             </Text>
-            <Text maxFontSizeMultiplier={PLAIN_TYPE.body.maxScale} style={{ ...PLAIN_TYPE.body.style, color: c.textMuted, textAlign: 'center' }}>
+            <Text {...(balanceBody ? PLAIN_BODY_BALANCED : null)} maxFontSizeMultiplier={PLAIN_TYPE.body.maxScale} style={{ ...PLAIN_TYPE.body.style, color: c.textMuted, textAlign: 'center' }}>
               {body}
             </Text>
             {hint ? (
@@ -149,30 +165,10 @@ export function PlainScreen({ title, body, hint, note, noteKey, actions }: { tit
               </Text>
             ) : null}
           </View>
+          {inline ? buttons : null}
         </View>
       </ScrollView>
-      <View style={{ paddingHorizontal: L.gutter, paddingTop: tokens.space[2], gap: tokens.space[1] }}>
-        {actions.map((a, i) => {
-          const s = plainButton(a.kind ?? 'primary', c, !!a.busy);
-          return (
-            <Pressable
-              // By place, not by label: the export button's words change while it works, and a new key would
-              // remount it and drop VoiceOver focus.
-              key={i}
-              accessibilityRole="button"
-              accessibilityLabel={a.label}
-              accessibilityState={{ busy: !!a.busy, disabled: !!a.busy }}
-              disabled={a.busy}
-              onPress={a.onPress}
-              style={({ pressed }) => ({ ...s.container, opacity: pressed ? 0.85 : 1 })}
-            >
-              <Text maxFontSizeMultiplier={PLAIN_TYPE.button.maxScale} style={s.label}>
-                {a.label}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
+      {inline ? null : buttons}
     </View>
   );
 }

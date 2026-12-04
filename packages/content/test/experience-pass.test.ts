@@ -47,7 +47,7 @@ const RETIRED = [
 ];
 
 /**
- * Deleted by P7 (39 RET-tracked keys, plus 3 approved unmarked ones that no screen read). RETIRED above is a keep-list,
+ * Deleted by P7 (39 RET-tracked keys, plus 3 approved unmarked ones that no screen read), and 1 since (BL-393). RETIRED above is a keep-list,
  * so nothing else would notice if a deleted word came back: this list does. Never reuse their words (strings.en.ts header).
  */
 const DELETED = [
@@ -99,6 +99,8 @@ const DELETED = [
   // dead and unmarked, deleted with the coordinator's yes (P7)
   'features.reminders.settings.pausedHelp',
   'en.family.subtitle',
+  // after P7: mistakesTitle removed: rendered nowhere, not quoted in in-app-disclosures.md (BL-393, Karma ruling 24 Nov 2026)
+  'en.settings.help.mistakesTitle',
 ];
 
 /**
@@ -118,7 +120,7 @@ const REGISTERED: Record<string, Text> = {
   'en.review.firstNote.body':
     'We take out small slips, like an um or a repeat, and mark each one. Tap a mark to see it and put it back. We can mishear a name, so please read it before you save.',
   'en.review.firstNote.dismissButton': 'Got it',
-  'en.settings.help.mistakesTitle': 'How transcription works',
+  // mistakesTitle removed: rendered nowhere, not quoted in in-app-disclosures.md (BL-393, Karma ruling 24 Nov 2026)
   'en.settings.help.mistakes': 'Your words are kept as you said them. We can mishear, so read each letter and fix anything we got wrong.',
   // Section 3: above Apple's plans
   'features.billing.store.features': ['Keep adding letters to every book, as many as you like.'],
@@ -177,14 +179,14 @@ const REGISTERED: Record<string, Text> = {
   'en.plus.legal.agree': 'By continuing, you agree to the Subscription terms and Terms of Service.',
   // Section 3a: sign-in acceptance
   'features.auth.consent.terms.agreeLine': 'By continuing, you confirm you are 18 or older and agree to the Terms of Service and Privacy Policy.',
-  'en.trust.signIn.privacy': 'You choose who else can read your letters. We never sell them and never use them for ads.',
+  'en.trust.signIn.privacy': 'Your letters are yours. We never sell them and never use them for ads.',
   'en.trust.signIn.email': 'We use your email only to sign you in and to write to you about your account.',
   // Section 3b: trust lines and the microphone string
   'en.trust.promise':
     'Your letters and recordings are private. We never sell them, never use them for ads and never use them to train machine learning models.',
   'en.trust.short': 'Private by default. Never sold, never used for ads.',
   'en.trust.voice': 'We never imitate your voice. Your original recording is always kept exactly as you made it.',
-  'en.trust.signIn.why': 'An account keeps your book safe when you change phones.',
+  'en.trust.signIn.why': 'An account keeps the words of your letters with you when you change phones.',
   'en.trust.firstRecording.title': 'Your voice stays here',
   'en.trust.firstRecording.body':
     'Your words are written down on this phone, and the recording stays with your letter. We never imitate your voice or use it to train machine learning models.',
@@ -197,10 +199,10 @@ const REGISTERED: Record<string, Text> = {
   // Also registered (P0 rule 3): the sensitive-data consent (consumer-health-data-notice.md HN-4; counsel approves).
   'en.sensitiveConsent.title': 'Before your book syncs',
   'en.sensitiveConsent.body':
-    'Letters can hold private things, like health details about you or {child}. To sync your book and share it with the family you choose, we store what you write on our servers.',
-  'en.sensitiveConsent.use': 'We use it only to keep and show your book. We never sell it, use it for ads or use it to train machine learning models.',
-  'en.sensitiveConsent.changeLater': 'You can turn them on later in Settings, Account.',
-  'en.sensitiveConsent.declineHelp': 'If you keep it on this phone, syncing and sharing stay off.',
+    'Letters can hold private things, like health details about you or {child}. To sync your book across your phones, we store what you write on our servers.',
+  'en.sensitiveConsent.use': 'We use it to keep and show your book. We never sell it, use it for ads or use it to train machine learning models.',
+  'en.sensitiveConsent.changeLater': 'You can turn syncing on later in Settings, Account.',
+  'en.sensitiveConsent.declineHelp': 'If you keep it on this phone, syncing stays off.',
   'en.sensitiveConsent.agreeButton': 'Agree and sync',
   'en.sensitiveConsent.declineButton': 'Keep on this phone',
 };
@@ -252,8 +254,8 @@ describe('[EXPERIENCE_PASS_2026-10 P0] keys', () => {
     expect(typeof at('features.billing.plan.yearly')).toBe('string');
   });
 
-  it('keeps the 42 keys P7 deleted deleted: a re-added leaf fails here', () => {
-    expect(DELETED).toHaveLength(42);
+  it('keeps the 42 keys P7 deleted and 1 deleted since deleted: a re-added leaf fails here', () => {
+    expect(DELETED).toHaveLength(43);
     expect(new Set(DELETED).size).toBe(DELETED.length);
     // A deleted key is in no keep-list, so the lists cannot disagree.
     const kept = new Set([...RETIRED, ...CHANGED, ...ADDED, ...Object.keys(HELD), ...Object.keys(REGISTERED)]);
