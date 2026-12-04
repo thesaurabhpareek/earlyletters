@@ -26,6 +26,7 @@ import { AudioPlayer } from '@/components/player/audio-player';
 import { authorOf } from '@/components/child/child-store';
 import { monthFor, readingDateline } from '@/components/book/chapters';
 import { PageTurn, type PageDirection } from '@/components/motion/page-turn';
+import { joinLastTwoWords } from '@/components/onboarding/finale-title.logic';
 import { Button } from '@/components/ui/button';
 import { Lamp, useUnlitRoom } from '@/components/ui/lamp';
 import { LineArt } from '@/components/ui/line-art';
@@ -359,8 +360,9 @@ function EndOfBook({ onClose, onAgain, line }: { onClose: () => void; onAgain: (
           labels read out again on every change is noise (BL-1519). */}
       <View accessibilityLiveRegion="polite" className="gap-8" testID="readTogether.end.live">
         <LineArt name="moon" width={140} animate={!reduced} style={{ alignSelf: 'center' }} />
+        {/* Balanced (BL-418): the last two words stay together, so a wrap never strands one word. Words unchanged. */}
         <Text variant="title1" asHeading>
-          {rt.endOfBook}
+          {joinLastTwoWords(rt.endOfBook)}
         </Text>
       </View>
     </PinnedActionLayout>
