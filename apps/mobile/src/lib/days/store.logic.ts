@@ -29,7 +29,8 @@ export type ParsedDays = { kind: 'ok' | 'newer'; file: DaysFile } | { kind: 'cor
  * A short plain slug, so a file can never carry free text (NS-47-R2: only ticks are stored). The underscore is allowed
  * because the library's own ids and authority slugs use it (`new_years_day`, `us_5usc6103`; BL-1322).
  */
-export const DAY_ID = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+const SLUG = '[a-z0-9][a-z0-9._-]{0,63}';
+export const DAY_ID = new RegExp(`^${SLUG}$`);
 const OWNER = /^(local|[0-9a-f]{16})$/;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const isYear = (x: unknown): x is number => typeof x === 'number' && Number.isInteger(x) && x >= 1900 && x <= 2200;
@@ -54,7 +55,7 @@ function parseTick(t: Record<string, unknown>, newer: boolean): DayTick | null {
 /** JSON.parse keeps the last of a repeated key, so a repeated day id is looked for in the text. Ids are slugs: no escapes. */
 function hasRepeatedId(text: string, ids: string[]): boolean {
   const seen = new Map<string, number>();
-  for (const m of text.matchAll(/"([a-z0-9][a-z0-9.-]{0,63})":\{/g)) seen.set(m[1]!, (seen.get(m[1]!) ?? 0) + 1);
+  for (const m of text.matchAll(new RegExp(`"(${SLUG})":\\{`, 'g'))) seen.set(m[1]!, (seen.get(m[1]!) ?? 0) + 1);
   return ids.some((id) => !STRUCTURAL.has(id) && (seen.get(id) ?? 0) > 1);
 }
 
