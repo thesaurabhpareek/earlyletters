@@ -1747,6 +1747,7 @@ features/photos.en.ts#photosCopy.book.letter.notSaved,app screen,in-app,packages
 features/photos.en.ts#photosCopy.book.letter.addGroup,app screen,in-app,packages/content/src/features/photos.en.ts,en,Add to this letter,18,,,,,,content,live on develop,content
 features/photos.en.ts#photosCopy.book.letter.missing,app screen,in-app,packages/content/src/features/photos.en.ts,en,Not on this phone anymore,25,,,,,,content,live on develop,content
 features/photos.en.ts#photosCopy.book.letter.missingRemove,app screen,in-app,packages/content/src/features/photos.en.ts,en,Remove,6,,,,,,content,live on develop,content
+features/photos.en.ts#photosCopy.book.letter.otherPhone,app screen,in-app,packages/content/src/features/photos.en.ts,en,This photo was added on another phone.,38,,,,,,content,live on develop,content
 features/photos.en.ts#photosCopy.book.photos.a11yCard,app screen,in-app,packages/content/src/features/photos.en.ts,en,Photo with this letter,22,,,,,,content,live on develop,content
 features/photos.en.ts#photosCopy.review.notStored,app screen,in-app,packages/content/src/features/photos.en.ts,en,That photo didn't come along. You can add it again.,51,,,,,,content,live on develop,content
 features/photos.en.ts#photosCopy.a11y.startHint,a11y,screen reader label,packages/content/src/features/photos.en.ts,en,Opens your photos so you can pick one and then tell {child} about it.,69,,,,,,content,live on develop,content
