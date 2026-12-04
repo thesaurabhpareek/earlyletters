@@ -24,6 +24,7 @@ const code = (rel: string) =>
     .replace(/(^|[^:])\/\/.*$/gm, '$1');
 
 const F5 = 'Your first two letters are free. After that, Plus keeps the book growing. Reading, listening and your copy stay free.';
+const WELCOME = 'Your first two letters are free. Reading, listening and your copy stay free.'; // BL-1469: no Plus name at setup
 const NOTE = billingCopy.alpha.note;
 const m = billingCopy.membership;
 const longDate = (ymd: string) => ({ '2026-11-13': 'November 13, 2026' })[ymd] ?? ymd;
@@ -35,10 +36,10 @@ const screen = (over: Partial<Input> = {}) =>
 const lapsed = { status: 'expired' as const, period: 'month' as const, ownership: 'purchased' as const, periodEnd: '2026-11-13T12:00:00.000Z' };
 
 describe('[F5, PL-5] the setup line', () => {
-  it('the store build says the F5 line at setup, word for word; an alpha build says only the alpha note', () => {
-    expect(en.onboarding.welcome.freeLine).toBe(F5);
+  it('the store build says the setup line (F5 without the Plus sentence, BL-1469), word for word; an alpha build says only the alpha note', () => {
+    expect(en.onboarding.welcome.freeLine).toBe(WELCOME);
     expect(m.line).toBe(F5);
-    expect(plusLineFor(false, en.onboarding.welcome.freeLine)).toBe(F5);
+    expect(plusLineFor(false, en.onboarding.welcome.freeLine)).toBe(WELCOME);
     expect(plusLineFor(true, en.onboarding.welcome.freeLine)).toBe(NOTE);
     expect(code('app/onboarding.tsx')).toMatch(/plusLineFor\(PLUS_ALPHA, o\.welcome\.freeLine\)/);
   });

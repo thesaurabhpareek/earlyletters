@@ -115,9 +115,8 @@ describe('[NS-44-R1] Plus never appears in first run', () => {
   it('[NS-44-R1] the alpha Welcome line names no price (control for the switch)', () => {
     expect(plusLineFor(true, copy.onboarding.welcome.freeLine)).not.toBe(copy.onboarding.welcome.freeLine);
   });
-  // RED TODAY (NS-44-R1): the servers-off Welcome in a store build shows welcome.freeLine, "...Plus keeps the book
-  // growing." (onboarding.tsx:399 via plusLineFor(PLUS_ALPHA = false)). The card says no Plus name at any step.
-  it.fails('[NS-44-R1] the store-build Welcome line does not name Plus', () => {
+  // BL-1469 (council batch 6, option b): the Welcome line dropped the Plus sentence, so this holds (was it.fails).
+  it('[NS-44-R1] the store-build Welcome line does not name Plus', () => {
     expect(plusLineFor(false, copy.onboarding.welcome.freeLine)).not.toMatch(/\bPlus\b/);
   });
   it('[NS-44-R1] mutant: a Plus line on the sign-in Welcome is caught', () => {

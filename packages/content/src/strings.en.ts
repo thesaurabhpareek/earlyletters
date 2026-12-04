@@ -70,9 +70,11 @@ export const en = {
       title: "{app}",
       subtitle: "Letters to your child, in your own words and voice.",
       body: "Talk for a minute, or type a few lines. Each letter is there for {child} to read, and to hear if you spoke it.",
-      // Founder decision F5 (1 Nov 2026): said once at setup, in the store build; the same words as billingCopy.membership.line.
+      // Founder decision F5 (1 Nov 2026): said once at setup, in the store build. BL-1469 (council batch 6, option b): no
+      // Plus name here (NS-44-R1: no price, trial or Plus name at any step of first run); billingCopy.membership.line keeps
+      // the longer F5 sentence for Plan. PROPOSED words, the existing sentences minus the Plus one; the content agent owns them.
       // An alpha build shows billingCopy.alpha.note here instead (billing/alpha.ts plusLineFor).
-      freeLine: "Your first two letters are free. After that, Plus keeps the book growing. Reading, listening and your copy stay free.",
+      freeLine: "Your first two letters are free. Reading, listening and your copy stay free.",
       startButton: "Begin the book",
       signInButton: "I already have a book",
       joinButton: "I was invited",
