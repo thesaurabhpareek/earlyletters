@@ -37,6 +37,9 @@ export const exportCopy = {
     tooBigTitle: 'This book is too big for one file',
     lowSpaceBody: 'This phone needs more free space. Free some up, then try again.',
     integrityNote: 'A recording changed after it was saved. It is included as it is now, and the data file marks it.',
+    /** Shown when the last guard held a picture back (NS-01-R6): not the stored copy, or it carries metadata. The letter is still there. */
+    photoHeldBackOne: 'One picture did not pass the privacy check, so it was left out. Its letter is still in the export.',
+    photoHeldBackMany: 'Some pictures did not pass the privacy check, so they were left out. Their letters are still in the export.',
   },
 
   /** Header lines at the top of each letters/*.txt file. */
@@ -165,7 +168,22 @@ export const exportCopy = {
     'PICTURES',
     '',
     'photos/     The pictures you added to letters, one folder per letter (JPEG).',
-    '            Each is the copy kept in the app, with no location or other details in it.',
+    '            Each is the copy kept in the app, with no location, date or camera details in it.',
     '            data/entries.json says which letter each picture belongs to.',
+  ],
+  /**
+   * Added before KEEPING IT SAFE, after PICTURES, only when this phone lists a recording that is in no letter (schema
+   * 1.8.0, BL-388), even when none of them is still on it, so no line says the folder holds one. PROPOSED words:
+   * `content` owns the final wording.
+   */
+  readmeNotInTheBook: [
+    '',
+    'NOT IN THE BOOK',
+    '',
+    "data/not_in_the_book.json lists recordings this phone found that aren't part of",
+    'any letter, and when it found each one. Each one the export could include is in',
+    'not-in-the-book/, kept as it was, byte for byte: open it in any music or video',
+    "player. One it couldn't include, because it's gone or couldn't be read, is listed",
+    'there with no file.',
   ],
 } as const;

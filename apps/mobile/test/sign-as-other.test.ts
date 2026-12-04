@@ -21,6 +21,7 @@ vi.mock('react', () => ({
     h.slots.push(slot);
     return [slot.init, (v: unknown) => void slot.sets.push(v)];
   },
+  useSyncExternalStore: (_subscribe: unknown, getSnapshot: () => unknown) => getSnapshot(),
 }));
 vi.mock('@/lib/store', () => ({
   getSetting: (k: string) => h.settings.get(k) ?? null,
@@ -29,7 +30,7 @@ vi.mock('@/lib/store', () => ({
   getEntry: (id: string) => h.entries.get(id) ?? null,
 }));
 vi.mock('@/lib/first-run/draft', () => ({ clearFirstRunDraft: () => {} }));
-vi.mock('../src/lib/auth/apple', () => ({ forgetAppleUser: async () => {} }));
+vi.mock('../src/lib/auth/apple', () => ({ forgetAppleUser: async () => {}, clearPendingAppleName: async () => {} }));
 vi.mock('../src/lib/auth/pending', () => ({ clearPendingEmailRequest: async () => {} }));
 
 import { forgetSignOutLeftovers } from '../src/lib/auth/sign-out-leftovers';

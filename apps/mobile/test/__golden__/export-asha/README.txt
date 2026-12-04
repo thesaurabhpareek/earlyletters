@@ -62,12 +62,20 @@ The result should match the line for that file in manifest.json.
 PICTURES
 
 photos/     The pictures you added to letters, one folder per letter (JPEG).
-            Each is the copy kept in the app, with no location or other details in it.
+            Each is the copy kept in the app, with no location, date or camera details in it.
             data/entries.json says which letter each picture belongs to.
+
+NOT IN THE BOOK
+
+data/not_in_the_book.json lists recordings this phone found that aren't part of
+any letter, and when it found each one. Each one the export could include is in
+not-in-the-book/, kept as it was, byte for byte: open it in any music or video
+player. One it couldn't include, because it's gone or couldn't be read, is listed
+there with no file.
 
 KEEPING IT SAFE
 
 This export is not locked with a password. Keep it somewhere private,
 and keep a second copy somewhere else.
 
-Format early-letters-export, version 1.7.0. Questions: hello@earlyletters.com
+Format early-letters-export, version 1.8.0. Questions: hello@earlyletters.com

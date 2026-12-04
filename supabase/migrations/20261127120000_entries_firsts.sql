@@ -39,7 +39,7 @@
 -- Who may write: the author only, by the existing author-only update policy (entries_author_update); no policy changes.
 --
 -- Ordering. Apply after 20261123200000 (book_entries without engine_version; this file restates its body), 20261123210000 (the
--- last entries_validate_limits body) and 20261124132000 (PR #2119, File 50), which sorts before this file. supabase/APPLY.md
+-- last entries_validate_limits body) and 20261124132000 (PR #2119, File 50), and 20261127110000 (File 52, ops_retention; unrelated), both of which sort before this file. supabase/APPLY.md
 -- "File 51". Not applied. Applying it to a hosted project is the founder's step (D-041, CR-73), from a CI tag run. Nothing
 -- reaches a person until the phone flag EXPO_PUBLIC_FIRSTS (BL-968) is on.
 --

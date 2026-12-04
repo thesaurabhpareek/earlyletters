@@ -2,7 +2,7 @@
 // two cannot drift). Passes only when public.book_entries has 23 columns and none is engine_version. The leak itself is proved
 // by the sync tests; this file proves the doc's query and that the view keeps the author's own row source (entries) intact.
 // The founder runs it after applying File 46a, so it runs here on the schema migrated up to File 46a: a later file may append
-// columns to the view (File 51, 20261127100000, appends first_mark and first_label; its own check is in firsts.test.mjs).
+// columns to the view (File 51, 20261127120000, appends first_mark and first_label; its own check is in firsts.test.mjs).
 import { readFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import { createDb } from './harness.mjs';

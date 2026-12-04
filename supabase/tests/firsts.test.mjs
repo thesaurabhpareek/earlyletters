@@ -1,5 +1,5 @@
 // BL-2143 (from BL-968; NS-06 Part A, the server rows): a parent's own Firsts mark and label on a letter
-// (20261127100000_entries_firsts.sql, supabase/APPLY.md File 51).
+// (20261127120000_entries_firsts.sql, supabase/APPLY.md File 51).
 // Proves: the author marks their own letter and the label is stored exactly as typed (the constitution: the label is the parent's
 // own words, never written or changed by the machine); the label ceiling is 200 code points (PRD A10, A23), so 40 Devanagari
 // conjunct clusters and 40 Arabic letters pass and a 41st five-code-point cluster is refused, value-free (BL-244); a label needs a
