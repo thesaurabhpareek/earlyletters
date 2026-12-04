@@ -582,8 +582,12 @@ export function hasNotMuchOn({ db }: RepoContext, childId: string, isoDate: stri
   ) !== null;
 }
 
-/** The rows `setTypedWordsOnce` may write into: one definition, so the page's offer and the write never disagree. */
-const TYPED_WORDS_ALLOWED = `raw_transcript = '' AND deleted_at IS NULL
+/**
+ * The rows `setTypedWordsOnce` may write into: one definition, so the page's offer and the write never disagree.
+ * Never a letter in a book waiting in Recently deleted (BL-2351, Karma's call of 4 Dec 2026: such a book takes no
+ * new words until it is put back, as sync sends nothing for it, BL-2307).
+ */
+const TYPED_WORDS_ALLOWED = `raw_transcript = '' AND deleted_at IS NULL AND ${bookNotDeletedSql('entries.child_id')}
        AND (transcript_status = 'waiting'
             OR (transcript_status IS NULL AND kind = 'letter' AND final_text = '' AND server_version IS NULL
                 AND NOT EXISTS (SELECT 1 FROM sync_outbox o WHERE o.entity_id = entries.id AND (o.sent_at IS NOT NULL OR o.attempts > 0))))`;

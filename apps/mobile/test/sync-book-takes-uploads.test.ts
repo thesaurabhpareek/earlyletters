@@ -13,7 +13,9 @@
  *  M2 outbox.ts enqueueHeldDraft: the bookTakesUploads guard removed;
  *  M3 bookTakesUploads: the Recently deleted mark not read;
  *  M4 bookTakesUploads: 'left' not refused;
- *  M5 bookTakesUploads: 'deleted' not refused.
+ *  M5 bookTakesUploads: 'deleted' not refused;
+ *  M6 entries.ts WORDS_CHANGEABLE: the book-not-deleted clause removed, inverted, or keyed on entries.id (BL-2351);
+ *  M7 entries.ts TYPED_WORDS_ALLOWED: the book-not-deleted clause removed (BL-2351, "Write the words").
  * Real store and repos over node:sqlite with the app's migrations; only natives are stubbed. Fictional family "Asha" only.
  */
 import { randomBytes } from 'node:crypto';
@@ -199,8 +201,16 @@ describe('[FU-10d, BL-413, BL-2351] Change words on a letter in a Recently delet
 
   it('when the book is restored, Change words works again and the letter goes up with the words the person changed', () => {
     const { gone } = signedInWithADeletedBook();
+    expect(store.setEntryDate(gone.saved, '2026-10-30', 'day')).toBe(true); // a local edit while the book is deleted
     expect(store.changeLetterWords(gone.saved, CHANGED)).toBe(false);
     expect(store.restoreBook(gone.book)).toBe(true);
+    // The restore itself sends the letter as it now stands on this phone: the date edited while deleted, the old words.
+    const restored = opsOf(gone.saved);
+    expect(restored.map((o) => o.type)).toEqual(['entry.upsert']);
+    expect((JSON.parse(restored[0].payload) as { data: { final_text: string; occurred_on: string } }).data).toMatchObject({
+      final_text: SAID,
+      occurred_on: '2026-10-30',
+    });
     expect(store.canChangeLetterWords(gone.saved)).toBe(true);
     db.run('DELETE FROM sync_outbox');
     expect(store.changeLetterWords(gone.saved, CHANGED)).toBe(true);
@@ -218,5 +228,36 @@ describe('[FU-10d, BL-413, BL-2351] Change words on a letter in a Recently delet
     const ups = opsOf(live.saved);
     expect(ups.map((o) => o.type)).toEqual(['entry.upsert']);
     expect((JSON.parse(ups[0].payload) as { changed: string[] }).changed).toEqual(['text']);
+  });
+});
+
+describe('[BL-2351] "Write the words" on a waiting letter in a Recently deleted book is refused until the book is put back', () => {
+  const row = (id: string) =>
+    db.get<{ raw_transcript: string; final_text: string; transcript_status: string | null }>(
+      'SELECT raw_transcript, final_text, transcript_status FROM entries WHERE id = ?',
+      id,
+    )!;
+
+  it('not offered and not written while the book is deleted; offered and written once it is restored', () => {
+    const { gone } = signedInWithADeletedBook();
+    expect(store.canTypeWordsFor(gone.waiting)).toBe(false);
+    expect(store.setTypedWordsForWaitingEntry(gone.waiting, SAID)).toBe(false);
+    expect(row(gone.waiting)).toEqual({ raw_transcript: '', final_text: '', transcript_status: 'waiting' });
+    expect(outbox()).toEqual([]);
+
+    expect(store.restoreBook(gone.book)).toBe(true);
+    db.run('DELETE FROM sync_outbox');
+    expect(store.canTypeWordsFor(gone.waiting)).toBe(true);
+    expect(store.setTypedWordsForWaitingEntry(gone.waiting, SAID)).toBe(true);
+    expect(row(gone.waiting)).toMatchObject({ raw_transcript: SAID, final_text: SAID, transcript_status: 'unreviewed' });
+    expect(opsOf(gone.waiting).length).toBe(1);
+  });
+
+  it('a waiting letter in a live book still takes the typed words', () => {
+    const { live } = signedInWithADeletedBook();
+    expect(store.canTypeWordsFor(live.waiting)).toBe(true);
+    expect(store.setTypedWordsForWaitingEntry(live.waiting, SAID)).toBe(true);
+    expect(row(live.waiting)).toMatchObject({ raw_transcript: SAID, transcript_status: 'unreviewed' });
+    expect(opsOf(live.waiting).length).toBe(1);
   });
 });
