@@ -12,6 +12,10 @@
  * `ready` (EXPERIENCE_PASS S12): Listening at rest before a take, the red circle with no aura and no ring. The
  * circle is the start control there; listen.tsx lays the button over it, because this view is hidden from VoiceOver.
  * Its values come from tokens.motion.breath and breathIdleMs (S11: 7.5 s, 8 breaths a minute); nothing is typed here.
+ *
+ * The disc (BL-417): the recording look and the paused look are two layers in one place, and the paused one fades in
+ * and out over the motion token `fadeMs`, so pausing changes the disc's colour and moves nothing. A fade is already
+ * the Reduce Motion form (MOTION 4), so it runs with Reduce Motion on too.
  */
 import { MicrophoneIcon } from 'phosphor-react-native/src/icons/Microphone';
 import { useEffect } from 'react';
@@ -28,8 +32,8 @@ import Animated, {
 import Svg, { Circle, Defs, RadialGradient, Stop } from 'react-native-svg';
 import { tokens } from '@scribe/design-tokens';
 import { useTheme } from '@/lib/a11y';
-import { FADE_MS } from '@/lib/motion';
-import { PAUSED_OPACITY, auraRestOpacity, auraRunsFrames } from './listen-meter.logic';
+import { FADE_MS, STANDARD_EASING } from '@/lib/motion';
+import { PAUSED_OPACITY, auraRestOpacity, auraRunsFrames, pausedDiscOpacity } from './listen-meter.logic';
 
 export type AuraState = 'ready' | 'idle' | 'listening' | 'paused' | 'processing';
 
@@ -130,6 +134,14 @@ export function ListeningAura({ state, db, reduced, size = 240 }: Props) {
     },
   );
 
+  // The paused disc over the recording disc (BL-417): a crossfade over fadeMs, opacity only, never a size or a place.
+  const pausedLook = useSharedValue(pausedDiscOpacity(state));
+  useEffect(() => {
+    pausedLook.value = withTiming(pausedDiscOpacity(state), { duration: FADE_MS, easing: STANDARD_EASING, reduceMotion: ReduceMotion.Never });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state]);
+  const pausedDiscStyle = useAnimatedStyle(() => ({ opacity: pausedLook.value }));
+
   const glowStyle = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }], opacity: ready.value ? 0 : opacity.value }));
   const ringStyle = useAnimatedStyle(() => ({ opacity: ringOpacity.value }));
 
@@ -153,18 +165,27 @@ export function ListeningAura({ state, db, reduced, size = 240 }: Props) {
           </Svg>
         </Animated.View>
       )}
-      <View
-        style={{
-          width: disc,
-          height: disc,
-          borderRadius: disc,
-          backgroundColor: state === 'paused' ? c.surfaceRaised : c.recording,
-          borderWidth: state === 'paused' ? 2 : 0,
-          borderColor: c.recording,
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}>
-        <MicrophoneIcon color={state === 'paused' ? c.recording : c.onAccent} size={44} weight={state === 'paused' ? 'regular' : 'fill'} />
+      <View style={{ width: disc, height: disc }}>
+        <View style={{ position: 'absolute', width: disc, height: disc, borderRadius: disc, backgroundColor: c.recording, alignItems: 'center', justifyContent: 'center' }}>
+          <MicrophoneIcon color={c.onAccent} size={44} weight="fill" />
+        </View>
+        <Animated.View
+          style={[
+            {
+              position: 'absolute',
+              width: disc,
+              height: disc,
+              borderRadius: disc,
+              backgroundColor: c.surfaceRaised,
+              borderWidth: 2,
+              borderColor: c.recording,
+              alignItems: 'center',
+              justifyContent: 'center',
+            },
+            pausedDiscStyle,
+          ]}>
+          <MicrophoneIcon color={c.recording} size={44} weight="regular" />
+        </Animated.View>
       </View>
     </View>
   );

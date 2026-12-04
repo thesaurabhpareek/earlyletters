@@ -41,6 +41,8 @@ import {
   afterFinish,
   afterForeground,
   createListenAnnouncer,
+  discPauses,
+  discTapCounts,
   elapsedClock,
   finishWithin,
   isMicProblem,
@@ -429,6 +431,16 @@ export default function Listen() {
     [],
   );
 
+  // BL-417: the time the disc became the Pause target is stamped before paint, so a quick second tap on the start
+  // circle never pauses the take it just began (discTapCounts, DISC_ARM_MS).
+  const discShownAt = useRef(0);
+  const discLive = discPauses(phase);
+  useLayoutEffect(() => {
+    if (discLive) discShownAt.current = Date.now();
+  }, [discLive]);
+  const tapDisc = () => {
+    if (discTapCounts(discShownAt.current, Date.now())) togglePause();
+  };
   // No haptic: nothing vibrates between record start and stop (MOTION 6; iOS mutes it, and the microphone would hear it).
   const togglePause = () => {
     if (phase === 'recording') {
@@ -565,10 +577,19 @@ export default function Listen() {
           </Text>
         ) : null}
       </View>
-      {room.lockNote ? (
-        <Text variant="footnote" tone="muted" className="mt-2 text-center" testID="listen.lockNote">
-          {t.pausedLock}
-        </Text>
+      {/* BL-417: while a take exists the lock note keeps its slot and shows only when paused, so pausing moves nothing. */}
+      {room.clock ? (
+        <View
+          style={{ opacity: room.lockNote ? 1 : 0 }}
+          aria-hidden={!room.lockNote}
+          accessibilityElementsHidden={!room.lockNote}
+          importantForAccessibility={room.lockNote ? 'auto' : 'no-hide-descendants'}
+          testID="listen.lockSlot"
+        >
+          <Text variant="footnote" tone="muted" className="mt-2 text-center" testID="listen.lockNote">
+            {t.pausedLock}
+          </Text>
+        </View>
       ) : null}
     </View>
   );
@@ -624,6 +645,24 @@ export default function Listen() {
                 style={{ position: 'absolute', width: DISC, height: DISC, borderRadius: DISC / 2 }}
               />
             )}
+            {discPauses(phase) && (
+              // BL-417: while a take is recording or paused the red circle is the Pause target, the same toggle as the
+              // Pause button (no haptic, MOTION 6), counted only once it has shown for DISC_ARM_MS. It is a second way
+              // to that button, not a second control: the accessibility tree and the web keyboard order keep the one
+              // Pause / Keep talking button (A-capture DESIGN VoiceOver order), so nothing new can be read into a take.
+              // Voice Control is untested (CDesO-25); Magic Tap is ruled there but not built (BL-1836).
+              <Pressable
+                onPress={tapDisc}
+                accessible={false}
+                aria-hidden
+                focusable={false}
+                tabIndex={-1}
+                importantForAccessibility="no-hide-descendants"
+                testID="listen.disc"
+                hitSlop={tokens.space[2]}
+                style={{ position: 'absolute', width: DISC, height: DISC, borderRadius: DISC / 2 }}
+              />
+            )}
           </View>
           {/* Ready with a picture (NS-01 section 4 steps 3-4, R20b): Speak is the circle above, Type is here, so a parent
               who will not speak aloud can still start a letter from the picture. Type keeps the pending picture. */}
@@ -646,8 +685,16 @@ export default function Listen() {
             </View>
           ) : null}
           {!large && clockAndLine}
-          <View className="items-center gap-1 px-8">
-            {room.line === 'listening' && (
+          {/* BL-417: while a take exists the hint keeps its slot and shows only while listening, so pausing moves nothing. */}
+          <View
+            className="items-center gap-1 px-8"
+            style={{ opacity: room.line === 'listening' ? 1 : 0 }}
+            aria-hidden={room.line !== 'listening'}
+            accessibilityElementsHidden={room.line !== 'listening'}
+            importantForAccessibility={room.line === 'listening' ? 'auto' : 'no-hide-descendants'}
+            testID="listen.hintSlot"
+          >
+            {room.clock && (
               <Text variant="footnote" className="text-center">
                 {t.listeningHint}
               </Text>
