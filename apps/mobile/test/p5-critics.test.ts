@@ -202,7 +202,11 @@ describe('[S3] "Write the words" on a recording with no words', () => {
     const page = code(src('app/letter/[id].tsx'));
     // BL-444: a left book's letter is read only, so it draws no words card.
     expect(page).toMatch(/const wordsCard = readOnly \? null : wordsCardKind\(\{ own, words, canWrite: words === 'nobodySpoke' && canTypeWordsFor\(entry\.id\) \}\);/);
-    expect(page).toMatch(/\{wordsCard && <WaitingCard entry=\{entry\} kind=\{wordsCard\} onWrite=\{\(\) => setWriting\(true\)\} \/>\}/);
+    expect(page).toMatch(/\{wordsCard && <WaitingCard entry=\{entry\} kind=\{wordsCard\} canWrite=\{canWriteWords\} onWrite=\{\(\) => setWriting\(true\)\} \/>\}/);
+    // BL-2351: the Write button asks the store too, so a waiting letter in a book in Recently deleted offers no write it would refuse.
+    expect(page).toMatch(/const canWriteWords = wordsCard !== null && canTypeWordsFor\(entry\.id\);/);
+    expect(page).toMatch(/\{canWrite && <Button size="md" variant=\{primary \? 'secondary' : 'primary'\} label=\{w\.writeButton\} onPress=\{onWrite\} testID="letter\.write" \/>\}/);
+    expect(page).not.toMatch(/\n\s*<Button size="md" variant=\{primary \? 'secondary' : 'primary'\} label=\{w\.writeButton\}/);
     expect(page).not.toMatch(/own && words === 'waiting' && <WaitingCard/);
     expect(page).toMatch(/const state = wordsCardState\(kind, job\);/);
     // One sheet, one way out: the typed words are stored, then Review opens for the letter.
@@ -215,7 +219,7 @@ describe('[S3] "Write the words" on a recording with no words', () => {
     // The sheet is the page's, kept mounted while it is open, whether or not the card is still there.
     expect(page).toMatch(/const \[writing, setWriting\] = useState\(false\);/);
     expect(page).toMatch(/\{\(wordsCard \|\| writing\) && <WordsSheet entryId=\{entry\.id\} open=\{writing\} onClose=\{\(\) => setWriting\(false\)\} \/>\}/);
-    expect(page).toMatch(/<WaitingCard entry=\{entry\} kind=\{wordsCard\} onWrite=\{\(\) => setWriting\(true\)\} \/>/);
+    expect(page).toMatch(/<WaitingCard entry=\{entry\} kind=\{wordsCard\} canWrite=\{canWriteWords\} onWrite=\{\(\) => setWriting\(true\)\} \/>/);
     // The card owns neither the sheet nor its open state.
     const card = page.slice(page.indexOf('function WaitingCard('), page.indexOf('function WordsSheet('));
     expect(card).not.toMatch(/WordsSheet|setWriting|useState/);

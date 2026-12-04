@@ -15,7 +15,8 @@
  *  M4 bookTakesUploads: 'left' not refused;
  *  M5 bookTakesUploads: 'deleted' not refused;
  *  M6 entries.ts WORDS_CHANGEABLE: the book-not-deleted clause removed, inverted, or keyed on entries.id (BL-2351);
- *  M7 entries.ts TYPED_WORDS_ALLOWED: the book-not-deleted clause removed (BL-2351, "Write the words").
+ *  M7 entries.ts TYPED_WORDS_ALLOWED: the book-not-deleted clause removed, or applied to only one of its two branches
+ *     (a waiting letter; a spoken letter whose words came back empty) (BL-2351, "Write the words").
  * Real store and repos over node:sqlite with the app's migrations; only natives are stubbed. Fictional family "Asha" only.
  */
 import { randomBytes } from 'node:crypto';
@@ -231,7 +232,7 @@ describe('[FU-10d, BL-413, BL-2351] Change words on a letter in a Recently delet
   });
 });
 
-describe('[BL-2351] "Write the words" on a waiting letter in a Recently deleted book is refused until the book is put back', () => {
+describe('[BL-2351] "Write the words" in a Recently deleted book is refused until the book is put back', () => {
   const row = (id: string) =>
     db.get<{ raw_transcript: string; final_text: string; transcript_status: string | null }>(
       'SELECT raw_transcript, final_text, transcript_status FROM entries WHERE id = ?',
@@ -251,6 +252,25 @@ describe('[BL-2351] "Write the words" on a waiting letter in a Recently deleted 
     expect(store.setTypedWordsForWaitingEntry(gone.waiting, SAID)).toBe(true);
     expect(row(gone.waiting)).toMatchObject({ raw_transcript: SAID, final_text: SAID, transcript_status: 'unreviewed' });
     expect(opsOf(gone.waiting).length).toBe(1);
+  });
+
+  it('a spoken letter whose words came back empty, never sent, in a deleted book: not offered, not written, until restored', () => {
+    const b = bookOf('Dev', '2024-05-31');
+    const empty = id7();
+    store.saveEntry(
+      letter({ id: empty, childId: b.book, capturedAt: '2026-11-03T08:00:00.000Z', rawTranscript: '', finalText: '', transcriptStatus: null, audioUri: `file:///Documents/${empty}.m4a` }),
+    );
+    expect(store.canTypeWordsFor(empty)).toBe(true); // the other branch of TYPED_WORDS_ALLOWED, open while the book is live
+    expect(store.deleteBook(b.book)).toBe(true);
+    db.run('DELETE FROM sync_outbox');
+    expect(store.canTypeWordsFor(empty)).toBe(false);
+    expect(store.setTypedWordsForWaitingEntry(empty, SAID)).toBe(false);
+    expect(row(empty)).toEqual({ raw_transcript: '', final_text: '', transcript_status: null });
+
+    expect(store.restoreBook(b.book)).toBe(true);
+    expect(store.canTypeWordsFor(empty)).toBe(true);
+    expect(store.setTypedWordsForWaitingEntry(empty, SAID)).toBe(true);
+    expect(row(empty)).toMatchObject({ raw_transcript: SAID, transcript_status: 'unreviewed' });
   });
 
   it('a waiting letter in a live book still takes the typed words', () => {
