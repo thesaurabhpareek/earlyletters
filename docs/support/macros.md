@@ -26,7 +26,7 @@ One row per send. A situation that reaches two people gives both the same key, s
 - Trigger: either parent writes about custody, a separation or a family dispute, or asks us to move, hand over or remove the other parent's letters or access.
 - Before it: if the message also says someone is in danger, the safety pointer (M6, FR-SUP-16) goes first, and this macro waits for another day. M6 is not written yet (`docs/support/safety-routing.md` does not exist, FR-SUP-16). Until it is, the pointer is the interim one in `data-requests-by-email.md` section 0, the safety row: local emergency services and the help the app shows by region.
 - Send to: each parent who writes, in these words and no others. Never add a line for one parent that the other would not get.
-- Then: change nothing. A request to limit someone's access goes to `docs/ops/runbooks/safety-removal.md`. Log kind `safety` or `other` (`data-requests-by-email.md` section 1).
+- Then: change nothing. A request to limit someone's access goes to `docs/ops/runbooks/safety-removal.md`. Log kind `dispute_or_third_party` (`data-requests-by-email.md` sections 0 and 1), whether or not anyone is in danger. If the safety pointer went first, its date goes in `acknowledged` on that row, not on a separate `safety` row (`data-requests-by-email.md` section 11, "A third party in danger"); like every message here, it never says whether an account exists (IAM-R09).
 - Source: Terms 4.2 and 4.4.
 
 ```macro policy.familyDispute
