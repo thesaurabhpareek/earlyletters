@@ -8,19 +8,22 @@
 import { brand } from '@scribe/brand';
 import { licences } from '@scribe/content';
 import * as WebBrowser from 'expo-web-browser';
-import { Linking, View } from 'react-native';
+import { View } from 'react-native';
 import { useRef } from 'react';
 import { StateScreen } from '@/components/ui/state-screen';
 import { authCopy } from '@/lib/auth/copy';
 import { fill } from '@/lib/copy';
 import { useArrival } from '@/lib/first-run/use-arrival';
-import { mailTarget, openHelpTarget } from '@/components/settings/help-links.logic';
+import { useHelpLink } from '@/components/settings/help-fallback';
+import { mailTarget } from '@/components/settings/help-links.logic';
 
 export function RegionRefusedScreen() {
   const t = authCopy.region;
   const title = fill(t.title, { app: brand.name });
   const block = useRef<View>(null);
   useArrival(block, title, 'regionRefused');
+  // Get in touch: a phone that cannot open Mail (no Mail account) gets the address to copy in the same tap (BL-2330).
+  const help = useHelpLink();
   return (
     <View ref={block} collapsable={false} style={{ flex: 1 }}>
       <StateScreen
@@ -30,11 +33,12 @@ export function RegionRefusedScreen() {
         quiet={[
           { label: t.terms, // A page that will not open changes nothing on this screen (the same rule as the Welcome's links): deliberate, not silent.
           onPress: () => void WebBrowser.openBrowserAsync(brand.web.terms).catch(() => undefined), testID: 'region.terms' },
-          { label: t.contact, onPress: () => void openHelpTarget(mailTarget(), Linking), testID: 'region.contact' },
+          { label: t.contact, onPress: () => help.open(mailTarget()), testID: 'region.contact' },
           // DB-IP's CC BY 4.0 licence asks for a link back wherever its lookup is used (BL-553). PROPOSED: CCO and CLO read it.
           { label: licences.geoAttribution.text, onPress: () => void WebBrowser.openBrowserAsync(licences.geoAttribution.href).catch(() => undefined), testID: 'region.attribution' },
         ]}
       />
+      {help.sheet}
     </View>
   );
 }

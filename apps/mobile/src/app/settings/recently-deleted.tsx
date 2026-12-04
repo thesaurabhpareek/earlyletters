@@ -19,9 +19,10 @@ import { eraseDeletedBook, eraseDeletedLetter } from '@/lib/capture/erase';
 import { copy, fill, pendingCopy } from '@/lib/copy';
 import { haptic } from '@/lib/haptics';
 import { useReducedMotion } from '@/lib/motion';
-import { getActiveChild, getChild, listDeleted, listDeletedBooks, isBookClosed, isBookLeft, restoreBook, subscribeTo, undeleteEntry, type DeletedBook, type DeletedEntry } from '@/lib/store';
+import { getActiveChild, getChild, listDeleted, listDeletedBooks, isBookClosed, isBookLeft, restoreBook, restoreRefusal, subscribeTo, undeleteEntry, type DeletedBook, type DeletedEntry } from '@/lib/store';
 import { authorOf } from '@/components/child/child-store';
 import { bookCopy } from '@/components/book/copy';
+import { restoreRefusedLine } from '@/components/book/restore-refused.logic';
 
 /**
  * Recently deleted (D-085, debate Q-014, EXPERIENCE_PASS S38, S39, S63): a letter the person deletes waits here for
@@ -73,7 +74,7 @@ function Shelf() {
     // BL-1959: a letter in a left book is refused. No "restored" toast; say what is true. No analytics event here (CR-225, R-K3).
     const restored = undeleteEntry(e.id);
     setRows(read());
-    if (!restored) return toast.show({ message: d.restoreRefusedToast });
+    if (!restored) return toast.show({ message: restoreRefusedLine(restoreRefusal(e.id)) }); // BL-2330: a removed member is not told they left
     const child = (e.childId ? getChild(e.childId) : null) ?? getActiveChild();
     toast.show({
       message: restoredLine(d, child?.name),

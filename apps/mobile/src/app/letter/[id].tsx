@@ -68,6 +68,7 @@ import {
   getEntry,
   listDeleted,
   listLeftBooks,
+  restoreRefusal,
   setEntryDate,
   setEntryInBook,
   todayISO,
@@ -94,6 +95,7 @@ import { belowIsBook, bookHandoff, pageRestPlan, type NavState } from '@/compone
 import { provenanceOf } from '@/components/book/chapters';
 import { entryDateline, movedToast } from '@/components/book/date-change.logic';
 import { DateSheet } from '@/components/book/date-sheet';
+import { restoreRefusedLine } from '@/components/book/restore-refused.logic';
 import { exactViewAvailable, provenanceLine as provenanceLineOf } from '@/lib/provenance';
 import { ConfirmSheet } from '@/components/book/confirm-sheet';
 import { ChangeRows, ChangeWordsSheet } from '@/components/book/change-words';
@@ -464,7 +466,7 @@ function Page({ entry, child, size, onSize, showOriginal, onToggleOriginal, open
           label: copy.common.undoButton,
           onPress: () => {
             // BL-1959: a left book refuses the restore, and the toast says so. No analytics event (CR-225).
-            if (!undeleteEntry(gone.id)) return toast.show({ message: copy.settings.delete.restoreRefusedToast });
+            if (!undeleteEntry(gone.id)) return toast.show({ message: restoreRefusedLine(restoreRefusal(gone.id)) }); // BL-2330: a removed member is not told they left
           },
         },
       });

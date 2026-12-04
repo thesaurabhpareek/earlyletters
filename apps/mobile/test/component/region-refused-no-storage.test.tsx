@@ -10,7 +10,7 @@ import { licences } from '@scribe/content';
 
 const writes = vi.hoisted(() => ({
   setSetting: vi.fn(), deleteSetting: vi.fn(), secureSet: vi.fn(), secureDelete: vi.fn(), sqliteOpen: vi.fn(),
-  opened: [] as string[], primary: undefined as unknown, quiet: [] as { label: string; onPress: () => void; testID?: string }[],
+  opened: [] as string[], mailed: [] as string[], primary: undefined as unknown, quiet: [] as { label: string; onPress: () => void; testID?: string }[],
 }));
 
 vi.mock('@/lib/store', () => ({ setSetting: writes.setSetting, deleteSetting: writes.deleteSetting, getSetting: () => null }));
@@ -20,6 +20,8 @@ vi.mock('expo-sqlite', () => ({ openDatabaseSync: writes.sqliteOpen }));
 vi.mock('expo-web-browser', () => ({ openBrowserAsync: async (url: string) => void writes.opened.push(url) }));
 vi.mock('@/lib/first-run/use-arrival', () => ({ useArrival: () => undefined }));
 vi.mock('@/components/settings/help-links.logic', () => ({ mailTarget: () => ({ kind: 'mail', url: 'mailto:x', value: 'x' }), openHelpTarget: async () => ({ kind: 'opened' }) }));
+// BL-2330: Get in touch goes through the help link, whose sheet shows the address when Mail cannot open.
+vi.mock('@/components/settings/help-fallback', () => ({ useHelpLink: () => ({ open: (t: { url: string }) => void writes.mailed.push(t.url), sheet: null }) }));
 vi.mock('@/components/ui/state-screen', () => ({
   StateScreen: (p: { quiet?: typeof writes.quiet; primary?: unknown }) => {
     writes.quiet.splice(0, writes.quiet.length, ...(p.quiet ?? []));
@@ -36,6 +38,7 @@ const anyWrite = () => [writes.setSetting, writes.deleteSetting, writes.secureSe
 beforeEach(() => {
   for (const f of [writes.setSetting, writes.deleteSetting, writes.secureSet, writes.secureDelete, writes.sqliteOpen]) f.mockClear();
   writes.opened.length = 0;
+  writes.mailed.length = 0;
   writes.quiet.length = 0;
 });
 
@@ -56,6 +59,12 @@ describe('[BL-553] a refused sign-up screen stores nothing, proved by driving it
     link?.onPress();
     await Promise.resolve();
     expect(writes.opened).toContain('https://db-ip.com');
+  });
+
+  it('[BL-2330] Get in touch hands the mail to the help link, so a phone with no Mail account sees the address', () => {
+    renderMarkup(<RegionRefusedScreen />);
+    writes.quiet.find((a) => a.testID === 'region.contact')?.onPress();
+    expect(writes.mailed).toEqual(['mailto:x']);
   });
 
   it('[BL-553] mutant: a screen that writes on press is caught by the same spies', () => {

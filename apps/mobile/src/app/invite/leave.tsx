@@ -37,7 +37,7 @@ import { inviteErrorKind, type InviteErrorKind } from '@/lib/family/invite-error
 import { leaveBook } from '@/lib/family/invites';
 import { familyTabState } from '@/lib/family/members.logic';
 import { haptic } from '@/lib/haptics';
-import { getChild, listMembers } from '@/lib/store';
+import { getChild, listMembers, markBookLeftHere } from '@/lib/store';
 import { syncNow } from '@/lib/sync';
 
 /** Fixed per build (lib/capabilities.ts, and LEAVE_BOOK_OFFERED). Off: there is no shared book to leave. */
@@ -88,7 +88,8 @@ function LeaveBook() {
     setError(null);
     const owner = noticeOwner(); // before the await: who left
     try {
-      await leaveBook(auth.client, book.id, choice === 'keep');
+      // BL-2330: only an answered leave is recorded, so a later refused restore says "you left" and a removal never does.
+      if ((await leaveBook(auth.client, book.id, choice === 'keep')) === 'left') markBookLeftHere(book.id);
       void syncNow(); // the other parent's letters leave this phone within one sync (F11-REQ-011)
       familyNotice.leave(fill(l.done, { child }), owner);
       close();

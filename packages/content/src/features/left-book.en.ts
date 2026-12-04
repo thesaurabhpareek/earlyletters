@@ -19,6 +19,12 @@ export const leftBookCopy = {
   emptyTitle: 'Letters',
   // The empty page: no book to show for this link.
   empty: 'There are no letters to show here.',
+  // BL-2330 (stream 6's review Should): the toast when an Undo or Restore of a letter is refused because its book is
+  // one this person is no longer in, and this phone did not see them leave it: they were removed (an undone join, the
+  // support path), or they left on another phone, or the leave's answer was lost. The phone cannot tell these apart,
+  // so the line says only what is true of all of them, and never that they left or were removed. A leave made on this
+  // phone keeps `settings.delete.restoreRefusedToast` ("Its book is one you left."). PROPOSED: content reads it.
+  restoreRefusedNotLeftHere: "That letter wasn't restored. You're no longer part of its book.",
 } as const;
 
 // BL-1961 (BL-444 slice 3b; F11-REQ-011, DATA-REQ-016): the confirmation before a letter of a left book is deleted.

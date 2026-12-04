@@ -110,13 +110,14 @@ describe('a refused restore says so (BL-1959, entry.restore)', () => {
 
   it('[BL-1959] Recently deleted shows the refusal toast and nothing else on a refusal, and hides Restore for a left book', () => {
     const s = read('app/settings/recently-deleted.tsx');
-    expect(s).toMatch(/const restored = undeleteEntry\(e\.id\);[\s\S]*?if \(!restored\) return toast\.show\(\{ message: d\.restoreRefusedToast \}\);/);
+    // BL-2330: the refusal's line is picked by restoreRefusal (test/removed-member-restore-line.test.ts).
+    expect(s).toMatch(/const restored = undeleteEntry\(e\.id\);[\s\S]*?if \(!restored\) return toast\.show\(\{ message: restoreRefusedLine\(restoreRefusal\(e\.id\)\) \}\);/);
     expect(s).not.toMatch(/letter_deleted|analytics\/track/); // the shelf imports no analytics module (CR-225, R-K3)
     expect(s).toMatch(/canRestore=\{shelfCanRestore\(\{ left: !!e\.childId && isBookLeft\(e\.childId\), closed: !!e\.childId && isBookClosed\(e\.childId\) \}\)\}/);
   });
 
   it.each(['app/(tabs)/book.tsx', 'app/letter/[id].tsx'])('[BL-1959] Undo in %s shows the refusal toast and nothing else when the store refuses', (p) => {
-    expect(read(p)).toMatch(/if \(!undeleteEntry\(gone\.id\)\) return toast\.show\(\{ message: copy\.settings\.delete\.restoreRefusedToast \}\);/);
+    expect(read(p)).toMatch(/if \(!undeleteEntry\(gone\.id\)\) return toast\.show\(\{ message: restoreRefusedLine\(restoreRefusal\(gone\.id\)\) \}\);/);
     expect(read(p)).not.toMatch(/letter_deleted/);
   });
 });

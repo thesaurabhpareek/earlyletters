@@ -17,7 +17,7 @@
  * - raw_transcript is never changed once set.
  * - A restore never deletes anything here: see enterRestoreMode.
  */
-import { prefsRow, upsertPrefs } from '../db/repos/children';
+import { leftHereKey, prefsRow, upsertPrefs } from '../db/repos/children';
 import { KEEP_BASE_IF_SAME_INCOMING, KEEP_BASE_IF_SAME_WORDS, WORDS_UNREVIEWED } from '../db/repos/entries';
 import { forgetDraftFromName } from '../db/repos/drafts';
 import type { SqlDb } from '../db/sql';
@@ -770,6 +770,8 @@ function mergeBook(db: SqlDb, b: PulledBook, now: string): boolean {
     upsertPrefs(db, b.id, { signsAs: m.my_signs_as ?? '', remindersOn: m.include_in_reminders }, now);
     return true;
   }
+  // Joined again after a leave: the record of that leave no longer says anything true (BL-2330).
+  if (c.server_state === 'left') db.run('DELETE FROM settings WHERE key = ?', leftHereKey(b.id));
   if (c.server_state !== 'synced') db.run("UPDATE children SET server_state = 'synced' WHERE id = ?", b.id);
   if (!m) return true;
   db.run('UPDATE children SET role = ?, created_by_me = ? WHERE id = ?', m.role, m.created_by_me ? 1 : 0, b.id);

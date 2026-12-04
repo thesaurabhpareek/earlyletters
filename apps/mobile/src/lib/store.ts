@@ -1013,6 +1013,26 @@ export function isBookLeft(childId: string): boolean {
   return bookLeft(ctx(), childId);
 }
 
+/**
+ * BL-2330: records that this phone's Leave took this person out of the book (repos/children.ts `leftHereKey`), so a
+ * refused restore there says "Its book is one you left." and a removal never does. Called once `leave_child` answers
+ * 'left'. Never throws: the leave already happened on the server, and a failed record only means the line that says
+ * neither left nor removed shows instead.
+ */
+export function markBookLeftHere(childId: string): void {
+  try {
+    children.markLeftHere(ctx(), childId);
+    bus.emit('settings');
+  } catch {
+    // The leave stands; only the wording of a later refused restore is affected.
+  }
+}
+
+/** Why a refused Undo or Restore of this letter was refused, for its line (repos/children.ts `restoreRefusal`). */
+export function restoreRefusal(entryId: string): children.RestoreRefusal {
+  return children.restoreRefusal(ctx(), entryId);
+}
+
 /** The pull closed the book as deleted (closeBook, `server_state = 'deleted'`): listed nowhere, so no restore into it (CPrivO-56). */
 function entryBookClosed(c: RepoContext, entryId: string): boolean {
   return (
