@@ -9,12 +9,14 @@
 //
 //   node scripts/agents/id-collisions.mjs                 -> live: develop plus open PRs (GitHub REST)
 //   node scripts/agents/id-collisions.mjs --pr N          -> author pre-push check: exit 1 if PR N is in a collision, 2 if none
-//                                                            but some of its files went unchecked (default output unchanged)
+//                                                            but some of its files, its file list or the open PR list went
+//                                                            unchecked (default output unchanged)
 //   node scripts/agents/id-collisions.mjs --json          -> the same, as JSON
 //   node scripts/agents/id-collisions.mjs --ref <ref>     -> compare against <ref> instead of origin/develop
 //   node scripts/agents/id-collisions.mjs --all-bases     -> also PRs into main or other branches (noisy)
 //   node scripts/agents/id-collisions.mjs --fixture <f>   -> offline, from a JSON file (see id-collisions.fixture.json)
-// Exit code: 0 no collisions, 1 collisions found, 2 usage or fetch error (with --pr N, also: a file of PR N went unchecked).
+// Exit code: 0 no collisions, 1 collisions found, 2 usage or fetch error (with --pr N, also: a file of PR N, its file
+// list or the open PR list went unchecked: a list may be cut at GitHub's cap or by the run's byte budget).
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -207,14 +209,18 @@ export function developIds(files, adrFiles = []) {
 }
 
 /**
- * prs: [{number, title, files, parent?}]. Returns {added, collisions, unchecked, unknown, whole}.
+ * prs: [{number, title, files, parent?, filesCut?}]. Returns {added, collisions, unchecked, uncheckedLists, unknown, whole}.
  * A collision is {kind, id, prs: [numbers], onDevelop: bool}: either two or more
  * open PRs add the id, or one does and develop already has it.
  * readWhole(pr, file), optional, reads a file GitHub sent no patch for (see addedIds); `whole` lists those read.
+ * A PR's `filesCut` (why its file list may not be whole) and `openCut` (the same for the open PR list) are listed in
+ * `uncheckedLists` as {pr, reason}, with pr null for the PR list: an id in a file or PR past the cut is not known.
  */
-export function findCollisions({ develop, prs, readWhole }) {
+export function findCollisions({ develop, prs, readWhole, openCut = null }) {
   const added = [];
   const unchecked = [];
+  const uncheckedLists = [];
+  if (openCut) uncheckedLists.push({ pr: null, reason: String(openCut) });
   const unknown = [];
   const whole = [];
   const byId = new Map();
@@ -233,6 +239,7 @@ export function findCollisions({ develop, prs, readWhole }) {
   };
   for (const pr of list) {
     const r = scanned.get(pr.number);
+    if (pr.filesCut) uncheckedLists.push({ pr: pr.number, reason: String(pr.filesCut) });
     for (const f of r.unchecked) unchecked.push({ pr: pr.number, file: f });
     for (const u of r.unknown) unknown.push({ pr: pr.number, ...u });
     for (const f of r.whole) whole.push({ pr: pr.number, file: f });
@@ -254,7 +261,7 @@ export function findCollisions({ develop, prs, readWhole }) {
     if (who.length > 1 || onDevelop) collisions.push({ kind, id: pad(kind, n), prs: who.sort((a, b) => a - b), onDevelop });
   }
   collisions.sort((a, b) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind) || a.id.localeCompare(b.id, "en", { numeric: true }));
-  return { added, collisions, unchecked, unknown, whole };
+  return { added, collisions, unchecked, uncheckedLists, unknown, whole };
 }
 
 /**
@@ -301,20 +308,29 @@ export function addedTextOf(f, readWhole, onUnread = () => {}) {
   return "";
 }
 
+// A list answer: an array (read whole), or listAll's {items, cut}. Anything else means the list could not be read.
+const listAnswer = (answer, what) => {
+  if (Array.isArray(answer)) return { items: answer, cut: null };
+  if (answer && Array.isArray(answer.items)) return { items: answer.items, cut: answer.cut ? String(answer.cut) : null };
+  throw new Error(`${what} could not be read`);
+};
+
 /**
  * What next-id counts from the open PRs: for each PR from `listPrs()`, each file from `listFiles(pr)` that defines
  * ids, the lines it adds (addedTextOf, with `readHead(headSha, file)` for a file with no patch), sorted into the
  * lists next-id passes to nextIds, nextApplyFile and nextRulingId, plus the ADR file names. Either list call may
- * throw; an answer that is not an array throws too. A list that cannot be read is never taken as empty, because
- * next-id would then hand out an id an open PR already holds. `warn(text)` names a file that could not be read.
+ * throw; an answer that is neither an array nor listAll's {items, cut} throws too. A list that cannot be read is
+ * never taken as empty, because next-id would then hand out an id an open PR already holds. `warn(text)` names a
+ * file that could not be read, and a list that may be cut (at GitHub's cap or by the byte budget): its items are
+ * counted, but an id past the cut is not.
  */
 export function openPrTexts({ listPrs, listFiles, readHead, warn = () => {} }) {
   const out = { texts: [], applyTexts: [], crTexts: [], execTexts: [], adrFiles: [] };
-  const prs = listPrs();
-  if (!Array.isArray(prs)) throw new Error("the open PR list could not be read");
+  const { items: prs, cut: prsCut } = listAnswer(listPrs(), "the open PR list");
+  if (prsCut) warn(`next-id: warning: the open PR list was not read whole (${shown(prsCut)}), so the ids of a PR past it are not counted`);
   for (const pr of prs) {
-    const files = listFiles(pr);
-    if (!Array.isArray(files)) throw new Error(`the files of PR #${Number(pr?.number)} could not be read`);
+    const { items: files, cut } = listAnswer(listFiles(pr), `the files of PR #${Number(pr?.number)}`);
+    if (cut) warn(`next-id: warning: the file list of #${Number(pr?.number)} was not read whole (${shown(cut)}), so the ids of a file past it are not counted`);
     const added = (f) =>
       addedTextOf(f, (file) => readHead(pr.head?.sha, file), () =>
         warn(`next-id: warning: #${pr.number} ${shown(f.filename)} has no patch and could not be read whole at its head, so the ids it adds are not counted`),
@@ -354,8 +370,12 @@ export function nextApplyFile(texts) {
 // File names come from PR data: print only printable ASCII, so a name cannot forge a line or move the terminal.
 const shown = (name) => String(name).replace(/[^\x20-\x7e]/g, "?");
 const uncheckedLine = (u) => `unchecked: #${u.pr} ${shown(u.file)} (GitHub sent no patch, usually because the diff is too large)`;
+const uncheckedListLine = (l) =>
+  l.pr === null
+    ? `unchecked: the open PR list (${shown(l.reason)}), so a PR past what was read is not checked`
+    : `unchecked: #${l.pr} file list (${shown(l.reason)}), so a file past what was read is not checked`;
 
-export function report({ added, collisions, unchecked, unknown = [], whole = [] }) {
+export function report({ added, collisions, unchecked, uncheckedLists = [], unknown = [], whole = [] }) {
   const out = [];
   const label = { D: "decision", ADR: "ADR", APPLY: "APPLY.md File", BL: "backlog", CR: "CTO ruling", S1: "device row", ...Object.fromEntries(EXEC_KINDS.map((k) => [k, "exec ruling"])) };
   if (!collisions.length) out.push("No id collisions between open PRs or with develop.");
@@ -367,6 +387,7 @@ export function report({ added, collisions, unchecked, unknown = [], whole = [] 
     out.push(`COLLISION ${label[c.kind]} ${c.id}: ${parts.join(" ")}. Renumber all but the first to merge (next free: node scripts/agents/next-id.mjs).`);
   }
   for (const u of unchecked) out.push(uncheckedLine(u));
+  for (const l of uncheckedLists) out.push(uncheckedListLine(l));
   for (const w of whole) out.push(`read whole at head: #${w.pr} ${shown(w.file)} (GitHub sent no patch, so its ids were read from the file at the PR head against its merge base with develop)`);
   for (const u of unknown) out.push(`unknown: #${u.pr} ${u.file} heads a ruling ${u.prefix}-n, but ${u.prefix} is not in EXEC_KINDS of scripts/agents/id-collisions.mjs, so its ids are not checked`);
   if (added.length) out.push("", "Ids added by open PRs:");
@@ -374,24 +395,40 @@ export function report({ added, collisions, unchecked, unknown = [], whole = [] 
   return out.join("\n");
 }
 
+/** The unchecked lists that bear on PR N: its own file list, and the open PR list (a PR past it may share an id). */
+export const prLists = (n, uncheckedLists = []) => uncheckedLists.filter((l) => l.pr === n || l.pr === null);
+
 /**
- * The --pr N text when PR N is in no collision: "adds no id" only when every id file of the PR was read; otherwise
- * it names the files that went unchecked, since an id in them is not known.
+ * The --pr N text when PR N is in no collision: "adds no id" only when every id file of the PR was read, its file
+ * list was read whole and so was the open PR list; otherwise it names what went unchecked, since an id there is not
+ * known.
  */
-export function prReport(n, unchecked) {
+export function prReport(n, unchecked, uncheckedLists = []) {
   const mine = unchecked.filter((u) => u.pr === n);
-  if (!mine.length) return `PR #${n} adds no id that develop or another open PR already has.`;
-  return [`PR #${n}: ${mine.length} file(s) went unchecked, so it is not known whether they add an id that develop or another open PR already has. The files that were read add none.`, ...mine.map(uncheckedLine)].join("\n");
+  const lists = prLists(n, uncheckedLists);
+  if (!mine.length && !lists.length) return `PR #${n} adds no id that develop or another open PR already has.`;
+  const parts = [];
+  if (mine.length) parts.push(`${mine.length} file(s)`);
+  for (const l of lists) parts.push(l.pr === null ? "the open PR list" : "its file list");
+  return [
+    `PR #${n}: ${parts.join(" and ")} went unchecked, so it is not known whether they add an id that develop or another open PR already has. The files that were read add none.`,
+    ...mine.map(uncheckedLine),
+    ...lists.map(uncheckedListLine),
+  ].join("\n");
 }
 
 // Characters JSON.stringify leaves raw that can still mislead a reader or a terminal: DEL, the C1 controls, the line
-// and paragraph separators (a line break to some JSON readers and to JavaScript before ES2019) and the bidi controls
-// that reorder text on screen. Titles and file names come from PR data, so --json writes these as \uXXXX. They only
-// ever occur inside a JSON string, where the escape parses back to the same character.
-const JSON_UNSAFE = /[\u007f-\u009f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g;
+// and paragraph separators (a line break to some JSON readers and to JavaScript before ES2019), and every
+// Default_Ignorable_Code_Point: the bidi controls that reorder text on screen, the zero-width space, joiners and word
+// joiner (U+200B to U+200D, U+2060), the BOM U+FEFF, the soft hyphen U+00AD, U+180E, variation selectors and tags,
+// which show as nothing and so can make two names look the same. Titles and file names come from PR data, so --json
+// writes these as \uXXXX (a pair of escapes for one past U+FFFF). They only ever occur inside a JSON string, where the
+// escape parses back to the same character.
+const JSON_UNSAFE = /[\u007f-\u009f\u2028\u2029\p{Default_Ignorable_Code_Point}]/gu;
+const escapeUnits = (c) => Array.from({ length: c.length }, (_, i) => `\\u${c.charCodeAt(i).toString(16).padStart(4, "0")}`).join("");
 /** JSON.stringify(value, null, 2), with JSON_UNSAFE characters escaped: still valid JSON that parses to the same value. */
 export function jsonText(value) {
-  return JSON.stringify(value, null, 2).replace(JSON_UNSAFE, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
+  return JSON.stringify(value, null, 2).replace(JSON_UNSAFE, escapeUnits);
 }
 
 // ---------- live inputs ----------
@@ -432,38 +469,50 @@ const SHA = /^[0-9a-f]{40}$/;
 const badPath = (p) => typeof p !== "string" || p.split("/").some((seg) => seg === "" || seg === "." || seg === "..");
 
 /**
+ * One byte budget for every gh call of a run: the open PR list, each PR's file list, the compare calls and the
+ * whole-file reads all draw on it, so no list or file can download past it. `call(args)` returns {text} for a call
+ * that answered, {spent: true} when the budget was already gone (no call is made then) or this call used it up, and
+ * {failed: true} when the call failed otherwise. Every call is charged: what it returned, what a failed call wrote
+ * before it stopped, or the rest of the budget for one that overflowed (gh had already downloaded that much).
+ * `fetchText(args, maxBytes)` is injectable so tests stay offline; it returns the text, OVERFLOW, {failed, bytes} or null.
+ */
+export function byteBudget(fetchText = ghText, total = WHOLE_LIMITS.bytes) {
+  let bytes = 0;
+  const call = (args) => {
+    const left = total - bytes;
+    if (left <= 0) return { spent: true };
+    // A call may read no more than what is left of the budget.
+    const text = fetchText(args, Math.min(MAX_CALL_BYTES, left));
+    if (text === OVERFLOW) {
+      bytes = total;
+      return { spent: true };
+    }
+    if (typeof text !== "string") {
+      if (text?.failed === true) bytes += Math.max(0, Number(text.bytes) || 0);
+      return { failed: true };
+    }
+    bytes += Buffer.byteLength(text, "utf8");
+    return bytes > total ? { spent: true } : { text };
+  };
+  return { call, spent: () => bytes };
+}
+
+/**
  * The live reader for a file GitHub sent no patch for: returns (headSha, file) => {head, base} | null, the file's full
  * text at the PR head and at the merge base of develop and that head (a renamed or copied file is read at its
  * previous_filename there, an added one is empty there). The raw media type is used because the JSON contents API
  * stops at 1 MB. Any failed fetch gives null, which the callers report; it never counts as "no ids added".
  * With `{headOnly: true}` (next-id, which counts only the head) it returns {head} and makes no merge-base or base
  * call, so a file that exists only at a stacked PR's head is still read.
- * `fetchText(args, maxBytes)` is injectable so tests stay offline; it returns the text, OVERFLOW, {failed, bytes} or null.
+ * `fetchText(args, maxBytes)` is injectable so tests stay offline (see byteBudget). With `{budget}` (a byteBudget) the
+ * reads draw on that shared budget, and `fetchText` and `limits.bytes` are not used; `limits.files` still applies.
  */
-export function wholeFileReader(repo, fetchText = ghText, limits = WHOLE_LIMITS, { headOnly = false } = {}) {
+export function wholeFileReader(repo, fetchText = ghText, limits = WHOLE_LIMITS, { headOnly = false, budget = byteBudget(fetchText, limits.bytes) } = {}) {
   const bases = new Map();
   let files = 0;
-  let bytes = 0;
-  // Every call, the merge-base lookup included, is charged against the byte budget: what it returned, what a failed
-  // call wrote before it stopped, or the rest of the budget for one that overflowed. Once the budget is spent, no call
-  // is made and the file stays unchecked.
-  const fetchCharged = (args) => {
-    const left = limits.bytes - bytes;
-    if (left <= 0) return null;
-    // A call may read no more than what is left of the budget; one that passes it spends the rest of the budget,
-    // because gh had already downloaded that much before it stopped.
-    const text = fetchText(args, Math.min(MAX_CALL_BYTES, left));
-    if (text === OVERFLOW) {
-      bytes = limits.bytes;
-      return null;
-    }
-    if (typeof text !== "string") {
-      if (text?.failed === true) bytes += Math.max(0, Number(text.bytes) || 0);
-      return null;
-    }
-    bytes += Buffer.byteLength(text, "utf8");
-    return bytes > limits.bytes ? null : text;
-  };
+  // Every call, the merge-base lookup included, is charged against the byte budget. Once it is spent, no call is made
+  // and the file stays unchecked.
+  const fetchCharged = (args) => budget.call(args).text ?? null;
   // The compare response is read whole, not through --jq: it holds the PR's own diff (up to 300 files), so what gh
   // downloads is what is charged and capped, not the 41 bytes of a sha.
   const mergeBase = (sha) => {
@@ -508,6 +557,88 @@ export function wholeFileReader(repo, fetchText = ghText, limits = WHOLE_LIMITS,
   };
 }
 
+// GitHub's list caps. A PR's file list (pulls/{n}/files) holds at most 3000 files, and this script reads at most
+// LIST_PAGES pages of 100 of it (1000 files), as lib.mjs's ghAll does; the open PR list is read the same way. The
+// compare API (develop...head, for a stacked PR) lists at most 300 files in `files`. A list that reaches its cap may
+// have been cut, so it is reported as unchecked instead of taken as whole.
+export const LIST_PAGES = 10;
+const PER_PAGE = 100;
+export const COMPARE_FILES_CAP = 300;
+const SPENT_WHY = "the run's byte budget ran out before it was read";
+
+/**
+ * Every item of list endpoint `path` (an array answer), LIST_PAGES pages of 100 at most, each call drawn on `budget`
+ * (a byteBudget). Returns {items, cut}: cut is null when the list was read to its end, or why it may not be whole (its
+ * last page came back full, or the budget ran out; the items read before are kept). A failed call or an answer that is
+ * not a JSON array throws: a list that cannot be read is never taken as empty or whole.
+ */
+export function listAll(budget, path) {
+  const items = [];
+  const sep = path.includes("?") ? "&" : "?";
+  for (let page = 1; page <= LIST_PAGES; page++) {
+    const r = budget.call(["-X", "GET", "-H", "Accept: application/vnd.github+json", `${path}${sep}per_page=${PER_PAGE}&page=${page}`]);
+    if (r.spent) return { items, cut: SPENT_WHY };
+    let res = null;
+    try {
+      res = r.text === undefined ? null : JSON.parse(r.text.trim() || "[]");
+    } catch {
+      res = null;
+    }
+    if (!Array.isArray(res)) throw new Error(`gh GET ${path} (page ${page}) failed or did not answer a list`);
+    items.push(...res);
+    if (res.length < PER_PAGE) return { items, cut: null };
+  }
+  return { items, cut: `it filled all ${LIST_PAGES} pages of ${PER_PAGE} read, so GitHub may list more` };
+}
+
+/**
+ * The files of the compare develop...`sha` (a stacked PR's own diff against develop), drawn on `budget`, as
+ * {items, cut} like listAll: cut when the budget ran out or the compare listed COMPARE_FILES_CAP files, the most it
+ * sends. A failed call throws.
+ */
+export function compareFiles(budget, repo, sha) {
+  const r = budget.call(["-X", "GET", "-H", "Accept: application/vnd.github+json", `/repos/${repo}/compare/develop...${sha}`]);
+  if (r.spent) return { items: [], cut: SPENT_WHY };
+  let res;
+  try {
+    res = r.text === undefined ? undefined : r.text.trim() ? JSON.parse(r.text) : null;
+  } catch {
+    res = undefined;
+  }
+  if (res === undefined) throw new Error(`gh GET /repos/${repo}/compare/develop...${sha} failed`);
+  const items = res?.files ?? [];
+  if (!Array.isArray(items)) throw new Error(`gh GET /repos/${repo}/compare/develop...${sha} sent no file list`);
+  return { items, cut: items.length >= COMPARE_FILES_CAP ? `the compare API lists at most ${COMPARE_FILES_CAP} files and sent ${items.length}` : null };
+}
+
+/**
+ * The live inputs of findCollisions: the open PRs (all of them with `allBases`, else those selectPrs keeps), each with
+ * its file list (a stacked PR's from the compare with develop), and the whole-file reader. One byteBudget of
+ * `limits.bytes` covers the PR list, the file lists and the whole-file reads together. A PR whose file list may be
+ * cut, or was not read because the budget ran out, carries `filesCut` (why); `openCut` says the same of the PR list.
+ */
+export function liveInputs({ repo, fetchText = ghText, limits = WHOLE_LIMITS, allBases = false }) {
+  const budget = byteBudget(fetchText, limits.bytes);
+  const list = listAll(budget, `/repos/${repo}/pulls?state=open`);
+  const open = list.items;
+  const parentOf = (pr) => open.find((o) => o.head?.ref === pr.base?.ref && o.number !== pr.number)?.number;
+  const live = wholeFileReader(repo, fetchText, limits, { budget });
+  const prs = (allBases ? open : selectPrs(open)).map((pr) => {
+    // A stacked PR's own diff is against a branch that may be far behind develop (#167 lists 1,094 files), so
+    // compare its head with develop instead.
+    const files = pr.base.ref === "develop" ? listAll(budget, `/repos/${repo}/pulls/${pr.number}/files`) : compareFiles(budget, repo, pr.head.sha);
+    return {
+      number: pr.number,
+      title: pr.title,
+      headSha: pr.head?.sha,
+      parent: pr.base.ref === "develop" ? undefined : parentOf(pr),
+      files: files.items,
+      ...(files.cut ? { filesCut: files.cut } : {}),
+    };
+  });
+  return { prs, openCut: list.cut, readWhole: (pr, f) => live(pr.headSha, f) };
+}
+
 /** Develop's files at `ref`; falls back to the working tree when the ref is missing. */
 export function loadDevelop(root, ref) {
   const files = {};
@@ -541,37 +672,25 @@ async function main(argv) {
   let develop;
   let prs;
   let readWhole;
+  let openCut = null;
   const fixture = arg("--fixture");
   if (argv.includes("--fixture") && !fixture) throw new Error("--fixture needs a file");
   if (fixture) {
     const fx = JSON.parse(readFileSync(fixture, "utf8"));
     develop = developIds(fx.develop?.files, fx.develop?.adrFiles);
     prs = argv.includes("--all-bases") || !(fx.prs ?? []).some((p) => p.base) ? fx.prs ?? [] : selectPrs(fx.prs);
-    // A fixture PR may carry `whole: {path: {head, base}}` for a file listed without a patch.
+    // A fixture PR may carry `whole: {path: {head, base}}` for a file listed without a patch, and `filesCut` (why) for
+    // a file list that may be cut; the fixture's `openCut` does the same for the PR list.
     readWhole = (pr, f) => pr.whole?.[f.filename] ?? null;
+    openCut = typeof fx.openCut === "string" ? fx.openCut : null;
   } else {
-    const { ROOT, loadRoster, repoSlug, gh, ghAll } = await import("./lib.mjs");
+    const { ROOT, loadRoster, repoSlug } = await import("./lib.mjs");
     const repo = repoSlug(loadRoster());
     const d = loadDevelop(ROOT, arg("--ref") ?? "origin/develop");
     develop = developIds(d.files, d.adrFiles);
-    const open = ghAll(`/repos/${repo}/pulls?state=open`);
-    const parentOf = (pr) => open.find((o) => o.head?.ref === pr.base?.ref && o.number !== pr.number)?.number;
-    const live = wholeFileReader(repo);
-    readWhole = (pr, f) => live(pr.headSha, f);
-    prs = (argv.includes("--all-bases") ? open : selectPrs(open)).map((pr) => ({
-      number: pr.number,
-      title: pr.title,
-      headSha: pr.head?.sha,
-      parent: pr.base.ref === "develop" ? undefined : parentOf(pr),
-      // A stacked PR's own diff is against a branch that may be far behind develop
-      // (#167 lists 1,094 files), so compare its head with develop instead.
-      files:
-        pr.base.ref === "develop"
-          ? ghAll(`/repos/${repo}/pulls/${pr.number}/files`)
-          : gh(`/repos/${repo}/compare/develop...${pr.head.sha}`)?.files ?? [],
-    }));
+    ({ prs, openCut, readWhole } = liveInputs({ repo, allBases: argv.includes("--all-bases") }));
   }
-  const result = findCollisions({ develop, prs, readWhole });
+  const result = findCollisions({ develop, prs, readWhole, openCut });
   const prArg = arg("--pr");
   if (argv.includes("--pr")) {
     const n = Number(prArg);
@@ -579,11 +698,13 @@ async function main(argv) {
     if (!prs.some((p) => p.number === n)) throw new Error(`PR ${n} is not an open PR into develop (or stacked on one)`);
     const mine = result.collisions.filter((c) => c.prs.includes(n));
     const unread = result.unchecked.filter((u) => u.pr === n);
-    if (json) console.log(jsonText({ pr: n, collisions: mine, unchecked: unread.map((u) => u.file) }));
-    else console.log(mine.length ? report({ ...result, collisions: mine, added: [] }) : prReport(n, result.unchecked));
-    // A file that went unchecked may hold a colliding id, so the pre-push check does not pass: exit 2, as for a
-    // failed fetch.
-    return mine.length ? 1 : unread.length ? 2 : 0;
+    const lists = prLists(n, result.uncheckedLists);
+    // `uncheckedLists` is in the JSON only when a list bearing on PR N went unchecked, so the usual answer is unchanged.
+    if (json) console.log(jsonText({ pr: n, collisions: mine, unchecked: unread.map((u) => u.file), ...(lists.length ? { uncheckedLists: lists } : {}) }));
+    else console.log(mine.length ? report({ ...result, collisions: mine, added: [] }) : prReport(n, result.unchecked, result.uncheckedLists));
+    // A file that went unchecked, or a file list or PR list that may be cut, may hold a colliding id, so the pre-push
+    // check does not pass: exit 2, as for a failed fetch.
+    return mine.length ? 1 : unread.length || lists.length ? 2 : 0;
   }
   console.log(json ? jsonText(result) : report(result));
   return result.collisions.length ? 1 : 0;

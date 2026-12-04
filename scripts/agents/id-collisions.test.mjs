@@ -6,7 +6,7 @@ import { readFileSync, mkdtempSync, writeFileSync, rmSync, chmodSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { addedIds, definedIds, developIds, findCollisions, nextApplyFile, selectPrs, definesIds, report, EXEC_KINDS, KINDS, nextRulingId, unknownExecPrefixes, wholeFileReader, addedTextOf, WHOLE_LIMITS, OVERFLOW, ghText, jsonText, prReport, openPrTexts, definitionCounts } from "./id-collisions.mjs";
+import { addedIds, definedIds, developIds, findCollisions, nextApplyFile, selectPrs, definesIds, report, EXEC_KINDS, KINDS, nextRulingId, unknownExecPrefixes, wholeFileReader, addedTextOf, WHOLE_LIMITS, OVERFLOW, ghText, jsonText, prReport, openPrTexts, definitionCounts, byteBudget, listAll, compareFiles, liveInputs, LIST_PAGES, COMPARE_FILES_CAP } from "./id-collisions.mjs";
 import { nextIds } from "./hardening.mjs";
 
 const here = (f) => fileURLToPath(new URL(f, import.meta.url));
@@ -843,4 +843,289 @@ esac`);
   assert.equal(JSON.parse(r.out).BL, "BL-9991");
   assert.doesNotMatch(r.calls, /compare/);
   assert.doesNotMatch(r.err, /warning/);
+});
+
+// ---------- next-id exit 2 on warnings, cut or over-budget lists, zero-width in --json (follow-up to #2356) ----------
+
+const SHA7 = "a".repeat(40);
+const ONE_PR = JSON.stringify([{ number: 7, head: { sha: SHA7, ref: "x" }, base: { ref: "develop" } }]);
+// A full page of 100 files (none of which defines ids), as GitHub sends when a list goes on past it.
+const fullPage = (from = 0) => Array.from({ length: 100 }, (_, i) => ({ filename: `src/f${from + i}.ts`, status: "modified", patch: "+x" }));
+
+test("next-id exits 2 when a warning fired, still prints the ids, and says why", () => {
+  const files = JSON.stringify([{ filename: "docs/BACKLOG.md", status: "modified" }]);
+  const r = nextIdWithFakeGh(`case "$*" in
+  *pulls?state=open*) printf '%s' '${ONE_PR}' ;;
+  */pulls/7/files*) printf '%s' '${files}' ;;
+  *) echo 'HTTP 502' >&2; exit 1 ;;
+esac`);
+  assert.equal(r.code, 2, r.err);
+  assert.ok(JSON.parse(r.out).BL, "the ids are still printed");
+  assert.match(r.err, /next-id: warning: #7 docs\/BACKLOG\.md has no patch and could not be read whole/);
+  assert.match(r.err, /next-id: exit 2: 1 warning\(s\) above, so the ids printed may miss one an open PR already uses/);
+});
+
+test("next-id: a PR's file list that cannot be read stops it with exit 2; it is never taken as empty", () => {
+  // The first page fails outright.
+  const r = nextIdWithFakeGh(`case "$*" in
+  *pulls?state=open*) printf '%s' '${ONE_PR}' ;;
+  */pulls/7/files*) echo 'HTTP 502' >&2; exit 1 ;;
+  *) exit 1 ;;
+esac`);
+  assert.equal(r.code, 2, r.err);
+  assert.equal(r.out, "", "no id is printed from develop alone");
+  assert.match(r.err, /next-id: could not read the open PRs, so no id is suggested/);
+  assert.match(r.err, /pulls\/7\/files/);
+  // A later page fails: the files read before it are not taken as the whole list either.
+  const page1 = JSON.stringify(fullPage());
+  const later = nextIdWithFakeGh(`case "$*" in
+  *pulls?state=open*) printf '%s' '${ONE_PR}' ;;
+  */pulls/7/files*page=1) printf '%s' '${page1}' ;;
+  *) echo 'HTTP 502' >&2; exit 1 ;;
+esac`);
+  assert.equal(later.code, 2, later.err);
+  assert.equal(later.out, "");
+  assert.match(later.calls, /pulls\/7\/files.*page=2/);
+});
+
+test("listAll reads up to LIST_PAGES pages, and a list that fills them all, or meets a spent budget, is cut", () => {
+  const pages = (n, last) => (args) => {
+    const page = Number(/page=(\d+)$/.exec(args.at(-1))[1]);
+    return JSON.stringify(page < n ? fullPage(page * 100) : last);
+  };
+  const read = (fetch) => listAll(byteBudget(fetch, 1e9), "/repos/o/r/pulls/7/files");
+  // Ends on a short page: whole.
+  const whole = read(pages(3, [{ filename: "a" }]));
+  assert.equal(whole.items.length, 201);
+  assert.equal(whole.cut, null);
+  // Every page allowed is full: GitHub may hold more (a PR's list goes to 3000 files), so it is cut.
+  const asked = [];
+  const capped = read((args) => (asked.push(args.at(-1)), JSON.stringify(fullPage())));
+  assert.equal(LIST_PAGES, 10);
+  assert.equal(capped.items.length, 1000);
+  assert.equal(asked.length, 10);
+  assert.match(asked[0], /^\/repos\/o\/r\/pulls\/7\/files\?per_page=100&page=1$/);
+  assert.match(capped.cut, /filled all 10 pages of 100/);
+  // A failed call, or an answer that is not a list, throws: never empty, never whole.
+  assert.throws(() => read(() => ({ failed: true, bytes: 0 })), /failed or did not answer a list/);
+  assert.throws(() => read(() => null), /failed or did not answer a list/);
+  assert.throws(() => read(() => '{"message":"Not Found"}'), /did not answer a list/);
+  assert.throws(() => read(() => "[1,"), /did not answer a list/);
+  assert.throws(() => read(pages(2, "nope")), /page 2/);
+  assert.deepEqual(read(() => ""), { items: [], cut: null });
+  // The budget runs out on page 2: the first page is kept and the list is cut.
+  const small = listAll(byteBudget((args) => JSON.stringify(fullPage()), JSON.stringify(fullPage()).length + 10), "/x");
+  assert.equal(small.items.length, 100);
+  assert.match(small.cut, /byte budget ran out/);
+});
+
+test("compareFiles: a stacked PR's compare that lists 300 files may be cut; a failed compare throws", () => {
+  const files = (n) => JSON.stringify({ merge_base_commit: { sha: SHA7 }, files: Array.from({ length: n }, (_, i) => ({ filename: `f${i}`, status: "modified" })) });
+  const at = (text) => compareFiles(byteBudget(() => text, 1e9), "o/r", SHA7);
+  assert.equal(COMPARE_FILES_CAP, 300);
+  assert.equal(at(files(299)).cut, null);
+  assert.equal(at(files(299)).items.length, 299);
+  assert.match(at(files(300)).cut, /the compare API lists at most 300 files and sent 300/);
+  assert.deepEqual(at(JSON.stringify({ merge_base_commit: {} })), { items: [], cut: null });
+  assert.throws(() => at({ failed: true, bytes: 3 }), /compare\/develop\.\.\.a+ failed/);
+  assert.throws(() => at("{oops"), /failed/);
+  assert.throws(() => at(JSON.stringify({ files: "x" })), /sent no file list/);
+  assert.match(compareFiles(byteBudget(() => OVERFLOW, 1e9), "o/r", SHA7).cut, /byte budget ran out/);
+});
+
+// A fake GitHub for liveInputs: the open PR list, each PR's file list (by pages), a compare and raw file contents.
+function fakeGitHub({ prs, files = {}, compare = {}, contents = {} }) {
+  const calls = [];
+  const fetch = (args) => {
+    const url = args.at(-1);
+    calls.push(url);
+    let m;
+    if (/pulls\?state=open/.test(url)) return JSON.stringify(/page=1$/.test(url) ? prs : []);
+    if ((m = /pulls\/(\d+)\/files\?per_page=100&page=(\d+)$/.exec(url))) {
+      const all = files[m[1]] ?? [];
+      return JSON.stringify(all.slice((Number(m[2]) - 1) * 100, Number(m[2]) * 100));
+    }
+    if ((m = /compare\/develop\.\.\.([0-9a-f]{40})(\?per_page=1)?$/.exec(url))) return compare[m[1]] ?? { failed: true, bytes: 0 };
+    if ((m = /contents\/(.+)\?ref=/.exec(url))) return contents[decodeURIComponent(m[1])] ?? { failed: true, bytes: 0 };
+    return { failed: true, bytes: 0 };
+  };
+  return { fetch, calls };
+}
+
+test("id-collisions --pr: a file list cut at GitHub's cap counts as unchecked, for a PR into develop and a stacked one", () => {
+  const S2 = "b".repeat(40);
+  const gh = fakeGitHub({
+    prs: [
+      { number: 7, title: "big", head: { sha: SHA7, ref: "big" }, base: { ref: "develop" } },
+      { number: 8, title: "stacked", head: { sha: S2, ref: "on-big" }, base: { ref: "big" } },
+      { number: 9, title: "small", head: { sha: "c".repeat(40), ref: "small" }, base: { ref: "develop" } },
+    ],
+    files: { 7: Array.from({ length: 10 }, (_, p) => fullPage(p * 100)).flat(), 9: [addTo(BACKLOG, "#### BL-9001 x")] },
+    compare: { [S2]: JSON.stringify({ files: Array.from({ length: 300 }, (_, i) => ({ filename: `g${i}`, status: "modified", patch: "+x" })) }) },
+  });
+  const live = liveInputs({ repo: "o/r", fetchText: gh.fetch, limits: { files: 10, bytes: 1e9 } });
+  assert.equal(live.openCut, null);
+  assert.match(live.prs.find((p) => p.number === 7).filesCut, /filled all 10 pages/);
+  assert.match(live.prs.find((p) => p.number === 8).filesCut, /at most 300 files/);
+  assert.equal(live.prs.find((p) => p.number === 9).filesCut, undefined);
+  assert.equal(live.prs.find((p) => p.number === 8).parent, 7);
+  const r = findCollisions({ develop: developIds({}, []), prs: live.prs, readWhole: live.readWhole, openCut: live.openCut });
+  assert.deepEqual(r.uncheckedLists.map((l) => l.pr), [7, 8]);
+  assert.deepEqual(r.unchecked, []);
+  const seven = prReport(7, r.unchecked, r.uncheckedLists);
+  assert.doesNotMatch(seven, /adds no id/);
+  assert.match(seven, /^PR #7: its file list went unchecked/);
+  assert.match(seven, /\nunchecked: #7 file list \(it filled all 10 pages of 100 read, so GitHub may list more\)/);
+  assert.equal(prReport(9, r.unchecked, r.uncheckedLists), "PR #9 adds no id that develop or another open PR already has.");
+  assert.match(report(r), /unchecked: #8 file list \(the compare API lists at most 300 files and sent 300\)/);
+  // The CLI, from a fixture carrying the same cuts: --pr N exits 2 for a cut PR, 0 for another; the main report lists it.
+  const dir = mkdtempSync(join(tmpdir(), "idc-cut-"));
+  try {
+    const fx = join(dir, "fx.json");
+    const write = (extra) => writeFileSync(fx, JSON.stringify({ develop: { files: {}, adrFiles: [] }, prs: [{ number: 7, files: [], filesCut: "it filled all 10 pages of 100 read, so GitHub may list more" }, { number: 9, files: [addTo(BACKLOG, "#### BL-9001 x")] }], ...extra }));
+    const cli = (...a) => {
+      try {
+        return { code: 0, out: execFileSync(process.execPath, [SCRIPT, "--fixture", fx, ...a], { encoding: "utf8" }) };
+      } catch (e) {
+        return { code: e.status, out: e.stdout };
+      }
+    };
+    write({});
+    const seven7 = cli("--pr", "7");
+    assert.equal(seven7.code, 2);
+    assert.match(seven7.out, /unchecked: #7 file list/);
+    const json = cli("--pr", "7", "--json");
+    assert.equal(json.code, 2);
+    assert.deepEqual(JSON.parse(json.out), { pr: 7, collisions: [], unchecked: [], uncheckedLists: [{ pr: 7, reason: "it filled all 10 pages of 100 read, so GitHub may list more" }] });
+    const nine = cli("--pr", "9");
+    assert.equal(nine.code, 0);
+    assert.deepEqual(JSON.parse(cli("--pr", "9", "--json").out), { pr: 9, collisions: [], unchecked: [] });
+    const all = cli();
+    assert.equal(all.code, 0);
+    assert.match(all.out, /unchecked: #7 file list/);
+    // A cut open PR list bears on every PR: a PR past it may share an id.
+    write({ openCut: "the run's byte budget ran out before it was read" });
+    const cutOpen = cli("--pr", "9");
+    assert.equal(cutOpen.code, 2);
+    assert.match(cutOpen.out, /^PR #9: the open PR list went unchecked/);
+    assert.match(cutOpen.out, /unchecked: the open PR list \(the run's byte budget ran out before it was read\), so a PR past what was read is not checked/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("next-id: a PR file list that fills every page it reads is warned as cut, and exits 2", () => {
+  const page = JSON.stringify(fullPage());
+  const r = nextIdWithFakeGh(`case "$*" in
+  *pulls?state=open*) printf '%s' '${ONE_PR}' ;;
+  */pulls/7/files*) printf '%s' '${page}' ;;
+  *) exit 1 ;;
+esac`);
+  assert.equal(r.code, 2, r.err);
+  assert.ok(JSON.parse(r.out).BL);
+  assert.match(r.err, /next-id: warning: the file list of #7 was not read whole \(it filled all 10 pages of 100 read, so GitHub may list more\)/);
+  assert.equal(r.calls.split("\n").filter((l) => l.includes("/pulls/7/files")).length, 10);
+  // openPrTexts warns on a cut PR list and a cut file list, and still counts what was read.
+  const warned = [];
+  const open = openPrTexts({
+    listPrs: () => ({ items: [{ number: 3, head: { sha: SHA7 } }], cut: "over" }),
+    listFiles: () => ({ items: [addTo(BACKLOG, "#### BL-9001 x")], cut: "cap" }),
+    readHead: () => null,
+    warn: (t) => warned.push(t),
+  });
+  assert.deepEqual(open.texts, ["#### BL-9001 x"]);
+  assert.deepEqual(warned, [
+    "next-id: warning: the open PR list was not read whole (over), so the ids of a PR past it are not counted",
+    "next-id: warning: the file list of #3 was not read whole (cap), so the ids of a file past it are not counted",
+  ]);
+  assert.throws(() => openPrTexts({ listPrs: () => ({ items: null }), listFiles: () => [], readHead: () => null }), /open PR list could not be read/);
+});
+
+test("the PR list and the file lists draw on the same byte budget as the whole-file reads", () => {
+  const prs = [
+    { number: 7, head: { sha: SHA7, ref: "x" }, base: { ref: "develop" } },
+    { number: 9, head: { sha: "c".repeat(40), ref: "y" }, base: { ref: "develop" } },
+  ];
+  const files7 = [noPatch];
+  const BASE = "e".repeat(40);
+  const gh = () => fakeGitHub({ prs, files: { 7: files7, 9: [addTo(BACKLOG, "#### BL-9001 x")] }, compare: { [SHA7]: MB(BASE) }, contents: { [BACKLOG]: HEAD_BACKLOG } });
+  // What every call costs with a budget large enough for all of it.
+  const roomy = gh();
+  const spent = [];
+  const counting = (args, cap) => {
+    const t = roomy.fetch(args, cap);
+    spent.push(typeof t === "string" ? Buffer.byteLength(t) : 0);
+    return t;
+  };
+  const full = liveInputs({ repo: "o/r", fetchText: counting, limits: { files: 10, bytes: 1e9 } });
+  const fullRun = findCollisions({ develop: developIds({}, []), prs: full.prs, readWhole: full.readWhole });
+  assert.deepEqual(fullRun.unchecked, []);
+  assert.deepEqual(fullRun.uncheckedLists, []);
+  const need = spent.reduce((a, b) => a + b, 0);
+  const listBytes = Buffer.byteLength(JSON.stringify(prs)) + Buffer.byteLength(JSON.stringify(files7)) + Buffer.byteLength(JSON.stringify([addTo(BACKLOG, "#### BL-9001 x")]));
+  assert.ok(listBytes > 0 && need > listBytes);
+  // One byte short of everything: the lists were charged, so the last whole-file read no longer fits.
+  const short = liveInputs({ repo: "o/r", fetchText: gh().fetch, limits: { files: 10, bytes: need - 1 } });
+  const shortRun = findCollisions({ develop: developIds({}, []), prs: short.prs, readWhole: short.readWhole });
+  assert.deepEqual(shortRun.uncheckedLists, []);
+  assert.deepEqual(shortRun.unchecked, [{ pr: 7, file: BACKLOG }]);
+  // The budget runs out inside PR 7's file list: PR 9's list is not fetched and counts as unchecked too.
+  const tight = gh();
+  const prBytes = Buffer.byteLength(JSON.stringify(prs));
+  const cut = liveInputs({ repo: "o/r", fetchText: tight.fetch, limits: { files: 10, bytes: prBytes + 5 } });
+  assert.match(cut.prs[0].filesCut, /byte budget ran out/);
+  assert.match(cut.prs[1].filesCut, /byte budget ran out/);
+  assert.deepEqual(cut.prs[1].files, []);
+  assert.equal(tight.calls.filter((c) => c.includes("/pulls/9/files")).length, 0, "no call once the budget is spent");
+  // A PR list bigger than the whole budget: cut, and no file list is fetched.
+  const tiny = gh();
+  const none = liveInputs({ repo: "o/r", fetchText: tiny.fetch, limits: { files: 10, bytes: prBytes - 1 } });
+  assert.match(none.openCut, /byte budget ran out/);
+  assert.deepEqual(none.prs, []);
+  // The shared budget object: a list's bytes leave less for a read.
+  const b = byteBudget(() => "x".repeat(600), 1000);
+  assert.deepEqual(b.call(["a"]), { text: "x".repeat(600) });
+  assert.equal(b.spent(), 600);
+  assert.equal(wholeFileReader("o/r", () => assert.fail("the shared budget's fetch is used"), WHOLE_LIMITS, { headOnly: true, budget: b })(SHA7, noPatch), null);
+  assert.deepEqual(b.call(["c"]), { spent: true });
+});
+
+test("next-id: a file list that leaves too little of the budget makes the whole-file read unchecked, and exits 2", () => {
+  // The file list is padded with whitespace to just under the 50 MB budget, so the read of BACKLOG.md at the head
+  // passes it. Counted alone, or with a budget of its own, it would fit.
+  const pad = WHOLE_LIMITS.bytes - 600;
+  const files = JSON.stringify([{ filename: "docs/BACKLOG.md", status: "modified" }]);
+  const r = nextIdWithFakeGh(`case "$*" in
+  *pulls?state=open*) printf '%s' '${ONE_PR}' ;;
+  */pulls/7/files*) head -c ${pad} /dev/zero | tr '\\000' ' '; printf '%s' '${files}' ;;
+  *contents/docs/BACKLOG.md?ref=${SHA7}*) printf '#### BL-9990 x\\n'; head -c 2000 /dev/zero | tr '\\000' ' '; printf '\\n' ;;
+  *) exit 1 ;;
+esac`);
+  assert.equal(r.code, 2, r.err);
+  assert.match(r.err, /warning: #7 docs\/BACKLOG\.md has no patch and could not be read whole/);
+  assert.notEqual(JSON.parse(r.out).BL, "BL-9991");
+  assert.match(r.calls, /contents\/docs\/BACKLOG\.md/);
+});
+
+test("--json escapes zero-width and other default-ignorable characters, and still parses to the same strings", () => {
+  const zw = "a\u200bb\u200cc\u200dd\u2060e\ufefff\u180eg\u00adh\u034fi\ufe0fj\u3164k\u{e0041}l\u{1d173}m";
+  const value = { title: zw, file: `docs/backlog/x\u200b.md` };
+  const out = jsonText(value);
+  assert.doesNotMatch(out, /\p{Default_Ignorable_Code_Point}/u);
+  for (const esc of ["\\u200b", "\\u200c", "\\u200d", "\\u2060", "\\ufeff", "\\u180e", "\\u00ad", "\\u034f", "\\ufe0f", "\\u3164", "\\udb40\\udc41", "\\ud834\\udd73"]) assert.ok(out.includes(esc), esc);
+  assert.deepEqual(JSON.parse(out), value);
+  // An emoji, accented letters and CJK stay as they are.
+  const plain = { t: "caf\u00e9 \u4e2d \u{1f600}" };
+  assert.equal(jsonText(plain), JSON.stringify(plain, null, 2));
+  // The CLI's main --json output.
+  const dir = mkdtempSync(join(tmpdir(), "idc-zw-"));
+  try {
+    const fx = join(dir, "fx.json");
+    writeFileSync(fx, JSON.stringify({ develop: { files: {}, adrFiles: [] }, prs: [{ number: 5, title: zw, files: [addTo(RULINGS, "### CR-60 a")] }] }));
+    const main = execFileSync(process.execPath, [SCRIPT, "--fixture", fx, "--json"], { encoding: "utf8" });
+    assert.doesNotMatch(main, /\p{Default_Ignorable_Code_Point}/u);
+    assert.equal(JSON.parse(main).added[0].title, zw);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
