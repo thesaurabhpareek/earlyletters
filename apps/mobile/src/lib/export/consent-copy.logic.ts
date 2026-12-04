@@ -85,21 +85,31 @@ export function withConsentCopy(live: ExportConsentHistory, accountId: string, s
  * copy is neither read nor written then. The note is read again at every read and write of the copy, not once per
  * export: a request made on this phone while the server read is in flight writes its note, then deletes the copy
  * (account-deletion/use-account-deletion.ts), and the export that finishes after it must not put the copy back (FU-13a).
- * export/device.ts passes the phone's note on the request and the clock. A note that cannot be read counts as open:
- * here no store is given, and later the read or write throws inside withConsentCopy, which then neither writes nor reads.
+ * The same holds for a sign-out (FU-13g): `session` gives the signed-in account now, and once it is no longer
+ * `authUserId` the copy is neither read nor written, so an export that finishes after a sign-out (which deletes the
+ * copy, auth/sign-out-leftovers.ts) cannot put it back for an account that has left the phone.
+ * export/device.ts passes the phone's note on the request, the clock and the session. A note or a session that cannot
+ * be read counts as open: here no store is given, and later the read or write throws inside withConsentCopy, which then
+ * neither writes nor reads.
  */
-export function copyStoreFor(note: () => OpenRequest | null, authUserId: string | null | undefined, now: () => number, store: ConsentCopyStore | null): ConsentCopyStore | null {
-  const open = () => deletionRequestOpen(note(), authUserId, now());
+export function copyStoreFor(
+  note: () => OpenRequest | null,
+  authUserId: string | null | undefined,
+  now: () => number,
+  store: ConsentCopyStore | null,
+  session?: () => string | null,
+): ConsentCopyStore | null {
+  const closed = () => deletionRequestOpen(note(), authUserId, now()) || (session !== undefined && session() !== authUserId);
   if (!store) return null;
   try {
-    if (open()) return null;
+    if (closed()) return null;
   } catch {
     return null;
   }
   return {
-    read: () => (open() ? null : store.read()),
+    read: () => (closed() ? null : store.read()),
     write: (value) => {
-      if (!open()) store.write(value);
+      if (!closed()) store.write(value);
     },
   };
 }

@@ -100,9 +100,9 @@ describe('[BL-528][LEGAL-REQ-034] no copy, or a copy that is not this account\'s
 
   it('no store (an account-deletion request is open): an offline export says `unavailable`', async () => {
     expect((await readServerRecordsWithCopy(opts({ reader: offline }), null)).consent.status).toBe('unavailable');
-    // The app passes the store through copyStoreFor with the phone's note on the request (export/device.ts).
+    // The app passes the store through copyStoreFor with the phone's note on the request and the session (export/device.ts).
     const device = readFileSync(join(__dirname, '..', 'src/lib/export/device.ts'), 'utf8');
-    expect(device).toMatch(/\}, copyStoreFor\(\(\) => readOpenRequest\(\{ get: getSetting \}\), authUserId, Date\.now, deviceConsentCopy\)\)/);
+    expect(device).toMatch(/\}, copyStoreFor\(\(\) => readOpenRequest\(\{ get: getSetting \}\), authUserId, Date\.now, deviceConsentCopy, currentAuthUserId\)\)/);
   });
 
   it('[DATA-REQ-053] while this account has a request open, the copy is neither read nor written', async () => {
@@ -184,6 +184,57 @@ describe('[FU-13a][DATA-REQ-053] a request made while the export reads the serve
     release();
     expect((await exporting).consent.status).toBe('unavailable');
     expect(store.value).toBe(saved);
+  });
+});
+
+describe('[FU-13g][BL-528] a sign-out while the export reads the server', () => {
+  // The server read waits on `gate`; the test signs out in between, as a sign-out on another screen would.
+  const paused = (base: ServerRecordsReader) => {
+    let release = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    const reader: ServerRecordsReader = { ...base, acts: async (...a) => (await gate, base.acts(...a)) };
+    return { reader, release };
+  };
+  // What a finished sign-out does: the session goes first, then sign-out-leftovers.ts deletes the copy.
+  const signOut = (store: ReturnType<typeof memoryStore>, session: { value: string | null }) => {
+    session.value = null;
+    store.value = null;
+  };
+
+  it('a full read that ends after the sign-out does not put the copy back', async () => {
+    const store = memoryStore();
+    await readServerRecordsWithCopy(opts(), store);
+    const session = { value: ASHA_MAMA as string | null };
+    const { reader, release } = paused(online());
+    const exporting = readServerRecordsWithCopy(opts({ reader }), copyStoreFor(() => null, ASHA_MAMA, Date.now, store, () => session.value));
+    await Promise.resolve();
+    signOut(store, session);
+    release();
+    const r = await exporting;
+    expect(r.consent.status).toBe('included'); // the export still carries what it read
+    expect([store.value, store.writes]).toEqual([null, 1]);
+  });
+
+  it('an offline read that ends after another account signs in does not read the first account\'s copy', async () => {
+    const store = memoryStore();
+    await readServerRecordsWithCopy(opts(), store);
+    const saved = store.value;
+    const session = { value: ASHA_MAMA as string | null };
+    const { reader, release } = paused(offline);
+    const exporting = readServerRecordsWithCopy(opts({ reader }), copyStoreFor(() => null, ASHA_MAMA, Date.now, store, () => session.value));
+    await Promise.resolve();
+    session.value = ASHA_PAPA; // the copy is not deleted yet in this test, so only the session check stands between
+    release();
+    expect((await exporting).consent.status).toBe('unavailable');
+    expect(store.value).toBe(saved);
+  });
+
+  it('signed out already, or a session that cannot be read: no store; still signed in: the copy is used as usual', async () => {
+    const store = memoryStore();
+    await readServerRecordsWithCopy(opts(), store);
+    expect(copyStoreFor(() => null, ASHA_MAMA, Date.now, store, () => null)).toBeNull();
+    expect(copyStoreFor(() => null, ASHA_MAMA, Date.now, store, () => { throw new Error('keychain locked'); })).toBeNull();
+    expect(copyStoreFor(() => null, ASHA_MAMA, Date.now, store, () => ASHA_MAMA)?.read()).toBe(store.value);
   });
 });
 

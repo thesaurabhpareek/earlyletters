@@ -27,7 +27,7 @@ vi.mock('../src/lib/supabase/client', () => ({ getSupabaseOrNull: () => null }))
 vi.mock('../src/lib/db/repos/open-native', () => ({ openNativeDb: () => { throw new Error('native open must not be used in tests'); } }));
 
 const store = await import('../src/lib/store');
-const { exportSnapshot } = await import('../src/lib/export/device');
+const { exportSnapshot, withServerRecords } = await import('../src/lib/export/device');
 
 describe('[BL-388] LEGAL-REQ-034: device.ts, which recordings and for whom', () => {
   let close: () => void = () => {};
@@ -102,9 +102,13 @@ describe('[BL-388] LEGAL-REQ-034: device.ts, which recordings and for whom', () 
 
   it('signed in while the owner cannot be read: none, the safe side', () => {
     h.session = 'acct-asha';
-    h.ownerReadsLeft = 0; // unreadable from the start: the export stops before anything is read for it
+    // Unreadable from the start: exportSnapshot's own first read of the owner (whose letters are whose) throws, so the
+    // export stops before anything is read for it. That is exportSnapshot's behaviour, not orphanRecordings'.
+    h.ownerReadsLeft = 0;
     expect(() => exportSnapshot()).toThrow('disk I/O error');
-    h.ownerReadsLeft = 1; // the first read (whose letters are whose) works, the check before the recordings does not
+    // Only that first read works; every later one fails, from the book list's visibility check on. The recordings'
+    // own check (store bookVisibleNow) then fails closed in its catch, so none go in.
+    h.ownerReadsLeft = 1;
     const snap = exportSnapshot();
     expect(snap.orphans).toEqual([]);
     expect(snap.children).toEqual([]);
@@ -115,5 +119,15 @@ describe('[BL-388] LEGAL-REQ-034: device.ts, which recordings and for whom', () 
     const snap = exportSnapshot();
     expect(snap.orphans).toEqual([]);
     expect(snap.children.map((c) => c.name)).toEqual(['Asha']);
+  });
+  it('[FU-13g] the server records step does not throw when the owner cannot be read, and reads nothing for it', async () => {
+    const snap = exportSnapshot();
+    h.ownerReadsLeft = 0;
+    h.session = 'acct-asha';
+    const signedIn = await withServerRecords(snap);
+    expect([signedIn.consentHistory.status, signedIn.profile.status]).toEqual(['unavailable', 'unavailable']);
+    h.session = null;
+    const signedOut = await withServerRecords(snap);
+    expect([signedOut.consentHistory.status, signedOut.profile.status]).toEqual(['not_signed_in', 'not_signed_in']);
   });
 });
