@@ -265,10 +265,10 @@ type TextFieldProps = Omit<TextInputProps, 'style'> & {
 ```
 - **States:** default, focused (`focus` 2pt ring), filled, error (`caution` text + icon + message), disabled.
 - **Face:** Mukta (`body`) by default. `face="serif"` sets what is typed in the letter face, Literata 22 pt (`nameField`, uncapped): the child's name on first run is the book's title (EXPERIENCE_PASS S05). The label, helper and error stay Mukta.
-- **A11y:** the label is linked (`accessibilityLabel={label}`, `aria-labelledby` on web); the error is announced via `AccessibilityInfo.announceForAccessibility`; height 48. Uses the correct `textContentType`/`autoComplete` (name, email).
+- **A11y:** the label is linked (`accessibilityLabel={label}`, `aria-labelledby` on web); the error is announced to VoiceOver via `announce` (`lib/a11y.ts`), and on Android it sits in a polite live region (`accessibilityLiveRegion="polite"`, `text-field.tsx`), which TalkBack reads, since `announce` does nothing on Android; height 48. Uses the correct `textContentType`/`autoComplete` (name, email).
 - **Haptics:** `warning` once on submit error only. **Motion:** ring fade on `snappy`.
 - **Builds on:** RNR `input.tsx` + `label.tsx`. Web: shadcn `Input` + `Label`.
-- **Android later:** same code. Map `textContentType` to `autoComplete` (Android uses `autoComplete`); check the focus ring is not doubled by the Android underline; `announceForAccessibility` works with TalkBack.
+- **Android later:** same code. Map `textContentType` to `autoComplete` (Android uses `autoComplete`); check the focus ring is not doubled by the Android underline. On Android the error is read from its live region, not announced (`announce` is a no-op there; `docs/tdd/09-accessibility-design-system.md` section 8.1).
 
 ### 2.8 TextArea (letter typing)
 - **Purpose:** the Type half of capture. It should feel like writing on paper, not filling a form.
@@ -387,7 +387,7 @@ type ToastOptions = {
 function toast(opts: ToastOptions): void;      // from useToast()
 ```
 - **States:** entering, visible, action-pressed, leaving. One toast at a time, for the whole app: a new show() replaces the toast on screen whichever `ToastHost` draws it (the root host and the tabs host share one store, `components/ui/toast.logic.ts`), so a stale toast never sits under a newer one or contradicts it (EXPERIENCE_PASS principle 8, S38). In the same host the box stays and the new words cross-fade over the old (`motion.swapMs`, 150 ms, EXPERIENCE_PASS 5.8 row 11); the replaced toast's `onDismiss` runs, because its Undo can no longer be pressed; a late timer or swipe on a replaced toast never closes the new one. Tested in `apps/mobile/test/toast.test.ts`.
-- **A11y:** announced via `announceForAccessibility` ("Letter deleted. Undo available."). With VoiceOver on, duration extends to 10s and the toast is focusable. It sits above CaptureBar and the safe area. The undo target is 44pt.
+- **A11y:** announced to VoiceOver via `announce` ("Letter deleted. Undo available."); on Android the toast is a polite live region (`toast.tsx`), which TalkBack reads, since `announce` does nothing there. With VoiceOver on, duration extends to 10s and the toast is focusable. It sits above CaptureBar and the safe area. The undo target is 44pt.
 - **Haptics:** none on show; `tap` on Undo.
 - **Motion:** `enter` (y 8→0 + fade) on `standard`; swipe-down to dismiss (Gesture Handler). Reduce Motion: 200ms fade only. Per DESIGN_LANGUAGE rule 11.5 (no time-boxed UI), an undo toast persists until dismissed or the screen changes; `durationMs` applies only to toasts without an action.
 - **Builds on:** our own component (Reanimated + Portal from `@rn-primitives/portal`). Web: shadcn `Sonner`.
