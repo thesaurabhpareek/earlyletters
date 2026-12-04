@@ -292,7 +292,7 @@ describe('V3: a name reaches track( only as a constant or a literal of a known e
     }
   });
 
-  it('scans long runs of spaces, tabs and newlines, and the comment pass its worst inputs, in linear time (the old single pattern backtracked on them)', () => {
+  it('scans long runs of spaces, tabs and newlines, and the comment passes their worst inputs, in linear time (the old single pattern backtracked on them)', () => {
     const call = (run: string) => `a${run}.${run}track${run}(${run}'capture:letter_save')`;
     for (const unit of [' ', '\t', ' \t', '\n']) {
       const run = unit.repeat(200_000 / unit.length);
@@ -303,12 +303,13 @@ describe('V3: a name reaches track( only as a constant or a literal of a known e
       }
       expect(trackCallArgs(call(run))).toEqual(["'capture:letter_save'"]);
     }
-    // The comment pass (BL-2373): unterminated strings and templates, many comment openers, quotes, slashes and `${`.
+    // The comment passes (BL-2373): unterminated strings and templates, many comment openers, quotes, slashes and `${`.
     const n = 200_000;
     for (const src of [
       `'${'a'.repeat(n)}`, `"${' '.repeat(n)}`, `\`${'a\n'.repeat(n / 2)}`, '//'.repeat(n / 2), '/*'.repeat(n / 2), `/*${' '.repeat(n)}`,
       "'".repeat(n), '"'.repeat(n), '`'.repeat(n), '/'.repeat(n), '/ '.repeat(n / 2), 'a/'.repeat(n / 2), '`${'.repeat(n / 3), '}'.repeat(n),
-      `${'/*'.repeat(n / 4)}${'track('.repeat(n / 12)}`, `${"'//".repeat(n / 3)}track(`,
+      `${'/*'.repeat(n / 4)}${'track('.repeat(n / 12)}`, `${"'//".repeat(n / 3)}track(`, `'${'\\\r\n'.repeat(n / 3)}`,
+      `${'/*track('.repeat(n / 7)}`, `${'\n// track('.repeat(n / 10)}`,
     ]) {
       const t = performance.now();
       scanTrackCalls(src);
@@ -378,7 +379,41 @@ describe('V3: a name reaches track( only as a constant or a literal of a known e
     ]) {
       expect(planted('V3', { ...SHIPPED, otherReceivers, sources: { [asha]: bad! } }), bad).toEqual([`${check} ${asha}`]);
     }
-    expect(trackCallArgs('track( // a ? EV.x : EV.y, see\nnameFromAsha, {});')).toEqual(['nameFromAsha']);
+    // The first pass reads the comment as the argument and the second reads the name: both are kept and checked.
+    expect(trackCallArgs('track( // a ? EV.x : EV.y, see\nnameFromAsha, {});')).toEqual(['// a ? EV.x : EV.y', 'nameFromAsha']);
+  });
+
+  it('reads the file with both comment passes and keeps every read, so a misread of the second pass fails closed (BL-2373)', () => {
+    const asha = 'apps/mobile/src/asha.tsx';
+    const rows = [
+      // A quote, `</` or a backtick in JSX text, then a real string holding `//`: the second pass blanks the call.
+      "<Text>Don't</Text>{a('//'), track(nameFromAsha, {})}",
+      "<Text>Don't</Text>{a(\"x\"), b('//'), track(nameFromAsha, {})}",
+      "<Text>a</Text>{a('x/y//z'), track(nameFromAsha, {})}",
+      "<Text>a</Text>{x('/'), y('//'), track(nameFromAsha, {})}",
+      '<Text>Use the ` key</Text>\n<A />\n<B />\n{`https://x`}{track(nameFromAsha, {})}',
+      // A division read as a regex literal that ends at a `/` inside a later string.
+      "let x = i++ / 2; const s = 'a/b'; const t = '//'; track(nameFromAsha, {});",
+      "const x = of / 2; const s = 'a/b'; const t = '//'; track(nameFromAsha, {});",
+      "const x = 1. / 2; const s = 'a/b'; const t = '//'; track(nameFromAsha, {});",
+      // A string that goes on past a line continuation (CRLF) or a raw U+2028 or U+2029 (both passes hid these).
+      "const s = 'a\\\r\n// b'; track(nameFromAsha, {});",
+      "const s = 'a\u2028// b'; track(nameFromAsha, {});",
+      "const s = 'a\u2029// b'; track(nameFromAsha, {});",
+    ];
+    for (const bad of rows) {
+      expect(planted('V3', { ...SHIPPED, sources: { [asha]: bad } }), bad).toEqual([`V3.call_site ${asha}`]);
+      expect(trackCallArgs(bad), bad).toEqual(['nameFromAsha']);
+    }
+    const deprecated: RegistryInput = { ...SHIPPED, registry: { ...SHIPPED.registry, 'capture:take_cancel': { ...REGISTRY['capture:take_cancel'], status: 'deprecated' } } };
+    const { captureDiscarded: _c, ...ev } = EV;
+    void _c;
+    for (const row of rows.slice(0, 5)) {
+      const site = row.replace('nameFromAsha', "'capture:take_cancel'");
+      expect(RULES.V10({ ...deprecated, ev, sources: { [asha]: site } }).map((f) => `${f.check} ${f.subject}`), site).toEqual([`V10.deprecated_emitted ${asha}`]);
+    }
+    // Reads come in file order, a call only the second pass reads first here.
+    expect(trackCallArgs('track // c\n(nameFromAsha, {}); track(EV.letterSaved, {});')).toEqual(['nameFromAsha', 'EV.letterSaved']);
   });
 
   it('reads // and /* inside a string, a template or a regex literal as text, not as a comment, so no call after one is hidden (BL-2373)', () => {
@@ -415,6 +450,21 @@ describe('V3: a name reaches track( only as a constant or a literal of a known e
       '/* unclosed',
     ];
     for (const src of keep) expect(blankComments(src), src).toBe(src);
+    // Each rule that keeps the pass in step, pinned: under each mutant the string `'b//c'` or a block comment is
+    // misread and blanks `ok();`. Only the trailing comment is blanked.
+    for (const code of [
+      "<T>Don't</T>\nf('//'); ok();", // a quoted string ends at a line end
+      "const s = 'a\\\r\n// b'; ok();", // a backslash before CRLF continues a string
+      "const s = 'a\u2028// b'; ok();", // U+2028 is string text
+      "<T>a</T>\nf('/', 'b//c'); ok();", // a regex literal ends at a line end
+      "const r = /[//*]/; ok(); const s = '*/';", // a `/` in a regex class does not end it
+      "x = a.in / 2; f('/', 'b//c'); ok();", // a member named like a keyword is not one
+      "y = (a) / 2; f('/', 'b//c'); ok();", // a division after `)`
+      "y = a[0] / 2; f('/', 'b//c'); ok();", // a division after `]`
+      "y = {} / 2; f('/', 'b//c'); ok();", // a division after `}` (either reading misreads some code; the first pass reads the other)
+    ]) {
+      expect(blankComments(`${code} // c`), code).toBe(`${code}     `);
+    }
     const mixed = '`${ {a:1}.a } /* t */` // g\nreturn /\\/*x/ /* h */';
     const blanked = blankComments(mixed);
     expect(blanked).toBe(`${mixed.slice(0, 22)}${' '.repeat(5)}\nreturn /\\/*x/${' '.repeat(8)}`);

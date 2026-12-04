@@ -233,16 +233,56 @@ const REGEX_AFTER_WORD = new Set(['return', 'typeof', 'instanceof', 'in', 'of', 
 const MAX_REGEX_WORD = 10;
 
 /**
- * Comments blanked by a single linear pass that tracks state: code, a single or double quoted string, a template literal
- * with nested `${}`, a line comment, a block comment and a regex literal. Every character of a comment becomes a space,
- * except line ends, which stay, so offsets and line numbers do not move. Strings, templates and regex literals are kept
- * as they are (the scan reads literal arguments), and `//` or `/*` inside one is not a comment.
+ * The first comment pass (as at 4e558d72, BL-2354): block comments removed, then line comments that start a line. It
+ * does not read strings, templates or regex literals, so `//` or `/*` inside one is read as a comment, and a comment
+ * that does not start its line (`x(); // c`) is read as code. Linear (no backtracking pattern). `origin[k]` is the
+ * offset in `text` of character `k` of `code`, so a call read here and a call read in the blanked text can be matched.
+ */
+function stripComments(text: string): { code: string; origin: Int32Array } {
+  const parts: string[] = [];
+  const starts: number[] = [];
+  let from = 0;
+  for (let open = text.indexOf('/*'); open >= 0; open = text.indexOf('/*', from)) {
+    const close = text.indexOf('*/', open + 2);
+    if (close < 0) break;
+    parts.push(text.slice(from, open));
+    starts.push(from);
+    from = close + 2;
+  }
+  parts.push(text.slice(from));
+  starts.push(from);
+  const joined = parts.join('');
+  const at = new Int32Array(joined.length);
+  for (let p = 0, k = 0; p < parts.length; p++) for (let j = 0; j < parts[p]!.length; j++) at[k++] = starts[p]! + j;
+  // `joined.replace(/^[ \t]*\/\/.*$/gm, '')`, keeping the offset of each character it keeps
+  const keep: string[] = [];
+  const origin = new Int32Array(joined.length);
+  let size = 0;
+  let prev = 0;
+  const copy = (a: number, b: number) => { keep.push(joined.slice(a, b)); for (let k = a; k < b; k++) origin[size++] = at[k]!; };
+  for (const m of joined.matchAll(/^[ \t]*\/\/.*$/gm)) {
+    copy(prev, m.index);
+    prev = m.index + m[0].length;
+  }
+  copy(prev, joined.length);
+  return { code: keep.join(''), origin: origin.subarray(0, size) };
+}
+
+/**
+ * The second comment pass (BL-2373): comments blanked by a single linear pass that tracks state: code, a single or
+ * double quoted string, a template literal with nested `${}`, a line comment, a block comment and a regex literal. Every
+ * character of a comment becomes a space, except line ends, which stay, so offsets and line numbers do not move.
+ * Strings, templates and regex literals are kept as they are (the scan reads literal arguments), and `//` or `/*` inside
+ * one is not a comment.
  *
  * A `/` in code starts a regex literal when the last character of code before it is not a word character, `)`, `]` or
- * `}`, or when the word before it is one of REGEX_AFTER_WORD; otherwise it is a division. A quoted string or a regex
- * literal also ends at a line end, so text the pass misreads (JSX text such as `Don't`, or `</Text>`) costs one line at
- * most. Opening a string or a regex literal by mistake can only keep a comment as code, never blank code; the misreads
- * that can blank code are in the unseen list of `scanTrackCalls`.
+ * `}`, or when the word before it is one of REGEX_AFTER_WORD (and not a member name such as `x.in`); otherwise it is a
+ * division. A quoted string ends at LF or CR (a backslash before LF, CR or CRLF continues it), and a regex literal at
+ * any line end. This pass can misread code: a quote, a backtick or `</` in JSX text (`Don't`, ``the ` key``,
+ * `</Text>`), a division read as a regex (`i++ / 2`, `of / 2`, `1. / 2`), or a regex read as a division (after `}`).
+ * A misread opens a string, a template or a regex literal where there is none, or misses one, and the state can stay
+ * out of step past the line (a template does not end at a line end). A later real `//` or `/*` is then read as code,
+ * or real code is read as a comment and blanked. `scanTrackCalls` therefore reads both passes and keeps every read.
  */
 export function blankComments(text: string): string {
   const out = text.split('');
@@ -294,7 +334,8 @@ export function blankComments(text: string): string {
       i = close + 2;
     } else if (c === "'" || c === '"') {
       i++;
-      while (i < n && text[i] !== c && !isEol(text[i])) i += text[i] === '\\' ? 2 : 1;
+      // A line continuation (`\` and LF, CR or CRLF) stays in the string; U+2028 and U+2029 are string text (ES2019).
+      while (i < n && text[i] !== c && text[i] !== '\n' && text[i] !== '\r') i += text[i] !== '\\' ? 1 : text[i + 1] === '\r' && text[i + 2] === '\n' ? 3 : 2;
       if (text[i] === c) last = i++;
       else last = i - 1;
     } else if (c === '`') {
@@ -332,9 +373,12 @@ export function blankComments(text: string): string {
   return out.join('');
 }
 
+/** One read of the scan: the offset of `track` in the file, and the argument read there or the escape found there. */
+type TrackRead = { readonly at: number; readonly arg?: string; readonly escape?: TrackEscape };
+
 /**
- * Reads every `track` in a file, comments blanked (`blankComments`), by hand rather than by one pattern, so a long run
- * of spaces or tabs costs linear time. The first argument is read from a bare `track(`, a member call `<expr>.track(`, `<expr>?.track(`,
+ * Reads every `track` in a file by hand rather than by one pattern, so a long run of spaces or tabs costs linear time.
+ * The first argument is read from a bare `track(`, a member call `<expr>.track(`, `<expr>?.track(`,
  * `<expr>!.track(` and a bracket call `<expr>['track'](`, whatever the receiver (`analytics`, `a`, `this.analytics`,
  * `get().track(`), each also as `track!(`, an optional call `track?.(`, a spread `...track(` and with type arguments
  * `track<'x'>(`. A type
@@ -343,21 +387,49 @@ export function blankComments(text: string): string {
  * The one way out is a receiver named in `otherReceivers` (an object whose own `track` method is not analytics, such as
  * `finalizing` in recorder.ts), so nothing is skipped by default.
  *
+ * The file is read twice: once with the first comment pass (`stripComments`) and once with the second
+ * (`blankComments`), and every read of either is kept (BL-2373). Each pass misreads some code, as its own comment says.
+ * A read that only one pass makes is kept, and a call the two passes read differently gives both arguments, so V3 and
+ * V10 check each one and either can fail it. An extra read can only add a failure, never remove one, so the union
+ * fails closed: it misses a call only when both passes miss it, and reads at least every call the first pass read.
+ *
  * What it still cannot see: a plain alias (`const t = a.track`), a destructured parameter (`({ track: t }) =>`), a
  * call through a comma (`(0, a.track)(`), a nested destructuring rename (`const { a: { track: t } } = x`), a template
  * literal bracket call (`` a[`track`]( ``), `track['call'](`, `track` passed on as a value (`run(track)`), a call whose
  * type arguments hold `extends` (a conditional type), a type argument list over 200 characters, a name argument holding
- * a comma or a closing parenthesis before the name ends, a name built outside the call, a regex literal right after `)`, `]` or `}` (`if (ok) /a\/\//.test(s)`, read as a division, so a
- * `//` or `/*` in it is read as a comment), `//` or `/*` in JSX text (read as a comment), and a type argument list or
- * a destructuring pattern that comments push past its bound (a blanked comment still counts toward the 200 and 400
- * characters). A cast `track as F` is reported as `V3.alias`; it fails closed. A method signature with type
- * parameters but no `extends` (`track<T>(name: T)`) reads as a call. It is the standard's backstop; the typed `track`
+ * a comma or a closing parenthesis before the name ends, a name built outside the call, a type argument list or a
+ * destructuring pattern that a line comment not at the start of its line pushes past its bound (200 and 400
+ * characters), `/*` in JSX text, and a call that both passes miss at once: after a `/*` in a string or a regex literal
+ * (the first pass reads a comment up to the next close) on a line where the second pass also misreads, such as after an
+ * apostrophe in JSX text (`<Text>Don't</Text>{f('/*'), track(x)}` with a block comment close later). A cast
+ * `track as F` is reported as `V3.alias`; it fails closed. A method signature with type parameters but no `extends`
+ * (`track<T>(name: T)`) reads as a call. It is the standard's backstop; the typed `track`
  * and the runtime checks V11 to V13 stand in front of it.
  */
 export function scanTrackCalls(text: string, otherReceivers: readonly string[] = []): TrackScan {
-  const code = blankComments(text);
-  const args: string[] = [];
-  const escapes: TrackEscape[] = [];
+  const first = stripComments(text);
+  const reads = [...readTrack(first.code, otherReceivers, first.origin), ...readTrack(blankComments(text), otherReceivers)];
+  // In file order (a stable sort keeps the first pass's read first). A read both passes make alike at one offset is
+  // kept once; reads are compared with `===`, not hashed, so a long argument is not copied once per call.
+  reads.sort((a, b) => a.at - b.at);
+  const kept: TrackRead[] = [];
+  let group = 0;
+  for (const r of reads) {
+    if (kept.length && kept[kept.length - 1]!.at !== r.at) group = kept.length;
+    let same = false;
+    for (let k = group; k < kept.length && !same; k++) {
+      const o = kept[k]!;
+      same = r.escape ? o.escape?.check === r.escape.check && o.escape.form === r.escape.form : !o.escape && o.arg === r.arg;
+    }
+    if (!same) kept.push(r);
+  }
+  return { args: kept.filter((r) => !r.escape).map((r) => r.arg!), escapes: kept.filter((r) => r.escape).map((r) => r.escape!) };
+}
+
+/** The reads of one comment pass's text; `origin` maps an offset in `code` to the file's offset (none: the same). */
+function readTrack(code: string, otherReceivers: readonly string[], origin?: Int32Array): TrackRead[] {
+  const reads: TrackRead[] = [];
+  const offset = (i: number) => (origin ? origin[i]! : i);
   const back = (i: number) => { while (i >= 0 && isWs(code[i])) i--; return i; };
   const fwd = (i: number) => { while (i < code.length && isWs(code[i])) i++; return i; };
   const wordBefore = (i: number) => { let j = i; while (j >= 0 && isIdChar(code[j])) j--; return code.slice(j + 1, i + 1); };
@@ -391,12 +463,12 @@ export function scanTrackCalls(text: string, otherReceivers: readonly string[] =
     if (receiver && otherReceivers.includes(receiver)) continue;
     let p = fwd(end);
     if (/^as\s/.test(code.slice(p, p + 3))) {
-      escapes.push({ check: 'V3.alias', form: 'a rename or cast with as' });
+      reads.push({ at: offset(at), escape: { check: 'V3.alias', form: 'a rename or cast with as' } });
       continue;
     }
     const before = code[back(at - 1)];
     if (!member && code[p] === ':' && (before === '{' || before === ',') && destructured(at)) {
-      escapes.push({ check: 'V3.alias', form: 'a rename by destructuring' });
+      reads.push({ at: offset(at), escape: { check: 'V3.alias', form: 'a rename by destructuring' } });
       continue;
     }
     if (code[p] === '!' && code[p + 1] !== '=') p = fwd(p + 1);
@@ -408,7 +480,7 @@ export function scanTrackCalls(text: string, otherReceivers: readonly string[] =
       if (verb) {
         let c = fwd(v + verb[1]!.length);
         if (code[c] === '?' && code[c + 1] === '.') c = fwd(c + 2);
-        if (code[c] === '(') escapes.push({ check: verb[1] === 'bind' ? 'V3.bind' : 'V3.indirect_call', form: `track.${verb[1]}(` });
+        if (code[c] === '(') reads.push({ at: offset(at), escape: { check: verb[1] === 'bind' ? 'V3.bind' : 'V3.indirect_call', form: `track.${verb[1]}(` } });
         continue;
       }
       if (dotLen === 1) continue;
@@ -423,9 +495,9 @@ export function scanTrackCalls(text: string, otherReceivers: readonly string[] =
     p = fwd(p + 1);
     // Calls nested inside one argument share its end, so the end found last is reused: each character is read once.
     if (argEnd < p) for (argEnd = p; argEnd < code.length && code[argEnd] !== ',' && code[argEnd] !== ')'; argEnd++);
-    args.push(code.slice(p, argEnd).trim());
+    reads.push({ at: offset(at), arg: code.slice(p, argEnd).trim() });
   }
-  return { args, escapes };
+  return reads;
 
   /**
    * The name a member access is made on (`a`, `analytics`), or '' when none can be read (a call or index result, or
