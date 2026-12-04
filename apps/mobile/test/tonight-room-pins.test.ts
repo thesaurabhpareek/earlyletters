@@ -25,17 +25,14 @@
  * - Each stream hook proves itself: a name written to stdout alone and to stderr alone is found.
  * - A module that keeps its own handle on console (`const say = console.log`, `const { log } = console`,
  *   `console.log.bind(console)`) would log past the hooks, because the hooks replace console's properties and not a
- *   copy taken when the module loaded. That is pinned statically: outside tests, the app (apps/mobile/src) and the
- *   shipped code of every shared package name console only to call a method on it, on any object and however the
- *   object is written (cast, asserted, wrapped or aliased), read with the TypeScript parser (so a "//" inside a
- *   string or a URL cannot hide a handle). An import of the 'console' or 'node:console' module counts too. Known
+ *   copy taken when the module loaded. That is pinned statically: outside tests, the app (apps/mobile/src), its
+ *   native modules' JS (apps/mobile/modules) and the shipped code of every shared package (each package root) name
+ *   console only to call a method on it, on any object and however the object is written (cast, asserted, wrapped
+ *   or aliased), read with the TypeScript parser (so a "//" inside a string or a URL cannot hide a handle). An import of the 'console' or 'node:console' module counts too. Known
  *   limits: a name built at run time (`globalThis[key]`, `Reflect.get(g, k)` where `k` is not the literal
- *   'console'), and a handle on a stream's write (`const w = process.stdout.write`), which the stream hooks miss in
- *   the same way and this scan does not look for.
- * - The words check looks for runs of 16 characters or more. A shorter run is not a leak by this test, on purpose:
- *   15 characters or fewer of a letter ("on the window", "every time") are ordinary phrases the app's own copy and
- *   labels can hold, so a shorter floor would fail on text that is not a letter. The child's name, however short,
- *   is matched by the name rule above.
+ *   'console', a search of globalThis's values, code made with `Function(...)` or `eval`), and a handle on a
+ *   stream's write (`const w = process.stdout.write`), which the stream hooks miss in the same way and this scan
+ *   does not look for.
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
@@ -377,6 +374,11 @@ describe('[BL-2385] no module keeps its own handle on console, so the canary hoo
       // The console module, imported.
       "import { log } from 'console';",
       "import * as c from 'node:console';",
+      // The pattern walk through an array, a spread and a nested pattern; and a class field whose value is console.
+      '[{ console: c }] = [globalThis];',
+      '[...[{ console: c }]] = [[globalThis]];',
+      '({ a: { console: c } } = { a: globalThis });',
+      'class D { k = console; }',
     ].map((code, i) => ({ file: `planted${i}.ts`, code }));
     expect(consoleHandles(planted)).toEqual(['planted0.ts:1', 'planted1.ts:1', 'planted2.ts:1', 'planted2.ts:1', ...planted.slice(3).map((p) => `${p.file}:1`)]);
     // A .tsx file is parsed as TSX, so JSX around a handle does not hide it.
@@ -397,7 +399,9 @@ describe('[BL-2385] no module keeps its own handle on console, so the canary hoo
     expect(consoleHandles([{ file: 'calls.ts', code: calls }])).toEqual([]);
   });
 
-  it('[BL-2385] outside tests, the app and the shared packages name console only to call a method on it', () => {
+  // Parsing about 900 files takes about 1 to 2 s alone and past vitest's 5 s default on a busy CI runner (5.7 s and
+  // 5.9 s seen at 17a1f6af), so this test has its own limit.
+  it('[BL-2385] outside tests, the app and the shared packages name console only to call a method on it', { timeout: 30_000 }, () => {
     const sources = SCANNED.flatMap((dir) => sourcesIn(dir));
     const files = new Set(sources.map((x) => x.file));
     // The files readRoom loads are among those read, .tsx included.
