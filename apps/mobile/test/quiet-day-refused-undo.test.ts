@@ -4,10 +4,14 @@
  * has no stated seconds) closes on the first tap. When the store refuses the delete (a left book, store.ts
  * deleteEntry), Tonight keeps the mark and so keeps the line; before this change the line kept an Undo that could no
  * longer do anything. The component is called as a plain function on the small stand-in for React's hooks, with
- * native modules mocked, and the Undo is found in the element tree it returns. Whether VoiceOver focus lands well when
- * the control leaves is a device check. Fictional family Asha.
+ * native modules mocked, and the Undo is found in the element tree it returns. When the refused Undo leaves, VoiceOver
+ * focus is moved to the line (useFocusOnMount, Review B on #2350); the test pins the call, and whether VoiceOver lands
+ * there and reads it is a device check. Fictional family Asha.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+/** Every useFocusOnMount call, in render order: the ref it was given and whether it was asked to move focus. */
+const h = vi.hoisted(() => ({ focus: [] as { ref: unknown; when: boolean | undefined }[] }));
 
 vi.mock('react', async () => (await import('./helpers/mini-react')).reactStandIn);
 vi.mock('react-native', () => ({ View: 'View', Platform: { OS: 'ios' } }));
@@ -15,7 +19,11 @@ vi.mock('react-native-reanimated', () => ({ default: { View: 'Animated.View' } }
 vi.mock('phosphor-react-native/src/icons/Moon', () => ({ MoonIcon: 'MoonIcon' }));
 vi.mock('@/components/ui/button', () => ({ Button: 'Button' }));
 vi.mock('@/components/ui/text', () => ({ Text: 'Text' }));
-vi.mock('@/lib/a11y', () => ({ announce: () => {}, useTheme: () => ({ c: { textMuted: '#666' } }) }));
+vi.mock('@/lib/a11y', () => ({
+  announce: () => {},
+  useFocusOnMount: (ref: unknown, when?: boolean) => void h.focus.push({ ref, when }),
+  useTheme: () => ({ c: { textMuted: '#666' } }),
+}));
 
 import { QuietDayInline } from '../src/components/tonight/quiet-day-inline';
 import { copy } from '../src/lib/copy';
@@ -23,7 +31,7 @@ import { renderHook } from './helpers/mini-react';
 
 interface El {
   type: unknown;
-  props: { children?: unknown; label?: string; onPress?: () => void };
+  props: { children?: unknown; label?: string; onPress?: () => void; ref?: unknown };
 }
 
 /** Every element in the tree the component returned. */
@@ -46,6 +54,7 @@ describe('[NS-01-R38b] the quiet-day Undo leaves with its window', () => {
   let asha: ReturnType<typeof tonight>;
   beforeEach(() => {
     asha = tonight(true);
+    h.focus.length = 0;
   });
 
   it('[NS-01-R38b] the line shows one Undo while its window is open', () => {
@@ -74,6 +83,23 @@ describe('[NS-01-R38b] the quiet-day Undo leaves with its window', () => {
     button.props.onPress!();
     expect(ok.calls).toEqual(['deleted']);
     expect(undoButtons(r.result.current)).toEqual([]);
+    r.unmount();
+  });
+
+  it('[NS-01-R38b] when the refused Undo leaves, VoiceOver focus goes to the line, and not while the Undo is open', () => {
+    const r = renderHook(() => QuietDayInline({ onUndo: asha.onUndo }));
+    const lineOf = (tree: unknown) => elements(tree).find((e) => e.type === 'Text' && e.props.children === copy.notMuch.savedToast);
+    // While the Undo is drawn, focus stays where the person put it.
+    expect(h.focus.length).toBeGreaterThan(0);
+    expect(h.focus.every((f) => f.when === false)).toBe(true);
+    undoButtons(r.result.current)[0].props.onPress!();
+    r.rerender();
+    // The control under focus is gone; the hook is asked to move focus, and to the line's own Text, not elsewhere.
+    const last = h.focus[h.focus.length - 1];
+    expect(last.when).toBe(true);
+    const line = lineOf(r.result.current);
+    expect(line?.props.ref).toBeDefined();
+    expect(last.ref).toBe(line?.props.ref);
     r.unmount();
   });
 });

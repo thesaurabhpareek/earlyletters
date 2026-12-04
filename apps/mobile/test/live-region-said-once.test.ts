@@ -19,6 +19,7 @@ vi.mock('@/components/ui/button', () => ({ Button: 'Button' }));
 vi.mock('@/components/ui/text', () => ({ Text: 'Text' }));
 vi.mock('@/lib/a11y', () => ({
   announce: (message: string, opts?: { queue?: boolean }) => void h.spoken.push({ message, queue: opts?.queue }),
+  useFocusOnMount: () => {},
   useTheme: () => ({ c: { textMuted: '#666' } }),
 }));
 

@@ -346,7 +346,7 @@ describe('[S33] not much today, and the light', () => {
     expect(helper).toContain('markOn(input.entries(), input.day)');
     const inline = code('components/tonight/quiet-day-inline.tsx');
     expect(inline).toContain('<MoonIcon size={20} color={c.textMuted}');
-    expect(inline).toContain('<Text variant="callout">{copy.notMuch.savedToast}</Text>');
+    expect(inline).toContain('<Text ref={line} variant="callout">{copy.notMuch.savedToast}</Text>');
     expect(inline).toContain('label={copy.notMuch.undo}');
     expect(en.notMuch.savedToast).toBe('Marked as a quiet day.');
     for (const f of ['app/(tabs)/index.tsx', 'components/tonight/quiet-day-inline.tsx', 'components/tonight/draft-card.tsx', 'components/tonight/resurfaced-card.tsx']) {

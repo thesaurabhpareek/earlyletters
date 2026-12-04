@@ -19,11 +19,11 @@
  */
 import { MoonIcon } from 'phosphor-react-native/src/icons/Moon';
 import { useEffect, useRef, useState, type ComponentProps } from 'react';
-import { View } from 'react-native';
+import { View, type Text as RNText } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
-import { announce, useTheme } from '@/lib/a11y';
+import { announce, useFocusOnMount, useTheme } from '@/lib/a11y';
 import { copy } from '@/lib/copy';
 import { undoPorts } from '@/lib/undo-ports';
 import { createUndoWindow, type UndoWindow } from '@/lib/undo-window';
@@ -50,12 +50,17 @@ export function QuietDayInline({ onUndo: undoMark, entering }: { onUndo: () => v
     undo.current = w;
     return () => void w.moveOn();
   }, []);
+  // The refused Undo leaves from under VoiceOver's focus, and iOS would then pick a target on its own and say nothing.
+  // Focus goes to the line instead, which is the truthful outcome (the mark stayed), with no new words. On a working
+  // Undo the line unmounts in that same render, so the hook's timer is cleared before it fires.
+  const line = useRef<RNText>(null);
+  useFocusOnMount(line, !undoOpen);
   return (
     <Animated.View entering={entering} className="min-h-12 flex-row flex-wrap items-center justify-center gap-x-2" accessibilityLiveRegion="polite">
       <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden>
         <MoonIcon size={20} color={c.textMuted} weight="regular" />
       </View>
-      <Text variant="callout">{copy.notMuch.savedToast}</Text>
+      <Text ref={line} variant="callout">{copy.notMuch.savedToast}</Text>
       {undoOpen ? <Button variant="quiet" size="sm" label={copy.notMuch.undo} onPress={() => void undo.current?.use(onUndo)} /> : null}
     </Animated.View>
   );
