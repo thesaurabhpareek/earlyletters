@@ -107,6 +107,16 @@ describe('[BL-2372] the code step says "still on this phone" only with a letter 
     run.unmount();
   });
 
+  it('on a phone that already holds a letter, the hook says yes on its first render', () => {
+    const asha = addAsha();
+    expect(store.saveEntry(letter({ id: newId(), childId: asha.id }))).toBe(true);
+    const run = renderHook(() => useHoldsALetter());
+    // The first read comes from the store, not from a later change: no render shows the line missing first.
+    expect(run.result.current).toBe(true);
+    expect(run.renders).toBe(1);
+    run.unmount();
+  });
+
   it('the code step draws the line from this signal and from nothing else', () => {
     expect(codeStep).toMatch(/import \{ useHoldsALetter \} from '@\/components\/child\/use-children';/);
     expect(codeStep).toMatch(/const letterHere = useHoldsALetter\(\);/);
