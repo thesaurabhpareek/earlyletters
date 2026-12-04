@@ -82,6 +82,11 @@ describe('[D-080] status report edges', () => {
     expect(statusFingerprint(bare)).toBe('production|annual|-|-|1|-|-');
     // A null optional field and an absent one are the same status.
     expect(statusFingerprint({ ...bare, free_period_days: null, subscribed_since: null })).toBe(statusFingerprint(bare));
+    // The free period's end comes before the renewal date: with two different times, swapping them changes the string.
+    const trialOnly = { ...report, trial_end: '2026-10-22T19:00:00.000Z', renewal_date: null };
+    expect(statusFingerprint(trialOnly)).toBe('production|annual|2026-10-22T19:00:00.000Z|-|0|7|2026-10-15');
+    const renewalOnly = { ...report, trial_end: null, renewal_date: '2026-10-22T19:00:00.000Z' };
+    expect(statusFingerprint(renewalOnly)).toBe('production|annual|-|2026-10-22T19:00:00.000Z|0|7|2026-10-15');
   });
 
   it('[D-080] reported_at and the consent facts are not status: changing them alone never changes the fingerprint', () => {
@@ -110,6 +115,20 @@ describe('[D-080] status report edges', () => {
     expect(q1).toHaveLength(1);
     expect(q1[0].report.consent).toEqual(report.consent);
     expect(q1[0].idempotency_key).not.toBe(q0[0].idempotency_key);
+  });
+
+  it('[F14-REQ-043, D-081] the first consent queued is kept when a later report carries a different one', () => {
+    let n = 0;
+    const key = () => `0192e000-0000-7000-8000-${String(++n).padStart(12, '0')}`;
+    const later: StatusReport = {
+      ...report,
+      reported_at: '2026-10-16T08:00:00.000Z',
+      consent: { ...report.consent!, terms_shown: '1.5.0', shown_at: '2026-10-16T07:59:00.000Z' },
+    };
+    const q0 = enqueueStatusReport([], report, key);
+    const q1 = enqueueStatusReport(q0, later, key);
+    expect(q1[0].report.reported_at).toBe(later.reported_at);
+    expect(q1[0].report.consent).toEqual(report.consent);
   });
 
   it('[F14-REQ-043] with no consent on either report, the merged body carries none', () => {
@@ -161,8 +180,10 @@ describe('[F16 6.2 A] field groups an op names', () => {
     expect(isFieldGroupList([])).toBe(true);
   });
 
-  it('refuses what sync_push refuses with 22023: a non-array, an unknown group, a non-string member', () => {
-    for (const bad of [null, undefined, 'text', { 0: 'text' }, ['text', 'Text'], ['author_edits'], [1], [null]]) {
+  it('refuses a non-array, an unknown group or a non-string member (sync_push refuses those with 22023)', () => {
+    // undefined is refused here too, though sync_push reads a missing `changed` as every group: callers send the list.
+    expect(isFieldGroupList(undefined)).toBe(false);
+    for (const bad of [null, 'text', { 0: 'text' }, ['text', 'Text'], ['author_edits'], [1], [null]]) {
       expect(isFieldGroupList(bad), JSON.stringify(bad)).toBe(false);
     }
   });
