@@ -365,6 +365,7 @@ describe('[S33] not much today, and the light', () => {
 
 describe('[S09] Tonight renders every draft, one question and the daypart light (source)', () => {
   const screen = code('app/(tabs)/index.tsx');
+  const room = code('lib/tonight/room.ts');
 
   it('reads its room on the first render, so the first painted frame has the lamp and the words (P1 on #221)', () => {
     // An empty first render (`useState(undefined)`, then a read in useFocusEffect) returned null for one frame: no lamp
@@ -372,11 +373,15 @@ describe('[S09] Tonight renders every draft, one question and the daypart light 
     // from "The book is open." went out on the way to Tonight. readRoom is synchronous, the same store read as before.
     expect(screen).toContain('const [room, setRoom] = useState<Room | undefined>(readRoom);');
     expect(screen).not.toMatch(/useState<Room \| undefined>\(undefined\)/);
-    expect(screen).toMatch(/function readRoom\(\): Room \{/);
+    // readRoom lives in lib/tonight/room.ts since the BL-2227 follow-up; the screen imports it, it keeps no copy.
+    expect(screen).toContain("import { readRoom, type Room } from '@/lib/tonight/room';");
+    expect(screen).not.toMatch(/function readRoom\(/);
+    expect(room).toMatch(/export function readRoom\(\): Room \{/);
   });
 
   it('lists every draft from listDrafts, never only the first', () => {
-    expect(screen).toContain('listDrafts(childId)');
+    expect(room).toContain('listDrafts(childId)');
+    expect(room).not.toMatch(/listDrafts\([^)]*\)\s*\[\s*0\s*\]/);
     expect(screen).not.toMatch(/listDrafts\([^)]*\)\s*\[\s*0\s*\]/);
     expect(screen).toContain('draftCards(room?.drafts ?? [], room?.at)');
     // F14-REQ-041 (SR-C-08): every draft is still drawn, now as the waiting slip (BL-963), whose rows come from
@@ -540,7 +545,8 @@ describe('Tonight comes back from the background up to date (review note 3 on #2
     expect(screen).toContain("const sub = AppState.addEventListener('change', (next) => {");
     expect(screen).toContain('if (resumed(last, next) && focused.current) refresh();');
     expect(screen).toContain('return () => sub.remove();');
-    expect(screen).toMatch(/const at = new Date\(\);[\s\S]*\bat,\n\s*\};/);
+    // The room's moment is taken in its read (lib/tonight/room.ts since the BL-2227 follow-up).
+    expect(code('lib/tonight/room.ts')).toMatch(/const at = new Date\(\);[\s\S]*\bat,\n\s*\};/);
     expect(screen).toContain('const clock = roomClock(room?.at ?? new Date());');
     // Nothing in the render reads the clock on its own: the day, the daypart and the cards' "now" are the room's.
     const render = screen.slice(screen.indexOf('const today = clock.today'), screen.indexOf('const keepNotMuch'));

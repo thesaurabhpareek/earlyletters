@@ -106,7 +106,10 @@ describe('[BL-434] Tonight reads a window, not the book', () => {
   it('[BL-434] the screens no longer call the full-book read', () => {
     const tonight = readFileSync(new URL('../src/app/(tabs)/index.tsx', import.meta.url), 'utf8');
     const book = readFileSync(new URL('../src/app/(tabs)/book.tsx', import.meta.url), 'utf8');
+    // Tonight's room read moved to lib/tonight/room.ts (BL-2227 follow-up); it is held to the same rule.
+    const room = readFileSync(new URL('../src/lib/tonight/room.ts', import.meta.url), 'utf8');
     expect(tonight).not.toMatch(/\blistEntries(ForChild)?\b/);
+    expect(room).not.toMatch(/\blistEntries(ForChild)?\b/);
     expect(book).not.toMatch(/\blistEntriesForChild\b/);
   });
 });
