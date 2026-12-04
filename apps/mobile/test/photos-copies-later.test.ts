@@ -98,6 +98,10 @@ describe('[NS-37-R2] no copy is made while a take is open', () => {
   });
 });
 
+// The accepted limit of NS-37-R2 (CR-273 ruling 6): the take is checked before each native resize, never during one, and a
+// native call cannot be cancelled. So a take that opens while a resize is running overlaps it by at most that one decode;
+// no new resize starts while the take is open, which these tests pin. Revisit trigger: "a device run on an SE 3 showing
+// a dropped start or a glitch in the take".
 describe('[NS-37-R2] a take that opens while copies are made starts no new resize', () => {
   it('[NS-37-R2] a take opens during the list copy: that native call runs out, and the page copy waits for the end of the take', async () => {
     vi.useFakeTimers();
