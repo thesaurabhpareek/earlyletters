@@ -226,7 +226,8 @@ const read = (p: string) => readFileSync(join(ROOT, p), 'utf8');
 
 describe('[NS-37-R2] the capture path imports no decoder', () => {
   // A decoder: the code that makes the copies (photos/derivatives.ts), the native picture module as a value, or an image
-  // library. photos/baker.ts (BL-953) re-encodes the stored copy at Keep, after the take has closed, and is not one.
+  // library. photos/baker.ts (BL-953) re-encodes the picture at Keep, after the take has closed, and is not one, on the
+  // condition CR-273 set (the baker pin): the capture path reaches it by no static import, only by Keep's import().
   const DECODER = /(src\/lib\/photos\/derivatives\.ts$|modules\/scribe-photo\/|node_modules\/(expo-image-manipulator|jpeg-js|sharp|jimp|pngjs))/;
   function resolveSpec(from: string, spec: string): string | null {
     let base: string;
@@ -265,5 +266,19 @@ describe('[NS-37-R2] the capture path imports no decoder', () => {
     });
     expect(chains).toEqual([]);
     expect(read('src/lib/photos/session.ts')).toMatch(/void import\('\.\/derivatives'\)\.then\(\(m\) => m\.makeDerivativesLater\(deps, photo\)/);
+  });
+
+  it('[NS-37-R2] photos/baker.ts is reached from the capture path by no static import; Keep loads it by import() (CR-273)', () => {
+    const capture = readdirSync(join(ROOT, 'src/lib/capture')).filter((n) => /\.tsx?$/.test(n)).map((n) => `src/lib/capture/${n}`);
+    const seen = graph(['src/app/listen.tsx', ...capture]);
+    expect(seen.has(join(ROOT, 'src/lib/photos/device.ts'))).toBe(true); // the walk reaches the phone's wiring, which bakes
+    expect(seen.has(join(ROOT, 'src/lib/photos/baker.ts'))).toBe(false);
+    // The one load of baker.ts is the import() inside the bake device.ts gives commitPhoto, the only caller of bake (Keep).
+    const device = read('src/lib/photos/device.ts');
+    expect(device).toMatch(/import\('\.\/baker'\)\.then\(\s*\(m\) => m\.createOrientationBaker\(native, /);
+    expect(device).toMatch(/orientation: keepBaker\(\),/);
+    const src = (readdirSync(join(ROOT, 'src'), { recursive: true }) as string[]).filter((n) => /\.tsx?$/.test(n));
+    const bakes = src.filter((n) => /\.orientation\??\.bake\(/.test(read(join('src', n)))).map((n) => join('src', n));
+    expect(bakes).toEqual([join('src', 'lib', 'photos', 'session.ts')]);
   });
 });

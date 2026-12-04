@@ -183,6 +183,18 @@ describe('[NS-01-R16a][NS-01-R16b][NS-01-R16c] delete, restore and purge treat l
     expect(seen).toEqual([{ width: 512, height: 384 }]);
   });
 
+  it('[BL-932][NS-37-R4] gate b: a copy that does not start with its start-of-image marker (FF D8) is not sound (CR-273 ruling 5)', async () => {
+    phone('0020');
+    const files = expoPhotoFiles(backupFlag(() => true).flag);
+    const whole = makeJpeg({ width: 512, height: 384 });
+    const headless = whole.slice(); // the same bytes with the start never written: the end and the frame still read fine
+    headless[0] = headless[1] = 0;
+    await files.write('m1-512.jpg', whole);
+    await files.write('m2-512.jpg', headless);
+    for (const n of ['m1-512.jpg', 'm2-512.jpg']) await files.excludeFromBackup?.(n);
+    expect([await files.copyIsSound?.('m1-512.jpg', () => true), await files.copyIsSound?.('m2-512.jpg', () => true)]).toEqual([true, false]);
+  });
+
   it('[BL-932] gate d: device.ts loads the backup flag from modules/scribe-files, and that module has both calls', () => {
     const src = readFileSync(join(__dirname, '../src/lib/photos/device.ts'), 'utf8');
     const required = [...src.matchAll(/require\('([^']+)'\)/g)].map((m) => m[1]);
@@ -232,6 +244,22 @@ describe('[NS-01-R16a][NS-01-R16b][NS-01-R16c] delete, restore and purge treat l
     gate.closeTake(take);
     expect(d.busy?.()).toBe(false);
     expect(await d.files.excludeFromBackup?.('m1-512.jpg')).toBe(true); // through the flag the device loaded
+  });
+
+  it('[BL-932][NS-01-R6] the phone deps still bake at Keep, with baker.ts loaded by import() on the first bake (CR-273, the baker pin)', async () => {
+    phone('0020');
+    vi.resetModules();
+    const { deviceState: state } = await import('../src/lib/photos/device-state');
+    const { pickerDestination } = await import('../src/lib/photos/files');
+    const upright = makeJpeg({ width: 40, height: 30, seed: 4 });
+    const asked: string[] = [];
+    state.native = { pickOne: async () => null, reencodeUpright: async (s: string, d: string) => (asked.push(s), put(h.disk, d, upright), d) };
+    const d = (await import('../src/lib/photos/device')).photoDeps();
+    const picked = put(h.disk, pickerDestination('p1'), makeJpeg({ exif: true, orientation: 6, seed: 5 }));
+    expect(await d.orientation?.bake(Uint8Array.of(1), { uri: picked })).toEqual(upright);
+    expect(await d.orientation?.bake(Uint8Array.of(1), { uri: `${h.disk.documents}elsewhere.jpg` })).toBeNull(); // only a picked original
+    expect(asked).toEqual([picked]);
+    expect([...h.disk.files.keys()].filter((f) => f.includes('/ScribePhoto/'))).toEqual([]); // the temporary file went
   });
 });
 
@@ -287,3 +315,43 @@ describe('[NS-01-R19][NX-39-R37] the switch decides what registers, never the da
   });
 });
 
+describe('[BL-932] CR-273 ruling 3: no photo surface on a binary that cannot make the smaller copies', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  it('[BL-932][NS-37-R8] with the switch on, a scribe-photo without resizeStored (Android, an older dev client) draws no photo surface and registers no picker; with it, all draw', async () => {
+    vi.stubEnv('EXPO_PUBLIC_PHOTOS', 'on'); // the build value, not the tests-only override, which skips the module
+    vi.resetModules();
+    const { deviceState: state } = await import('../src/lib/photos/device-state');
+    const flag = await import('../src/lib/photos/flag');
+    const device = await import('../src/lib/photos/device');
+    const registry = await import('../src/lib/photos/registry');
+    const surfaces = () => flag.photoSurfaces({ build: flag.photosBuildEnabled(), paused: false });
+    const older = { pickOne: async () => null, reencodeUpright: async (_s: string, d: string) => d };
+    for (const native of [null, older]) {
+      state.registered = false;
+      state.native = native;
+      expect(surfaces(), String(native)).toEqual({ start: false, lens: false, addActions: false });
+      device.registerPhotoDevice();
+      expect(registry.getPhotoPicker()).toBeNull(); // so Home draws no photo start either
+    }
+    state.registered = false;
+    state.native = { ...older, resizeStored: async (_s: string, d: string) => d };
+    expect(surfaces()).toEqual({ start: true, lens: true, addActions: true });
+    device.registerPhotoDevice();
+    expect(registry.getPhotoPicker()).not.toBeNull();
+  });
+
+  it('[BL-932] photoCapability asks for the native module only with the switch on, and can only turn photos off', async () => {
+    const { photoCapability } = await import('../src/lib/capabilities');
+    const never = () => {
+      throw new Error('the module was loaded with photos off');
+    };
+    expect(photoCapability(false, never)).toBe(false);
+    expect(photoCapability(false, () => ({ resizeStored: async () => '' }))).toBe(false);
+    expect(photoCapability(true, () => ({ resizeStored: async () => '' }))).toBe(true);
+    for (const native of [null, undefined, {}, { resizeStored: 'yes' }]) expect(photoCapability(true, () => native), JSON.stringify(native)).toBe(false);
+  });
+});

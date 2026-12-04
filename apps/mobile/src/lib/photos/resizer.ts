@@ -6,7 +6,8 @@
  * before resizeStored existed, a timeout or any failure is null, and derivatives.ts then keeps no copy. Native error
  * text is dropped (NX-39-R50). Pure (the native call and the files are parameters), so it is tested in Node.
  */
-import { BAKE_TIMEOUT_MS, within, type BakedFiles } from './baker';
+import type { BakedFiles } from './baker';
+import { BAKE_TIMEOUT_MS, within } from './timeout';
 import type { PhotoResizer } from './types';
 
 export interface ResizeNative {

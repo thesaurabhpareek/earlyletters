@@ -365,6 +365,17 @@ export function mediaPhaseMayRun(phase: MediaPhase, config: KillSwitchView | nul
   return true;
 }
 
+/**
+ * P0 on this binary (CR-273 ruling 3): the photo switch, and scribe-photo's `resizeStored` (BL-932 slice 2a). The letter
+ * page and the Photos lens draw only a picture's smaller copies (NS-37-R8), and only `resizeStored` makes them, so a
+ * binary without it (Android, a development client built before 2a) would show a blank frame for every picture. There
+ * every photo surface is absent instead. The module is asked for only with the switch on, and this can only turn
+ * photos off, never on.
+ */
+export function photoCapability(build: boolean, native: () => { resizeStored?: unknown } | null | undefined): boolean {
+  return build && typeof native()?.resizeStored === 'function';
+}
+
 /** Tests only, like setServerFeaturesForTests: set a phase's own switch as if the build had it (null: the build value). */
 export function setMediaPhaseForTests(phase: MediaPhase, value: boolean | null): void {
   const env = typeof process !== 'undefined' ? process.env : undefined;
