@@ -16,6 +16,10 @@ const os = vi.hoisted(() => ({
   scheduled: new Map<string, Req>(),
   presented: new Map<string, Req>(),
   asked: 0,
+  /** How often Notification Center was read (the dismissal reads it; nothing else in a re-plan does). */
+  presentedReads: 0,
+  /** Makes the read of what iOS holds throw, so a re-plan fails before it replaces anything. */
+  failScheduledRead: false,
 }));
 
 vi.mock('../src/lib/days', () => ({ endDaysSession: () => true })); // reminders/session clears the days store (NS-47-R15): test/days-store.test.ts
@@ -43,13 +47,19 @@ vi.mock('expo-notifications', () => {
       os.asked += 1;
       return perm();
     },
-    getAllScheduledNotificationsAsync: async () => [...os.scheduled.values()],
+    getAllScheduledNotificationsAsync: async () => {
+      if (os.failScheduledRead) throw new Error('not now');
+      return [...os.scheduled.values()];
+    },
     cancelScheduledNotificationAsync: async (id: string) => void os.scheduled.delete(id),
     scheduleNotificationAsync: async (r: Req) => {
       os.scheduled.set(r.identifier, { identifier: r.identifier, content: r.content });
       return r.identifier;
     },
-    getPresentedNotificationsAsync: async () => [...os.presented.values()].map((request) => ({ request })),
+    getPresentedNotificationsAsync: async () => {
+      os.presentedReads += 1;
+      return [...os.presented.values()].map((request) => ({ request }));
+    },
     dismissNotificationAsync: async (id: string) => void os.presented.delete(id),
     setNotificationChannelAsync: async () => {},
     setNotificationHandler: () => {},
@@ -238,6 +248,37 @@ describe('[NS-18-R5] typed words length', () => {
     expect(typed.checkTypedDay('2026-02-30', 'Never', today)).toEqual({ ok: false, code: 'typed_day_bad_date' });
     expect(typed.checkTypedDay(today, 'Today', today)).toEqual({ ok: true });
   });
+
+  it('[BL-2247, CPO-101] a day more than a year ahead is refused: today and the 366 days after are kept', () => {
+    expect(typed.TYPED_DAY_HORIZON_DAYS).toBe(367);
+    expect(plus(today, 366)).toBe('2027-11-02');
+    expect(typed.checkTypedDay(plus(today, 92), 'Nursery starts', today)).toEqual({ ok: true });
+    expect(typed.checkTypedDay('2027-11-01', 'Nursery starts', today)).toEqual({ ok: true }); // the same date next year
+    expect(typed.checkTypedDay('2027-11-02', 'Nursery starts', today)).toEqual({ ok: true });
+    expect(typed.checkTypedDay('2027-11-03', 'Nursery starts', today)).toEqual({ ok: false, code: 'typed_day_too_far' });
+    expect(typed.checkTypedDay('2062-11-01', 'Nursery starts', today)).toEqual({ ok: false, code: 'typed_day_too_far' });
+    // Across a leap day: the same date next year is 366 days on, and is kept; the day after it is not.
+    expect(typed.checkTypedDay('2028-03-01', 'Nursery starts', '2027-03-01')).toEqual({ ok: true });
+    expect(typed.checkTypedDay('2028-03-02', 'Nursery starts', '2027-03-01')).toEqual({ ok: false, code: 'typed_day_too_far' });
+    expect(typed.saveTypedDay('2027-11-03', 'Nursery starts', today)).toEqual({ ok: false, code: 'typed_day_too_far' });
+  });
+
+  it('[CPO-101, G-D10] the Add a day picker offers tomorrow to today plus 366, the same last day checkTypedDay keeps', () => {
+    const bounds = typed.typedDayPickerBounds(today);
+    expect(bounds).toEqual({ min: '2026-11-02', max: '2027-11-02' });
+    expect(bounds!.max).toBe(plus(today, typed.TYPED_DAY_HORIZON_DAYS - 1));
+    // The last day the picker offers is kept; the day after it is neither offered nor kept.
+    expect(typed.checkTypedDay(bounds!.max, 'Nursery starts', today)).toEqual({ ok: true });
+    expect(plus(today, 367) > bounds!.max).toBe(true);
+    expect(typed.checkTypedDay(plus(today, 367), 'Nursery starts', today)).toEqual({ ok: false, code: 'typed_day_too_far' });
+    // Today is not offered by the picker, but a today that arrives is still kept (the planner skips it once its time has passed).
+    expect(today < bounds!.min).toBe(true);
+    expect(typed.checkTypedDay(today, 'Nursery starts', today)).toEqual({ ok: true });
+    // Across a leap day, and at a year end.
+    expect(typed.typedDayPickerBounds('2027-03-01')).toEqual({ min: '2027-03-02', max: '2028-03-01' });
+    expect(typed.typedDayPickerBounds('2026-12-31')).toEqual({ min: '2027-01-01', max: '2028-01-01' });
+    expect(typed.typedDayPickerBounds('2026-02-30')).toBeNull();
+  });
 });
 
 describe('typed days on the phone (real store and scheduler)', () => {
@@ -258,6 +299,8 @@ describe('typed days on the phone (real store and scheduler)', () => {
     typed.setTypedDaysBuildForTest(true);
     os.permission = 'granted';
     os.asked = 0;
+    os.presentedReads = 0;
+    os.failScheduledRead = false;
     os.scheduled.clear();
     os.presented.clear();
     store.closeStore();
@@ -298,6 +341,7 @@ describe('typed days on the phone (real store and scheduler)', () => {
     expect(dayNamesOn()).toBe(true);
     store.setSetting(APP_LOCK_KEYS.enabled, 'on');
     expect(dayNamesOn()).toBe(false);
+    // prefs.ts never overwrites it; the next re-plan clears it (BL-1009, test/reminders-named-notes.test.ts).
     expect(store.getSetting('notifications.dayNames')).toBe('on');
   });
 
@@ -320,6 +364,131 @@ describe('typed days on the phone (real store and scheduler)', () => {
     expect(ours()).toHaveLength(1);
     expect(JSON.stringify([...os.scheduled.values()])).not.toContain('zq7canary');
     expect(ours()[0]!.content).toMatchObject({ title: FIXED.title, body: FIXED.body });
+  });
+
+  it('[CPrivO-58] a note scheduled with the words is replaced by the fixed line once names go off, with App lock off', async () => {
+    store.setSetting('notifications.dayNames', 'on');
+    store.setSetting('notifications.lockScreenNames', 'on');
+    typed.saveTypedDay(plus(today(), 2), CANARY, today());
+    await reminders.rescheduleReminders();
+    expect(ours()[0]!.content).toMatchObject({ title: FIXED.title, body: CANARY });
+    reminders.writePrefs({ namesOnLockScreen: false });
+    expect(store.getSetting(APP_LOCK_KEYS.enabled)).toBeNull();
+    expect(dayNamesOn()).toBe(true);
+    await reminders.rescheduleReminders();
+    expect(ours()).toHaveLength(1);
+    expect(JSON.stringify([...os.scheduled.values()])).not.toContain('zq7canary');
+    expect(ours()[0]!.content).toMatchObject({ title: FIXED.title, body: FIXED.body });
+  });
+
+  it('[CPrivO-58] names, day names or App lock going off dismisses a delivered typed-day note with the words, and nothing else', async () => {
+    const shown = (identifier: string, body: string, data: unknown): Req => ({ identifier, content: { title: FIXED.title, body, data } });
+    // Names off and App lock on also take the month note that names a child (FU-11b, test/reminders-named-notes.test.ts).
+    const off: [string, () => void, boolean][] = [
+      ['names off', () => store.setSetting('notifications.lockScreenNames', 'off'), true],
+      ['day names off', () => store.setSetting('notifications.dayNames', 'off'), false],
+      ['App lock on', () => store.setSetting(APP_LOCK_KEYS.enabled, 'on'), true],
+    ];
+    for (const [label, turnOff, namesGo] of off) {
+      store.setSetting('notifications.dayNames', 'on');
+      store.setSetting('notifications.lockScreenNames', 'on');
+      store.setSetting(APP_LOCK_KEYS.enabled, 'off');
+      await reminders.rescheduleReminders();
+      os.presented.clear();
+      const delivered = [
+        shown(`el.typed.${plus(today(), -1)}`, CANARY, { source: 'scribe.reminders', kind: 'typedDay' }),
+        shown(`el.typed.${today()}`, FIXED.body, { source: 'scribe.reminders', kind: 'typedDay' }),
+        shown('el.month.2026-11-01', 'Asha is 8 months', { source: 'scribe.reminders', kind: 'monthAge' }),
+        shown('someone-else', CANARY, { source: 'another.app', kind: 'typedDay' }),
+      ];
+      for (const d of delivered) os.presented.set(d.identifier, d);
+      // While the words may show, a re-plan leaves Notification Center alone.
+      await reminders.rescheduleReminders();
+      expect(os.presented.size, label).toBe(4);
+      turnOff();
+      await reminders.rescheduleReminders();
+      expect([...os.presented.keys()], label).toEqual([`el.typed.${today()}`, ...(namesGo ? [] : ['el.month.2026-11-01']), 'someone-else']);
+    }
+  });
+
+  const shown = (identifier: string, body: string, data?: unknown): Req => ({
+    identifier,
+    content: { title: FIXED.title, body, ...(data === undefined ? {} : { data }) },
+  });
+  const wordsOn = () => {
+    store.setSetting('notifications.dayNames', 'on');
+    store.setSetting('notifications.lockScreenNames', 'on');
+  };
+
+  it('[CPrivO-58] a delivered typed-day note ours by id alone, or by data alone, is dismissed when the words go off', async () => {
+    wordsOn();
+    await reminders.rescheduleReminders();
+    const delivered = [
+      shown(`el.typed.${plus(today(), -1)}`, CANARY), // our typed-day id, no data
+      shown('older-typed-note', CANARY, { source: 'scribe.reminders', kind: 'typedDay' }), // our data, not our id
+      shown('el.month.2026-11-01', reminderCopy.neutral.lockBody), // ours by id, another kind, name-free: stays
+      shown('another-app-note', CANARY, { source: 'another.app', kind: 'typedDay' }), // not ours: stays
+    ];
+    for (const d of delivered) os.presented.set(d.identifier, d);
+    reminders.writePrefs({ namesOnLockScreen: false });
+    await reminders.rescheduleReminders();
+    expect([...os.presented.keys()]).toEqual(['el.month.2026-11-01', 'another-app-note']);
+  });
+
+  it('[CPrivO-58] while the words stay off, later re-plans never read Notification Center again', async () => {
+    wordsOn();
+    typed.saveTypedDay(plus(today(), 2), CANARY, today());
+    await reminders.rescheduleReminders();
+    const readsWhileOn = os.presentedReads;
+    reminders.writePrefs({ namesOnLockScreen: false });
+    await reminders.rescheduleReminders();
+    expect(os.presentedReads).toBe(readsWhileOn + 1);
+    reminders.writePrefs({ time: { hour: 19, minute: 0 } }); // a change that re-plans in full
+    await reminders.rescheduleReminders();
+    await reminders.rescheduleReminders(); // and one that changes nothing
+    expect(os.presentedReads).toBe(readsWhileOn + 1);
+  });
+
+  it('[CPrivO-58] the first apply of a run that starts with the words off dismisses delivered notes with the words', async () => {
+    // A fresh run: the scheduler, the store and the typed days load again, as at launch, over a store with the words off.
+    vi.resetModules();
+    const freshStore = await import('../src/lib/store');
+    const freshTyped = await import('../src/lib/reminders/typed-days');
+    const fresh = await import('../src/lib/reminders/scheduler');
+    const h = nodeDb();
+    try {
+      expect(freshStore.openStore({ open: () => ({ db: h.db, close: () => {} }), now: () => new Date(NOW).toISOString(), newId }).ok).toBe(true);
+      freshTyped.setTypedDaysBuildForTest(true);
+      const delivered = shown(`el.typed.${plus(today(), -1)}`, CANARY, { source: 'scribe.reminders', kind: 'typedDay' });
+      os.presented.set(delivered.identifier, delivered);
+      expect(await fresh.rescheduleReminders()).toEqual({ ok: true });
+      expect([...os.presented.keys()]).toEqual([]);
+      expect(os.presentedReads).toBe(1);
+    } finally {
+      freshTyped.setTypedDaysBuildForTest(null);
+      freshStore.closeStore();
+      h.close();
+    }
+  });
+
+  it('[CPrivO-58] a re-plan that fails after the words go off settles again: a note with the words that fires meanwhile is dismissed', async () => {
+    wordsOn();
+    const day = plus(today(), 2);
+    typed.saveTypedDay(day, CANARY, today());
+    await reminders.rescheduleReminders();
+    expect(os.scheduled.get(`el.typed.${day}`)!.content.body).toBe(CANARY);
+    reminders.writePrefs({ namesOnLockScreen: false });
+    os.failScheduledRead = true;
+    const readsBefore = os.presentedReads;
+    expect(await reminders.rescheduleReminders()).toEqual({ ok: false });
+    expect(os.presentedReads).toBe(readsBefore + 1); // the dismissal ran in the failed pass
+    // The plan never reached iOS, so the note with the words is still scheduled, and it fires.
+    expect(os.scheduled.get(`el.typed.${day}`)!.content.body).toBe(CANARY);
+    os.presented.set(`el.typed.${day}`, os.scheduled.get(`el.typed.${day}`)!);
+    os.scheduled.delete(`el.typed.${day}`);
+    os.failScheduledRead = false;
+    expect(await reminders.rescheduleReminders()).toEqual({ ok: true });
+    expect([...os.presented.keys()]).toEqual([]);
   });
 
   it('the build switch off plans no typed day and cancels a pending one; the words stay on the phone', async () => {
@@ -366,7 +535,7 @@ describe('typed days on the phone (real store and scheduler)', () => {
   it('[NS-18-R6] account deletion ends the session through the same sign-out, so it clears typed days the same way (source)', () => {
     const src = (rel: string) => readFileSync(join(__dirname, '..', 'src', rel), 'utf8');
     expect(src('lib/account-deletion/use-account-deletion.ts')).toContain('signOut: auth.signOut');
-    expect(src('lib/reminders/session.ts')).toMatch(/for \(const key of REMINDER_SETTING_KEYS\) deleteSetting\(key\);\s*clearTypedDays\(\);/);
+    expect(src('lib/reminders/session.ts')).toMatch(/for \(const key of REMINDER_SETTING_KEYS\) deleteSetting\(key\);\s*\} catch \{[^}]*\}\s*try \{\s*clearTypedDays\(\);/);
   });
 
   it('[NS-18-R7] typed words do not linger: kept on the day, gone the day after, at the next plan', async () => {

@@ -3,9 +3,10 @@
  * S26, S36; 5.8 rows 5 and 7; proposals/book-page.md, the Book page redesign).
  * Benchmarks (docs/design/BENCHMARK.md, "Screens"; book-page.md 2): Day One and Apple Journal (the entry is the
  * object), Airbnb (card restraint), Calm and Headspace (one warm focal point).
- * - The cover band is the one lit object: "Asha's book", the age in words, Read together full width, the gear on the
- *   title row (CoverBand). It scrolls under a material bar that fades in with the inline title, the Months button,
- *   the gear and the compact month at the top of the list (the sticky header). Reduce Motion: the bar switches, no
+ * - The cover band is the one lit object: "Asha's book", the age in words, Read together full width, and on the
+ *   title row Go to a month and More for this book (CoverBand; NS-22 fixed order, BL-938; no gear, Settings is Me).
+ *   It scrolls under a material bar that fades in with the inline title, the Months button, More for this book and
+ *   the compact month at the top of the list (the sticky header). Reduce Motion: the bar switches, no
  *   fade. Reduce Transparency and Increase Contrast: the bar is solid (BlurSurface).
  * - Months are chapters: a typographic heading, "This month" on the current one only (MonthOpener). No explainer
  *   box, no counts of gaps; the count line lives in the Months sheet, which lists only months with letters.
@@ -18,7 +19,7 @@
  * puts it back with the wash (S36). Lamp: the still `book` scene, sharing the tabs' light.
  */
 import { Redirect, router, useFocusEffect, useLocalSearchParams, useNavigation } from 'expo-router';
-import { GearSixIcon } from 'phosphor-react-native/src/icons/GearSix';
+import { DotsThreeIcon } from 'phosphor-react-native/src/icons/DotsThree';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { SectionList, View } from 'react-native';
 import Animated, {
@@ -57,10 +58,11 @@ import { downloadingLine } from '@/lib/models/speech-download.logic';
 import { planFor } from '@/lib/models/speech-packs';
 import { springConfig, useMotion } from '@/lib/motion';
 import { isReadItBack } from '@/lib/read-it-back';
-import { deleteEntry, getSetting, listBookEntries, setSetting, subscribe, todayISO, undeleteEntry, type Entry } from '@/lib/store';
+import { bookArrivals, bookOutline, deleteEntry, getEntry, getSetting, listBookRange, setSetting, subscribe, todayISO, undeleteEntry, type Entry } from '@/lib/store';
 import { languageFor } from '@/lib/transcription-queue';
 import { useSpeechDownload, useWordsJob } from '@/lib/transcription-queue/use-words';
 import { bookHandoff, createArrivalGate, watchBook, firstBookViewThisSession, firstSeen, parseSeen, secondFreeOnArrival, withLeaving } from '@/components/book/book.logic';
+import { BOOK_PAGE, arrivalReach, createBookPages, monthsFromOutline } from '@/components/book/book-pages.logic';
 import { bookChapters, openerOf, type Chapter } from '@/components/book/chapters';
 import { BookRow, LetterCard } from '@/components/book/letter-card';
 import { letterWords } from '@/components/book/letter-words.logic';
@@ -76,7 +78,10 @@ import { photosPausedNow } from '@/lib/photos/pause';
 import { usePhotosLens } from '@/lib/photos/hooks';
 import { EndOfBook } from '@/components/book/end-of-book';
 import { MonthsSheet } from '@/components/book/months-sheet';
+import { BookMenu } from '@/components/book/book-menu';
+import { bookMenuHint } from '@/components/book/book-menu.logic';
 import { monthsHintFor, readTheYearOn, yearRows } from '@/components/book/read-year.logic';
+import { monthStarts } from '@/components/book/read-from-here.logic';
 import { QuietDayRow } from '@/components/book/quiet-day-row';
 import { isQuietMark, readableInBook } from '@/components/book/quiet-day.logic';
 import { isOwnEntry } from '@/components/child/child-store';
@@ -100,10 +105,17 @@ export default function Book() {
   const params = useLocalSearchParams<{ arrived?: string; secondFree?: string }>();
   // This book's letters are read in the initialiser, so the first frame is the book and never the empty-book state
   // (a Book that mounts with `arrived` has to find its card on that first look). `read.childId` says whose letters
-  // these are, so the arrival waits for the right book.
-  const [read, setRead] = useState(() => ({ childId: active?.id ?? null, entries: active ? listBookEntries(active.id) : [] }));
+  // these are, so the arrival waits for the right book. The read is one chapter of rows (BL-2225, PRD 7.1): the next
+  // is read as the reader scrolls to it, an arrived letter dated back is read down to its day, and the whole book only
+  // for what needs it (the Months sheet, the Photos lens). `bookArrivals` tells a letter synced in below the pages
+  // held from the rows that were there, so it still washes when its page is read.
+  const [pages] = useState(() => createBookPages(listBookRange, BOOK_PAGE, bookArrivals));
+  const [read, setRead] = useState(() => ({ childId: active?.id ?? null, entries: active ? pages.first(active.id) : [] }));
   const entries = read.entries;
-  const loaded = read.childId === (active?.id ?? null);
+  const bookRead = read.childId === (active?.id ?? null);
+  // `pages` moves its floor just before the setRead that carries the rows, or inside the updater that computes them
+  // (watchBook's reread calls `first` on a child switch), so this render sees the floor its rows were read to.
+  const done = pages.done(active?.id ?? null);
   const leaving = useSyncExternalStore(bookHandoff.subscribe, bookHandoff.get, bookHandoff.get);
   const [washes, setWashes] = useState<Record<string, number>>({});
   const behind = useHiddenBehindCardPage();
@@ -114,6 +126,9 @@ export default function Book() {
   // The Months sheet, the chapter at the top of the list (the bar's compact month), whether the bar is up (its
   // buttons take touches and VoiceOver only then), and the list's cross-fade for a jump to a month.
   const [monthsOpen, setMonthsOpen] = useState(false);
+  // More for this book (NS-22-R3): Quiet and Hide, within 2 taps of the Book.
+  const [menuOpen, setMenuOpen] = useState(false);
+  const closeMenu = useCallback(() => setMenuOpen(false), []);
   const [topKey, setTopKey] = useState<string | null>(null);
   const [barUp, setBarUp] = useState(false);
   const listFade = useSharedValue(1);
@@ -157,7 +172,7 @@ export default function Book() {
     if (!active) return;
     // Subscribe, then read once more and keep that read only if it differs from the initialiser's: a change between the
     // initialiser's read and this subscribe is picked up at once (BL-1428).
-    return watchBook({ childId: active.id, read: listBookEntries, subscribe, set: setRead });
+    return watchBook({ childId: active.id, read: pages.reread, subscribe, set: setRead });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active?.id]);
 
@@ -165,8 +180,27 @@ export default function Book() {
   const shown = useMemo(() => (active ? withLeaving(entries, leaving, active.id) : []), [entries, leaving, active]);
   const chapters = useMemo(() => (active ? bookChapters(shown, active, today) : []), [shown, active, today]);
   const rows = useMemo(() => monthRows(chapters), [chapters]);
-  // Read a year together (NS-24, BL-947): year rows in Go to a month, behind EXPO_PUBLIC_READ_THE_YEAR.
-  const years = useMemo(() => (active && readTheYearOn(process.env.EXPO_PUBLIC_READ_THE_YEAR) ? yearRows(entries, active, today) : []), [entries, active, today]);
+  // Read a year together (NS-24, BL-947): year rows in Go to a month, behind EXPO_PUBLIC_READ_THE_YEAR. The sheet opens
+  // on the whole book (holdWholeBook), so its rows are the whole book's.
+  const yearsOn = readTheYearOn(process.env.EXPO_PUBLIC_READ_THE_YEAR);
+  const years = useMemo(() => (active && yearsOn ? yearRows(entries, active, today) : []), [entries, active, today, yearsOn]);
+  // While older pages are unread, the Months button and Read together still answer for the whole book: one aggregate
+  // row of dates and a flag, never words (BL-2225).
+  const outline = useMemo(() => (active && !done ? bookOutline(active.id) : null), [active, done, entries]);
+  const holdWholeBook = useCallback(() => {
+    if (!active || !bookRead || pages.done(active.id)) return;
+    setRead({ childId: active.id, entries: pages.all(active.id) });
+  }, [active, bookRead, pages]);
+  // The page joins what is held when React applies it, so a store change queued in the same tick is kept.
+  const readMore = useCallback(() => {
+    if (!active || !bookRead) return;
+    const id = active.id;
+    const join = pages.more(id);
+    if (join) setRead((held) => (held.childId === id ? { childId: id, entries: join(held.entries) } : held));
+  }, [active, bookRead, pages]);
+  // Read from here (BL-1792): each month's first playable letter, behind the same flag; a month without one has no control.
+  // The sheet opens on the whole book (holdWholeBook), so `chapters` is the whole book's whenever the sheet shows these.
+  const starts = useMemo(() => (yearsOn ? monthStarts(chapters) : undefined), [chapters, yearsOn]);
   const readBack = useMemo(() => new Set(entries.filter((e) => e.captureMode !== 'typed' && isReadItBack(e.id)).map((e) => e.id)), [entries]);
 
   const wash = useCallback((ids: string[]) => {
@@ -179,16 +213,31 @@ export default function Book() {
   useEffect(() => {
     if (!active || entries.length === 0) return;
     const raw = getSetting(SEEN_KEY);
-    const next = firstSeen(entries, (e) => isOwnEntry(e as Entry), parseSeen(raw));
+    // Not the older pages the reader scrolls to (BL-2225): the seen list starts from the first page, so a page read
+    // later would wash every letter of theirs on it. A letter that came into the store since this book was last read
+    // (synced in by the other parent, on any day, at launch or while another book was on screen) is not an older page:
+    // it washes once when it is read, as the whole read did.
+    const next = firstSeen(entries.filter((e) => !pages.olderPage(e.id)), (e) => isOwnEntry(e as Entry), parseSeen(raw));
     wash(next.wash);
     const value = JSON.stringify(next.seen);
     if (value !== raw) setSetting(SEEN_KEY, value);
-  }, [entries, active, wash]);
+    // The book's mark is kept after the seen list, so a letter it passes is on that list or was never news.
+    const keep = pages.keepMark(active.id);
+    if (keep !== null) bookArrivals.keep(active.id, keep);
+  }, [entries, active, wash, pages]);
 
   // A kept letter arrives (5.8 row 5, P4 sets `arrived`): position the list on it under its opener at once, then, when
   // the Book is uncovered (Review dissolves away over it), wash it once and clear the param, so Back and tab taps
   // never replay it. The param stays until this book's letters are read and the card is found (P5 critics' pass, S1):
   // a Book that mounts with it, which is every first letter, must not lose the wash.
+  // The arrived card may be older than the pages held (a letter dated back, BL-2225): read down to its day, then look.
+  const reachDay = bookRead && active ? arrivalReach({ param: params.arrived, sections: chapters, childId: active.id, lookup: getEntry, holds: (day) => pages.holds(active.id, day) }) : null;
+  const loaded = bookRead && reachDay === null;
+  useEffect(() => {
+    if (!active || !reachDay) return;
+    const rows = pages.reach(active.id, reachDay);
+    if (rows) setRead({ childId: active.id, entries: rows });
+  }, [active, reachDay, pages]);
   const pendingScroll = useRef<{ sectionIndex: number; itemIndex: number } | null>(null);
   const scrollToArrival = useCallback(() => {
     const at = pendingScroll.current;
@@ -355,6 +404,11 @@ export default function Book() {
   useEffect(() => {
     if (params.arrived || !lensOn) setLensMode('months');
   }, [params.arrived, lensOn]);
+  // The Photos lens is the whole book's pictures: a page with none adds no rows, so the list would never grow to ask
+  // for the next one (onEndReached fires once per content length). It holds the whole book (BL-2225).
+  useEffect(() => {
+    if (showPhotos) holdWholeBook();
+  }, [showPhotos, holdWholeBook]);
   // Both lenses are the one SectionList below with different sections, so the header and its lens row stay mounted
   // across the switch and VoiceOver keeps its place on the option just chosen (NS-33-R3).
   const sections = useMemo(() => (showPhotos ? photoChapters(chapters, lens.photos) : chapters), [showPhotos, chapters, lens.photos]);
@@ -384,14 +438,22 @@ export default function Book() {
   for (const ch of chapters) for (const e of ch.data) indexOf.set(e.id, n++);
   const entering = (id: string) => (stagger ? enter(indexOf.get(id) ?? 99) : undefined);
 
-  const canRead = readableInBook(entries).length > 0;
+  const canRead = readableInBook(entries).length > 0 || !!outline?.readable;
   // Months goes to a month of the whole Book, so it is not offered while Photos shows. While the lens row is there its
   // name differs from the lens option "Months" (Voice Control, NS-01-R20e): a PROPOSED key for the founder.
   const months =
-    !showPhotos && showsMonthsButton(rows)
-      ? { label: lensOn ? photos.book.lens.monthsButton : bookCopy.monthsButton, hint: monthsHintFor(years.length > 0, bookCopy.monthsHint), onPress: () => setMonthsOpen(true) }
+    !showPhotos && (outline ? monthsFromOutline(outline, active) : showsMonthsButton(rows))
+      ? {
+          label: lensOn ? photos.book.lens.monthsButton : bookCopy.monthsButton,
+          hint: monthsHintFor(outline ? yearsOn && outline.readable : years.length > 0, bookCopy.monthsHint),
+          onPress: () => {
+            holdWholeBook();
+            setMonthsOpen(true);
+          },
+        }
       : null;
-  const openSettings = () => router.push('/settings');
+  // The end control (NS-22-R3): the gear has left the Book; Settings is Me (R6).
+  const more = { label: copy.book.menu.label, hint: bookMenuHint(children.length), onPress: () => setMenuOpen(true) };
   const header = (
     <Settle run={firstView && !params.arrived} reduced={reduced}>
       <View className="px-5 pb-2" style={{ paddingTop: insets.top + 4 }}>
@@ -402,12 +464,21 @@ export default function Book() {
           age={coverAge(active, today)}
           switcher={children.length > 1 ? <ChildSwitcher /> : null}
           readTogether={canRead ? { label: copy.readTogether.title, hint: fill(copy.readTogether.subtitle, { child }), onPress: () => router.push({ pathname: '/read-together', params: { childId: active.id } }) } : null}
+          lens={
+            // The lens switch (design spec 01 section 5.1): under the cover band and above the chapters, Months and Photos,
+            // shown only while a kept, open letter has a picture (NS-01-R10). Before Go to a month in the tree (NS-22).
+            lensOn ? (
+              <View className="pt-2">
+                <LensRow mode={lensMode} onChange={setLensMode} />
+              </View>
+            ) : null
+          }
           months={chapters.length > 0 ? months : null}
-          settings={{ label: copy.settings.title, onPress: openSettings }}
+          more={more}
         />
         {/* The arrival line (NX-36-S17 2.3): plain text above the first chapter, callout, muted, 12 pt below; not a card,
-            no icon, no button, no dismiss, no line limit. VoiceOver reaches it after the cover band above (the title, Read
-            together, Months, Settings) and before the list. */}
+            no icon, no button, no dismiss, no line limit. VoiceOver reaches it after the header above (the title, Read
+            together, the lens choice, Go to a month, More for this book) and before the list. */}
         {arrivalLine ? (
           <Text variant="callout" tone="muted" style={{ marginBottom: tokens.space[3] }} testID="book.arrivalLine">
             {authCopy.newPhone.arrivedPlain}
@@ -421,20 +492,13 @@ export default function Book() {
             <Button label={authCopy.newPhone.recordingsElsewhereDismiss} variant="quiet" size="sm" onPress={dismissBackupLine} />
           </View>
         ) : null}
-        {/* The lens switch (design spec 01 section 5.1): under the cover band and above the chapters, Months and Photos,
-            shown only while a kept, open letter has a picture (NS-01-R10). */}
-        {lensOn ? (
-          <View className="pt-2">
-            <LensRow mode={lensMode} onChange={setLensMode} />
-          </View>
-        ) : null}
         {/* P8c (S62): <RestoreLine /> from components/backup/restore-line.tsx sits here, above the first opener, while
             recordings come back to a new phone. It lands with P8c's file. */}
       </View>
     </Settle>
   );
 
-  // The inline bar after scroll (book-page.md 2): the title, Months and the gear, then the compact month at the top of
+  // The inline bar after scroll (book-page.md 2): the title, Go to a month and More for this book, then the compact month at the top of
   // the list, which wraps and never truncates. It cross-fades in with the scroll; while it is out, nothing in it takes a
   // touch or is read (the band is in view with the same buttons).
   const compact = compactMonth(sections, topKey ?? sections[0]?.key ?? null); // the list on screen, so the bar's month is one of its sections (N4)
@@ -453,7 +517,7 @@ export default function Book() {
             {title}
           </Text>
           {months ? <Button variant="quiet" size="sm" label={months.label} accessibilityHint={months.hint} onPress={months.onPress} testID="book.bar.months" /> : null}
-          <IconButton icon={GearSixIcon} label={copy.settings.title} onPress={openSettings} className="-mr-2" testID="book.bar.settings" />
+          <IconButton icon={DotsThreeIcon} label={more.label} accessibilityHint={more.hint} onPress={more.onPress} className="-mr-2" testID="book.bar.more" />
         </View>
         {compact ? (
           <View accessible accessibilityRole="header" accessibilityLabel={compact.a11yLabel} className="flex-row flex-wrap items-baseline gap-x-3" testID="book.bar.month">
@@ -494,7 +558,9 @@ export default function Book() {
               sections={sections}
               keyExtractor={(e: Entry) => e.id}
               ListHeaderComponent={header}
-              ListFooterComponent={EndOfBook}
+              ListFooterComponent={done ? EndOfBook : null}
+              onEndReached={readMore}
+              onEndReachedThreshold={1}
               onViewableItemsChanged={onViewableItemsChanged}
               stickySectionHeadersEnabled={false}
               contentContainerStyle={{ paddingBottom: 40 }}
@@ -534,10 +600,12 @@ export default function Book() {
             />
             </Animated.View>
             {topBar}
-            <MonthsSheet open={monthsOpen && !showPhotos} rows={rows} onClose={() => setMonthsOpen(false)} onChoose={jumpTo} years={years} onChooseYear={(y) => { setMonthsOpen(false); router.push({ pathname: '/read-together', params: { childId: active.id, year: y.key } }); }} />
+            <MonthsSheet open={monthsOpen && !showPhotos} rows={rows} onClose={() => setMonthsOpen(false)} onChoose={jumpTo} years={years} onChooseYear={(y) => { setMonthsOpen(false); router.push({ pathname: '/read-together', params: { childId: active.id, year: y.key } }); }} starts={starts} onReadFrom={(from) => { setMonthsOpen(false); router.push({ pathname: '/read-together', params: { childId: active.id, from } }); }} />
           </>
         )}
       </Animated.View>
+      {/* Empty or not: Quiet and Hide apply to a book with no letters too (B-S01.empty). */}
+      <BookMenu open={menuOpen} child={active} books={children.length} onClose={closeMenu} />
     </View>
   );
 }

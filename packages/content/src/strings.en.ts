@@ -206,6 +206,18 @@ export const en = {
       body: "Say one thing about {child} today. That is a letter.",
       cta: "Write the first one",
     },
+
+    // BL-1657 (wired by BL-2144): the calm card when making the book fails at the finish step. What happened, then
+    // what's still fine, then one way on. "Still here" and not "on this phone": the answers stay on the screen, while
+    // keeping the first-run draft can itself fail quietly (onboarding.tsx). No {child}: with twins the line would need
+    // "books". While the card shows it takes the place of `finish.title` and `finish.body`, so the screen never says
+    // the book is open and not open at once (CDesO-52's placement condition for BL-2144).
+    // Exec reading CDesO-52 (BL-1657): approved as written.
+    finishRetry: {
+      title: "The book isn't open yet",
+      body: "Everything you typed is still here.",
+      tryAgainButton: "Try again",
+    },
   },
 
   tonight: {
@@ -572,6 +584,12 @@ export const en = {
       noName: "Year {n}",
       rowA11y: "Opens Read together at the first letter of this year.",
     },
+    // PROPOSED (BL-938, NS-22-R3; B-S01, B-S02): the Book header's end control and its sheet title. The hint is given
+    // only when the menu holds Hide (two or more books); with one book the menu holds Quiet only.
+    menu: {
+      label: "More for this book",
+      labelA11y: "Quiet or hide this book.",
+    },
     // v1.0 makes no notes (S26).
     chapterSubtitleOne: "1 letter",
     chapterLetters: "{count} letters",
@@ -688,6 +706,11 @@ export const en = {
     // PROPOSED (BL-947, NS-24): {label} is the year row's filled name, "Asha's first year". Before You has its own line.
     endOfYear: "That was {label}.",
     endOfBefore: "That was every letter from Before You.",
+    // PROPOSED (BL-1792, spec 13 section 5): "Read from here" on a letter page and on each month in Go to a month.
+    // The hints say where reading starts, in plain words, with no count. Not shown until the feature is on.
+    fromHere: "Read from here",
+    fromHereLetterA11y: "Opens Read together at this letter.",
+    fromHereMonthA11y: "Opens Read together at the first letter of this month.",
     endOfBook: "That's every letter so far.",
     againButton: "Read it again",
     nextMonthButton: "On to Month {month}",
@@ -989,8 +1012,8 @@ export const en = {
       // F17 6.2 F step 3: speech stays, it holds nothing of the person's.
       speechStays: "Your spoken language stays ready, because it holds nothing of yours. You can remove it in Storage.",
       onThisPhone: "This happens on this phone only. Nothing is sent anywhere.",
-      // Privacy Review A on #520 and the council of 8 Nov: the same facts the deletion page states (pages.en.ts, "What
-      // stays"). Read straight after the body; names exports because the screen itself offers "Save a copy first?".
+      // Privacy Review A on #520 and the council of 8 Nov: the same facts the deletion page stated ("What stays", in
+      // pages.en.ts until BL-556 removed it). Read straight after the body; names exports because the screen itself offers "Save a copy first?".
       backups: "Exports you already saved, and backups of this phone such as iCloud Backup, are not changed.",
       // Council on #520 (founder decision, 8 Nov): the account-deletion screen's Plus line (features/account-deletion.en.ts
       // subscription.body) with this screen's own first words. Store build only, and only while Plus will renew
@@ -1057,6 +1080,9 @@ export const en = {
       // PROPOSED (BL-389): "like" so the line does not read as the full list of what is sent (the registry has more than screens). Needs an exec-team reading (D-172).
       analyticsHelp: "How you use the app, like which screens you open. Never your letters, recordings or anyone's names.",
       analyticsOffNote: "Turning this off stops sharing right away. Nothing else changes.",
+      // Test builds only (BL-1250, CPrivO-61): never shown in the App Store build, and only where usage can be sent.
+      testerLabel: "Team test phone",
+      testerHelp: "Test builds only. Marks this phone's usage counts as the {app} team's own, so they stay out of the totals.",
       sensitiveLabel: "Sync across your phones",
       // Names the health category, as Washington and Connecticut consent requires (lawyer-2 H4, CHD policy HN-4).
       // D-128: build 2 has no withdrawal control yet, so the footer promises none. It returns before anyone outside the family signs in.
@@ -1200,7 +1226,7 @@ export const en = {
       offLabel: "Turn Quiet off",
       quietedToast: "{child}'s book is quiet for you.",
       offToast: "Quiet is off for {child}'s book.",
-      saveFailed: "That did not save. {child}'s book is as it was.",
+      saveFailed: "That did not save, so {child}'s book is as it was.",
     },
     sharing: {
       pickerTitle: "Which books?",
