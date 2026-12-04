@@ -168,7 +168,7 @@ export interface ReviewWriter {
 
 /**
  * Review's writer. `write` takes a patch and stores it on the draft with `base` (store.setDraftReview), in one
- * statement. A failed write never reaches the screen: the choices are still on screen and are written again later.
+ * statement. A failed write takes nothing off the screen: the choices stay there and are written again later.
  *
  * Typed words (F06-REQ-036, F04-REQ-011; the same shape as Write's autosave, write-session.logic.ts): the first change
  * after a write arms one timer, later changes do not move it, and when it fires it writes the newest words, not the
@@ -187,16 +187,24 @@ export interface ReviewWriter {
  *
  * `settled` is called once when, after a write threw, a later write leaves nothing waiting: review.tsx takes away its
  * "Not saved yet" line then, as Write's goes at its next good save. It is never called in ordinary saving.
+ *
+ * `unsettled` is its twin (BL-2381): called when a write throws and no earlier throw is still owed its `settled`, so
+ * the two strictly take turns, `unsettled` first. A write that throws again before `settled` (a disk that stays full)
+ * calls nothing more. Every write counts alike: a put-back, the view, the typed-words timer and flush. review.tsx shows
+ * "Not saved yet" then, at once, as Write shows its line on a write that did not go through, so a change taken back (the
+ * first view chosen again, a put-back undone) that could not be written never leaves Close saying "Saved on this
+ * phone". It is never called in ordinary saving or for a refusal.
  */
 export function reviewWriter(
   write: (patch: ReviewPatch) => void,
   delayMs = TYPED_WRITE_DEBOUNCE_MS,
   timers: Timers = realTimers,
   settled: () => void = () => {},
+  unsettled: () => void = () => {},
 ): ReviewWriter {
   // The newest value of each part not yet on the draft; a part is absent when it does not wait.
   const waiting: ReviewPatch = {};
-  // A write threw and something has waited since (settled is owed).
+  // A write threw and something has waited since (settled is owed; unsettled has been called).
   let failed = false;
   let handle: unknown = null;
   const disarm = () => {
@@ -218,7 +226,10 @@ export function reviewWriter(
       write(patch);
     } catch {
       // Kept on screen and kept waiting; written again with the next change, Done, Close or unmount.
-      failed = true;
+      if (!failed) {
+        failed = true;
+        unsettled();
+      }
       return;
     }
     // write is synchronous, so nothing newer arrived while it ran: what it carried is what waited.

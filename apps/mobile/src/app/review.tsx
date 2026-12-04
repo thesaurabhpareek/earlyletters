@@ -283,8 +283,8 @@ export default function Review() {
   // How many fixes the machine proposed for this letter (the view control and the zero wordings read it).
   const [proposed, setProposed] = useState(0);
   const [editing, setEditing] = useState(false);
-  // Close, or a hold at Keep, found words, put-backs or the view on screen that could not be written to the draft (BL-377,
-  // BL-2374, BL-2375): Review stays, and says so.
+  // Words, put-backs or the view on screen could not be written to the draft (BL-377, BL-2374, BL-2375, BL-2381): shown
+  // as soon as a write fails, and when Close, Android's back or Keep finds them still not written and Review stays.
   const [notSaved, setNotSaved] = useState(false);
   const [userText, setUserText] = useState<string | null>(mounted.userText);
   const [wordsArrived, setWordsArrived] = useState(false);
@@ -335,14 +335,31 @@ export default function Review() {
   // when the app leaves the foreground, at Done and at Close.
   // Sample words (development builds) are never saved, so nothing is stored for them either.
   // A write that threw keeps what it carried (words, put-backs, the view) waiting for the next change, Done or Close
-  // (BL-377, BL-2374). The last argument runs only when a later write leaves nothing waiting after such a throw: a "Not
-  // saved yet" from an earlier Close goes then, as Write's goes at its next good save. Ordinary saving never calls it.
+  // (BL-377, BL-2374). The last two arguments run only around such a throw, never in ordinary saving: the first throw
+  // shows "Not saved yet" at once (BL-2381), as Write shows its line when a write does not go through, so a change taken
+  // back that could not be written never leaves Close's hint saying saved; once a later write leaves nothing waiting,
+  // the line goes, as Write's goes at its next good save.
   const persist = useRef({ base: wordsBase(raw), on: !!draftId && !later && !isSample });
   persist.current = { base: wordsBase(raw), on: !!draftId && !later && !isSample };
+  // "Not saved yet" is said to VoiceOver once for each thing that brings it (Android's live region reads the line): a
+  // write that failed, or a Close, Android back or Keep that it holds. A hold whose own write is the one that failed is
+  // one thing, said once. Keep's write before the save says nothing (`keepWriting`): a kept letter takes its words
+  // from the screen, and a hold or a save that did not work says its own line.
+  const notSavedSaid = useRef(false);
+  const keepWriting = useRef(false);
+  const showNotSaved = useCallback(() => {
+    setNotSaved(true);
+    if (notSavedSaid.current || keepWriting.current) return;
+    notSavedSaid.current = true;
+    announce(copy.write.notSaved);
+  }, []);
   const [writer] = useState(() =>
     reviewWriter((patch) => {
       if (draftId && persist.current.on) setDraftReview(draftId, persist.current.base, patch);
-    }, TYPED_WRITE_DEBOUNCE_MS, undefined, () => setNotSaved(false)),
+    }, TYPED_WRITE_DEBOUNCE_MS, undefined, () => setNotSaved(false), () => {
+      notSavedSaid.current = false;
+      showNotSaved();
+    }),
   );
   useEffect(() => {
     const sub = AppState.addEventListener('change', (s) => {
@@ -370,11 +387,11 @@ export default function Review() {
   // Done or change writes it again. Every change is on the draft within 300 ms, so in every other case Close just leaves.
   // Held (true) when what is on screen is still not on the draft after writing it now.
   const holdUnsaved = useCallback(() => {
+    notSavedSaid.current = false;
     if (writer.flush()) return false;
-    setNotSaved(true);
-    announce(copy.write.notSaved);
+    showNotSaved();
     return true;
-  }, [writer]);
+  }, [writer, showNotSaved]);
   const close = () => {
     if (!holdUnsaved()) router.back();
   };
@@ -676,7 +693,9 @@ export default function Review() {
     heldInBook.current = inBook;
     // The words on screen go to the draft before Keep: a kept letter takes them from the screen; a held one keeps only
     // what is on the draft, so each hold asks again and stays on Review if they are still not there (BL-2375).
+    keepWriting.current = true;
     writer.flush();
+    keepWriting.current = false;
     player.pause();
     // Out of playback, as togglePlay does: announcements wait while a recording plays (lib/a11y), so the saved
     // moment's sentence would otherwise be held until the Book (#289 lens B, S6).
@@ -1092,7 +1111,8 @@ export default function Review() {
           ) : null
         }
       />
-      {/* Close found the person's choices not yet on this phone (BL-377, BL-2374): Review stayed, and says so in Write's words. */}
+      {/* The person's choices are not yet on this phone, in Write's words: shown as soon as a write fails (BL-2381), and
+          when Close, Android's back or Keep holds Review for them (BL-377, BL-2374, BL-2375). */}
       {notSaved ? (
         <View className="flex-row items-center gap-1.5 px-5 pb-1" accessibilityLiveRegion="polite" testID="review.notSaved">
           <WarningCircleIcon size={14} color={c.textMuted} weight="bold" />

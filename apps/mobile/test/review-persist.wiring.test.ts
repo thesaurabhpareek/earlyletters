@@ -38,7 +38,7 @@ describe('[F04-REQ-011] review.tsx flushes typed words at once', () => {
   it('at Close, before going back', () => {
     expect(review).toMatch(/onClose=\{close\}/);
     expect(review).toMatch(/const close = \(\) => \{\s*if \(!holdUnsaved\(\)\) router\.back\(\);\s*\};/);
-    expect(review).toMatch(/const holdUnsaved = useCallback\(\(\) => \{\s*if \(writer\.flush\(\)\) return false;/);
+    expect(review).toMatch(/const holdUnsaved = useCallback\(\(\) => \{\s*notSavedSaid\.current = false;\s*if \(writer\.flush\(\)\) return false;/);
   });
 
   it('at Keep, before the gate and the save', () => {
@@ -60,7 +60,8 @@ describe('[BL-377] Close keeps the words the person changed', () => {
   const hold = review.slice(review.indexOf('const holdUnsaved = useCallback('), review.indexOf('const close = () =>'));
 
   it('words that could not be written keep Review open and say "Not saved yet", in Write\'s words', () => {
-    expect(hold).toMatch(/if \(writer\.flush\(\)\) return false;\s*setNotSaved\(true\);\s*announce\(copy\.write\.notSaved\);\s*return true;/);
+    expect(hold).toMatch(/if \(writer\.flush\(\)\) return false;\s*showNotSaved\(\);\s*return true;/);
+    expect(review).toMatch(/const showNotSaved = useCallback\(\(\) => \{\s*setNotSaved\(true\);[\s\S]{0,200}announce\(copy\.write\.notSaved\);\s*\}, \[\]\);/);
     expect(hold).not.toMatch(/router\./);
     expect(review).toMatch(/\{notSaved \? \([\s\S]{0,300}testID="review\.notSaved"[\s\S]{0,300}\{copy\.write\.notSaved\}/);
   });
@@ -77,7 +78,7 @@ describe('[BL-377] Close keeps the words the person changed', () => {
 describe('[BL-2374] put-backs and the view are held at Close like words, and the line goes once all is written', () => {
   it('the writer clears "Not saved yet" when a later write leaves nothing waiting, and does nothing else there', () => {
     expect(review).toMatch(
-      /reviewWriter\(\(patch\) => \{\s*if \(draftId && persist\.current\.on\) setDraftReview\(draftId, persist\.current\.base, patch\);\s*\}, TYPED_WRITE_DEBOUNCE_MS, undefined, \(\) => setNotSaved\(false\)\),/,
+      /reviewWriter\(\(patch\) => \{\s*if \(draftId && persist\.current\.on\) setDraftReview\(draftId, persist\.current\.base, patch\);\s*\}, TYPED_WRITE_DEBOUNCE_MS, undefined, \(\) => setNotSaved\(false\), \(\) => \{/,
     );
     // Put-backs and the view reach the store only through that writer, which Close flushes.
     expect(review.match(/setDraftReview\(/g)).toHaveLength(1);
@@ -104,7 +105,7 @@ describe('[BL-2375] "Keep it here for now" holds Review, like Close, while what 
 
   it('the same hold as Close: holdUnsaved sets "Not saved yet" and announces it, and never navigates', () => {
     const hold = review.slice(review.indexOf('const holdUnsaved = useCallback('), review.indexOf('const close = () =>'));
-    expect(hold).toMatch(/setNotSaved\(true\);\s*announce\(copy\.write\.notSaved\);/);
+    expect(hold).toMatch(/showNotSaved\(\);/);
     expect(hold).not.toMatch(/router\.|toast\./);
   });
 });
@@ -122,5 +123,45 @@ describe('[BL-2376] Close\'s VoiceOver hint never says "Saved on this phone" whi
 
   it('no other words stand in for it: the hint is the saved line or nothing', () => {
     expect(hint![1].match(/\b\w*[cC]opy(?:\.\w+)+/g)).toEqual(['pendingCopy.write.savedOnPhone']);
+  });
+});
+
+describe('[BL-2381] a write that fails shows "Not saved yet" at once, said once, by the same path a hold uses', () => {
+  const show = review.slice(review.indexOf('const showNotSaved = useCallback('), review.indexOf('const [writer] = useState('));
+  const writerArgs = review.slice(review.indexOf('reviewWriter((patch) => {'), review.indexOf('useEffect(', review.indexOf('reviewWriter((patch) => {')));
+  const hold = review.slice(review.indexOf('const holdUnsaved = useCallback('), review.indexOf('const close = () =>'));
+
+  it('the writer\'s unsettled shows the line and says it, through showNotSaved, as a new thing to say', () => {
+    expect(writerArgs).toMatch(/\(\) => setNotSaved\(false\), \(\) => \{\s*notSavedSaid\.current = false;\s*showNotSaved\(\);\s*\}\),\s*\);/);
+  });
+
+  it('showNotSaved shows the line always and says it once: not again for the same thing, and not for Keep\'s own write', () => {
+    expect(show).toMatch(
+      /setNotSaved\(true\);\s*if \(notSavedSaid\.current \|\| keepWriting\.current\) return;\s*notSavedSaid\.current = true;\s*announce\(copy\.write\.notSaved\);/,
+    );
+  });
+
+  it('a hold is a new thing to say, but a failure in its own write is the same thing: said once', () => {
+    expect(hold).toMatch(/notSavedSaid\.current = false;\s*if \(writer\.flush\(\)\) return false;\s*showNotSaved\(\);/);
+  });
+
+  it('Keep\'s write before the save says nothing itself: a kept letter takes the screen\'s words, a hold says its own line', () => {
+    const save = review.slice(review.indexOf('const save = async (inBook: boolean)'), review.indexOf('const keepRecordingOnly = async'));
+    expect(save).toMatch(/keepWriting\.current = true;\s*writer\.flush\(\);\s*keepWriting\.current = false;/);
+    expect(review.match(/keepWriting\.current = true;/g)).toHaveLength(1);
+  });
+
+  it('one announcement path: "Not saved yet" is said only in showNotSaved, and the line is set true only there', () => {
+    expect(review.match(/announce\(copy\.write\.notSaved\)/g)).toHaveLength(1);
+    expect(review.match(/setNotSaved\(true\)/g)).toHaveLength(1);
+  });
+
+  it('the line\'s comment names every way it shows: a failed write, Close, Android\'s back and Keep', () => {
+    const at = review.indexOf('{notSaved ? (');
+    const comment = review.slice(review.lastIndexOf('{/*', at), at);
+    expect(comment).toMatch(/a write fails/);
+    expect(comment).toMatch(/Close/);
+    expect(comment).toMatch(/Android's back/);
+    expect(comment).toMatch(/Keep/);
   });
 });
