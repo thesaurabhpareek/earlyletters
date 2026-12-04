@@ -187,8 +187,6 @@ describe('[CDesO-63] every authCopy label on a pressable control is held to the 
     ['a ListRow whose onPress comes through a spread', [`<ListRow title={${LONG}} {...(c ? { onPress: go } : {})} />`]],
     ['a ListRow with props passed on through a spread', [`<ListRow title={${LONG}} {...rest} />`]],
     ['Chip with onPress', [`<Chip label={${LONG}} onPress={go} />`]],
-    ['IconButton', [`<IconButton icon={X} label={${LONG}} onPress={go} />`]],
-    ['LinkText', [`<LinkText label={${LONG}} onPress={go} />`]],
     ['BackButton', [`<BackButton label={${LONG}} onPress={go} />`]],
     ['ConfirmSheet confirmLabel', [`<ConfirmSheet confirmLabel={${LONG}} keepLabel={authCopy.m.ok} />`]],
     ['ConfirmSheet keepLabel', [`<ConfirmSheet confirmLabel={authCopy.m.ok} keepLabel={${LONG}} />`]],
@@ -198,7 +196,13 @@ describe('[CDesO-63] every authCopy label on a pressable control is held to the 
     ['Toast action', [`<Toast message="x" action={{ label: ${LONG}, onPress: go }} />`]],
     ['PlainScreen actions', [`<PlainScreen title="x" body="y" actions={[{ label: ${LONG}, onPress: go }]} />`]],
     ['ChoiceGroup options', [`<ChoiceGroup label="x" options={[{ value: 'a', label: ${LONG} }]} value="a" onChange={go} />`]],
-    ['CoverBand more', [`<CoverBand title="x" more={{ label: ${LONG}, onPress: go }} />`]],
+    ['CoverBand readTogether', [`<CoverBand title="x" readTogether={{ label: ${LONG}, onPress: go }} />`]],
+    // Review A and Review B at e829a056: a Button draws its children when it has no label, as ProviderButton does.
+    ['a Text child of a Button', [`<Button size="lg" fullWidth onPress={go}><Text>{${LONG}}</Text></Button>`]],
+    ['a Text child of a Button through an alias', ['const t = authCopy.m;', '<Button onPress={go}><GoogleMark /><Text variant="label">{t.long}</Text></Button>']],
+    ['a string expression child of a Button', [`<Button onPress={go}>{${LONG}}</Button>`]],
+    ['a Text child behind a choice', [`<Button onPress={go}>{c ? <Text>{authCopy.m.ok}</Text> : <Text>{${LONG}}</Text>}</Button>`]],
+    ['a Text inside a View inside a QuietButton', [`<QuietButton onPress={go}><View><Text tone="muted">{c && ${LONG}}</Text></View></QuietButton>`]],
   ];
   it.each(POSITIONS)('[CDesO-63] mutant: a 23-character label on no list fails through %s', (_name, body) => {
     const source = ["import { authCopy } from '@scribe/content';", 'export function M({ c }: { c: boolean }) {', ...body.slice(0, -1), `  return ${body.at(-1)};`, '}'].join('\n');
@@ -217,11 +221,28 @@ describe('[CDesO-63] every authCopy label on a pressable control is held to the 
     ['.map over a list held in useMemo', ['export function M() {', `  const acts = useMemo(() => [{ label: ${LONG} }], []);`, '  return <>{acts.map(({ label }) => <Button key="k" label={label} onPress={go} />)}</>;', '}'], 4, 'Button', 'label'],
     ['a JSX spread on a Button built by a helper', ['export const M = () => <Button {...propsFor(authCopy.m)} />;'], 2, 'Button', '{...propsFor(authCopy.m)}'],
     ['a JSX spread on a ListRow built by a helper', ['export const M = () => <ListRow {...rowFor(authCopy.m.long)} />;'], 2, 'ListRow', '{...rowFor(authCopy.m.long)}'],
+    ['a template literal in a Text child of a Button', ['export const M = () => <Button onPress={go}><Text>{`${authCopy.m.long}!`}</Text></Button>;'], 2, 'Button', '`${authCopy.m.long}!`'],
+    // Review A at e829a056: a list in authCopy itself is not read element by element, so it fails loudly.
+    ['.map over a list in authCopy', ['export const M = () => <>{authCopy.m.list.map((l) => <Button key={l} label={l} onPress={go} />)}</>;'], 2, 'Button', 'l'],
   ];
   it.each(LOUD)('[CDesO-63] mutant: a 23-character label on no list fails loudly through %s', (_name, body, line, tag, text) => {
     const source = ["import { authCopy } from '@scribe/content';", ...body].join('\n');
     const problems = pressableProblems(pressableAuthKeys(source, 'm.tsx'), { m: { long: 'Sign out other devices.', ok: 'Not now' } }, ['m.ok'], AUTH.vars);
     expect(problems).toEqual([`m.tsx:${line} <${tag}> reads authCopy in a form the scan cannot resolve: ${text}`]);
+  });
+
+  // Review A at e829a056 (S1): none of these draws its label as a button's words, so none is held to 22.
+  it('[CDesO-63] leaves out IconButton, CoverBand more and LinkText, which draw no button words', () => {
+    const source = [
+      "import { authCopy } from '@scribe/content';",
+      'export const M = () => (<>',
+      '  <IconButton icon={X} label={authCopy.m.long} onPress={go} />',
+      '  <CoverBand title="x" more={{ label: authCopy.m.long, onPress: go }} />',
+      '  <LinkText label={authCopy.m.long} onPress={go} />',
+      '  <Button onPress={go}><IconButton icon={X} label={authCopy.m.long} onPress={go} /></Button>',
+      '</>);',
+    ].join('\n');
+    expect(pressableAuthKeys(source, 'x.tsx')).toEqual([]);
   });
 
   it('[CDesO-63] the new shapes report nothing that is not an authCopy label on a pressable', () => {
@@ -236,11 +257,13 @@ describe('[CDesO-63] every authCopy label on a pressable control is held to the 
       '    <Button label={fmt(1)} onPress={go} />',
       '    <Text {...authCopy.m} />',
       '    <Button {...props} label={authCopy.m.ok} />',
+      '    <Button onPress={go}><GoogleMark /><Text>{props.name}</Text>Literal</Button>',
+      '    <Button onPress={go}><Text>{authCopy.m.ok}</Text></Button>',
       '  </>);',
       '}',
     ].join('\n');
     const sites = pressableAuthKeys(source, 'x.tsx');
-    expect(sites.map((s) => `${s.line} ${s.tag} ${s.key}`)).toEqual(['5 ListRow m.ok', '6 ListRow m.ok', '10 Button m.ok']);
+    expect(sites.map((s) => `${s.line} ${s.tag} ${s.key}`)).toEqual(['5 ListRow m.ok', '6 ListRow m.ok', '10 Button m.ok', '12 Button m.ok']);
   });
 
   it('[CDesO-63] resolves the ways the screens name a label: aliases, destructuring, both sides of a choice', () => {

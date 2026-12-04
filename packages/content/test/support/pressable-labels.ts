@@ -2,10 +2,13 @@
  * CDesO-63 (BL-479 point 4): which `authCopy` strings the app draws on something a person presses.
  *
  * A string counts when it is:
- * - the `label` or `busyLabel` of a `Button`, or the `label` of a wrapper that draws it on a `Button` or a pressable:
- *   `QuietButton`, `ProviderButton` and `LinkText` (`apps/mobile/src/lib/auth/ui.tsx`), `BackButton`
- *   (`components/ui/screen-header.tsx`) and `IconButton` (`components/ui/button.tsx`, which shows its label in the
- *   iOS large-content view);
+ * - the `label` or `busyLabel` of a `Button`, or the `label` of a wrapper that draws it on a `Button`: `QuietButton`
+ *   and `ProviderButton` (`apps/mobile/src/lib/auth/ui.tsx`) and `BackButton` (`components/ui/screen-header.tsx`);
+ * - the words one of those draws from its JSX children: `<Button><Text>{authCopy.x.y}</Text></Button>` or
+ *   `<Button>{authCopy.x.y}</Button>` (`Button` draws its children when it has no `label`, and `ProviderButton` draws
+ *   its own label that way). An expression child, and one inside any nested element that is not itself one of these
+ *   controls (a `Text`, a `View`, a fragment), is read as the control's label, through every branch of `?:`, `??`,
+ *   `||` and `&&`, and fails loudly when it reads `authCopy` in a form the scan cannot resolve;
  * - the `title`, `value` or string `trailing` of a `ListRow` that has `onPress`, and the `label` of a `Chip`
  *   (`components/ui/choice-group.tsx`) that has `onPress`. Either one with no `onPress` is not a control (the Sync
  *   value row, the waiting row, a tag chip), so it is left out; one with a spread attribute counts as pressable, since
@@ -14,32 +17,46 @@
  *   `yes` and `no` of `AgeAnswers`, `confirmLabel` and `keepLabel` of `ConfirmSheet`, `chooseLabel` of `DateField`;
  * - the `label` of an action object a wrapper draws on a pressable: `primary` and `quiet` of `StateScreen`,
  *   `StateScreenView` and `InlineState` (`components/ui/state-screen.tsx`), `action` of `EmptyState`, `EmptyStateView`
- *   and `Toast`, `actions` of `PlainScreen`, `options` of `ChoiceGroup`, `readTogether`, `months` and `more` of
- *   `CoverBand`; written inline, as an array, behind `?:` or a spread, or held in a local const.
+ *   and `Toast`, `actions` of `PlainScreen`, `options` of `ChoiceGroup`, `readTogether` and `months` of `CoverBand`;
+ *   written inline, as an array, behind `?:` or a spread, or held in a local const.
+ * Left out on purpose, because none of them draws its label as a button's words, which is the ruling's reason for 22
+ * ("a long label truncates or wraps at AX5 exactly as a button's does"): `IconButton` (`components/ui/button.tsx`)
+ * draws an icon, and its `label` is the VoiceOver name and the large-content title; `CoverBand` `more` is an
+ * `IconButton`; `LinkText` (`lib/auth/ui.tsx`) is a link inside running text that wraps with the sentence.
  * The scan reads the screen's source with the repo's own `typescript`; it adds no dependency and runs no app code.
  *
  * It resolves `authCopy.x.y`, local aliases (`const a = authCopy.account`, `const { termsLink } = authCopy.consent.terms`),
  * every side of `?:`, `??` and `||` (inline or held in a const), the first argument of `fill(...)`, props given as a
- * JSX spread of an object literal (inline or held in a const), and the callback of `.map`, `.flatMap` or `.forEach`
- * over a list it can read (an array literal, inline or held in a const, of objects or of keys, or a list in
- * `authCopy`): `acts.map((a) => <Button label={a.label} />)` and `({ label }) =>` both resolve to each element's key.
+ * JSX spread of an object literal (inline or held in a const), and the inline callback of `.map`, `.flatMap` or
+ * `.forEach` over an array literal it can read (inline or held in a const, of objects or of keys):
+ * `acts.map((a) => <Button label={a.label} />)` and `({ label }) =>` both resolve to each element's key.
  * A computed key (`a.sync[state]`) comes back as `prefix.*`, every string under it.
  * In a label position, a branch that reads `authCopy` but does not resolve to a key comes back as an unresolved site,
  * and `pressableProblems` fails on it with its file and line: a template literal, `.replace()`, a call to a helper
  * that reads `authCopy` (an arrow const or a function declaration), an action list built by a function, a `.map`
- * callback over a list it cannot read, or a JSX spread on one of the components above that reads `authCopy` but is
- * not an object it can read. A form the scan cannot read fails loudly rather than checking less. A label that reads
- * no `authCopy` at all (another copy object, a prop) is not this rule's and is not reported.
- * Not seen: a pressable component not named above (a new wrapper goes on these lists when it is written), a
- * parameter default, a `let` assigned later, a namespace import of the content package, a renamed re-export, a module
- * const declared below its use, `Alert.alert` buttons, a toast action passed to `show(...)`, and `.ts` files (only
- * `.tsx` files that name `authCopy` are read). Nothing in this file is a test, so vitest does not run it on its own.
+ * callback over a list it cannot read (a list in `authCopy` itself included), or a JSX spread on one of the components
+ * above that reads `authCopy` but is not an object it can read. A form the scan cannot read fails loudly rather than
+ * checking less. A label that reads no `authCopy` at all (another copy object, a prop) is not this rule's and is not
+ * reported.
+ * Not seen (each passes in silence today; none is used with an `authCopy` label in apps/mobile/src at this commit):
+ * - a pressable component not named above, among them `ToggleRow` `title` (`components/ui/list-row.tsx`, a switch),
+ *   `AgreementRow` `label` (`components/ui/agreement-row.tsx`, a checkbox whose label is a sentence by design), `ListRow`
+ *   `actionWord`, and a raw `Pressable` or a `Text` with `onPress`;
+ * - a list walked by a named callback (`acts.map(renderAct)`), a `FlatList` or `SectionList` `renderItem`, or a
+ *   `for...of` loop that pushes controls;
+ * - array destructuring (`const [first, ...rest] = acts`, `const [l] = useState(authCopy.m.x)`) and nested object
+ *   destructuring (`const { m: { x } } = authCopy`);
+ * - a parameter default, a `let` assigned later, a namespace import of the content package, a renamed re-export, a
+ *   module const declared below its use;
+ * - `Alert.alert` buttons, a toast action passed to `show(...)`, and `.ts` files (only `.tsx` files that name
+ *   `authCopy` are read).
+ * Nothing in this file is a test, so vitest does not run it on its own.
  */
 import ts from 'typescript';
 import { get, leaves } from './copy-surfaces';
 
-/** Components whose `label` is drawn on a button or a pressable. */
-const BUTTONS = new Set(['Button', 'QuietButton', 'ProviderButton', 'LinkText', 'BackButton', 'IconButton']);
+/** Components whose `label`, or JSX children, are drawn as a button's words. */
+const BUTTONS = new Set(['Button', 'QuietButton', 'ProviderButton', 'BackButton']);
 /** Components that are pressable only with `onPress` (or a spread that may carry it), and the props drawn on them. */
 const PRESSABLE_WHEN: Record<string, Set<string>> = {
   ListRow: new Set(['title', 'value', 'trailing']),
@@ -65,7 +82,7 @@ const ACTION_PROPS: Record<string, Set<string>> = {
   Toast: new Set(['action']),
   PlainScreen: new Set(['actions']),
   ChoiceGroup: new Set(['options']),
-  CoverBand: new Set(['readTogether', 'months', 'more']),
+  CoverBand: new Set(['readTogether', 'months']),
 };
 /** Array methods whose callback's first parameter is one element of the list. */
 const EACH = new Set(['map', 'flatMap', 'forEach']);
@@ -154,7 +171,7 @@ export function pressableAuthKeys(source: string, file: string): PressableSite[]
 
   /**
    * What `name` can hold on a `.map` element bound to `b`: the keys from each object literal that has it and from each
-   * key in `b.keys` (a list of keys or a list in `authCopy`); `reads` when any of them reads `authCopy`; `lost` when one
+   * key in `b.keys` (a list of keys); `reads` when any of them reads `authCopy`; `lost` when one
    * reads `authCopy` but does not resolve, so the label using it is reported unresolved rather than half checked.
    */
   const member = (b: Binding, name: string): { keys: string[]; reads: boolean; lost: boolean } => {
@@ -195,8 +212,8 @@ export function pressableAuthKeys(source: string, file: string): PressableSite[]
   };
 
   /**
-   * What one element of a list can be: object literals, keys (an element that names a key, or `prefix.*` for a list
-   * in `authCopy`), and `lost` when an element or the list itself reads `authCopy` in a form the scan cannot read.
+   * What one element of a list can be: object literals, keys (an element of an array literal that names a key), and
+   * `lost` when an element or the list itself reads `authCopy` in a form the scan cannot read.
    */
   type Elements = { objs: ts.ObjectLiteralExpression[]; keys: string[]; lost: boolean };
   const elements = (raw: ts.Expression, seen: Set<string> = new Set(), acc: Elements = { objs: [], keys: [], lost: false }): Elements => {
@@ -214,10 +231,9 @@ export function pressableAuthKeys(source: string, file: string): PressableSite[]
         }
       } else if (ts.isIdentifier(b) && lookup(b.text)?.init && !seen.has(b.text)) {
         elements(lookup(b.text)!.init!, new Set([...seen, b.text]), acc);
-      } else {
-        const k = resolve(b);
-        if (k.length > 0) acc.keys.push(...k.map((p) => join(p, '*')));
-        else if (reads(b)) acc.lost = true;
+      } else if (reads(b)) {
+        // A list in authCopy itself, or one built by a call: not a form the scan reads element by element.
+        acc.lost = true;
       }
     }
     return acc;
@@ -327,6 +343,23 @@ export function pressableAuthKeys(source: string, file: string): PressableSite[]
     }
   };
 
+  /**
+   * The words a control draws from its JSX children: each expression child, through every branch, and those inside
+   * any nested element (a `Text`, a `View`, a fragment). A nested control is read as its own element, not as this one's.
+   */
+  const drawn = (children: readonly ts.JsxChild[], tag: string) => {
+    for (const c of children) {
+      if (ts.isJsxExpression(c)) {
+        if (!c.expression) continue;
+        for (const b of branches(c.expression)) {
+          if (ts.isJsxElement(b) || ts.isJsxFragment(b) || ts.isJsxSelfClosingElement(b)) drawn([b], tag);
+          else label(b, tag);
+        }
+      } else if (ts.isJsxFragment(c)) drawn(c.children, tag);
+      else if (ts.isJsxElement(c) && !BUTTONS.has(c.openingElement.tagName.getText(sf))) drawn(c.children, tag);
+    }
+  };
+
   const record = (el: ts.JsxOpeningLikeElement) => {
     const tag = el.tagName.getText(sf);
     const all: { name: string; init: ts.Expression | undefined }[] = [];
@@ -351,6 +384,7 @@ export function pressableAuthKeys(source: string, file: string): PressableSite[]
       if (wanted?.has(a.name)) label(a.init, tag);
       else if (acts?.has(a.name)) actions(a.init, `${tag} ${a.name}`);
     }
+    if (BUTTONS.has(tag) && ts.isJsxOpeningElement(el)) drawn(el.parent.children, tag);
   };
 
   const opensScope = (n: ts.Node) => ts.isBlock(n) || ts.isFunctionLike(n) || ts.isCaseBlock(n) || ts.isSourceFile(n);
