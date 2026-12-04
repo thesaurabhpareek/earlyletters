@@ -86,16 +86,19 @@ test('[J21] invitee: "I was invited", a generic landing before sign-in, then ask
   expect(m.rpcCalls('accept_child_invite')).toHaveLength(1);
   await step('happy', 'Joined', 'One accept, after the tap. The book\'s cover appears for the first time, with the child\'s name, and opens to the flyleaf: the name is seen here first (BL-322). The book comes with the next sync, under a thin bar with no count; the open book does not change by itself (only "Open the book" opens it). Here sync is held, so it says the book is on its way.', undefined, { settle: 900 });
 
-  // Close before the book arrives (BL-2159; CPO and CDesO read of 4 Dec 2026): the route under the sheet is the signed-in
-  // phone's own wait for its account's book, "Opening your book" (NX-36-S17), never the child step or "Begin the book", so no
-  // second, empty book can be started. The welcome's join wait (critics' pass S2) is not drawn for a signed-in phone (NX-31 R17).
+  // Close before the book arrives, with sync held (BL-2159; CPO and CDesO read of 4 Dec 2026). The route under the sheet is the
+  // signed-in phone's own wait for its account's book (NX-36-S17), never the child step, "Begin the book" or "No book here yet",
+  // so no second, empty book can be started; the welcome's join wait (critics' pass S2) is not drawn for a signed-in phone
+  // (NX-31 R17). Here sync cannot bring the book (this flow leaves the mock's default pull), so there is no dead end: the slow
+  // screen, at once or when the 10 s window from the join ends, with Try again. (J21i: "Opening your book" while sync runs.)
   await btn(app, 'Close').click();
-  await expect(app.getByRole('heading', { name: authCopy.newPhone.loading })).toBeVisible();
+  await expect(app.getByRole('heading', { name: authCopy.newPhone.slowTitle })).toBeVisible({ timeout: 15_000 });
+  await expect(app.getByTestId('newPhone.tryAgain')).toBeVisible();
   await expect(btn(app, 'Begin the book')).toHaveCount(0);
   await expect(app.getByRole('heading', { name: 'No book here yet' })).toHaveCount(0);
   // J21g takes ids 6 and 7 (the P8b critics cite them), so this step takes the next free id.
   const stepClosed = journey(record, 'J21', 'co-parent-sharing', 8, 'J21-05');
-  await stepClosed('unhappy', 'Closed before the book came', 'The joined sheet closes onto "Opening your book" (NX-36-S17), the wait a signed-in phone with no book shows while its account\'s book comes down. The account was asked again after the join (BL-2159), so this is never "No book here yet", and there is no child step and no "Begin the book": no second book. If the book has not come in 10 s the screen says it is taking a while and offers Try again (J21j); once it is here, the route hands over to the Book (J21h).');
+  await stepClosed('unhappy', 'Closed before the book came, sync held', 'The joined sheet closes onto the wait a signed-in phone with no book shows while its account\'s book comes down (NX-36-S17). The account was asked again after the join (BL-2159), so this is never "No book here yet", and there is no child step and no "Begin the book": no second book. Here sync cannot bring the book, so there is no dead end: the screen says the book is taking a while and offers Try again (a new question and a sync) and Try another way. While sync runs it is "Opening your book" for up to 10 s (J21i, J21j); once the book is here, the route hands over to the Book (J21h).');
 });
 
 /** Asha's book as sync_pull sends it to the joined parent (Papa). */
