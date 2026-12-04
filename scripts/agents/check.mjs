@@ -79,7 +79,7 @@ export function checkStatuses(tasks, baseline = STATUS_BASELINE) {
     // A next line that continues the Status line's list item reads to a person as part of it, but
     // the dispatcher reads one line (BL-2371).
     if (t.statusWraps) {
-      errors.push(clip(`${where}: the Status line runs onto the next line, which a reader sees as part of it but the dispatcher does not read; keep the Status line on one line and start the next line with "- " or leave a blank line`));
+      errors.push(clip(`${where}: the Status line runs onto the next line, which a reader sees as part of it but the dispatcher does not read; keep the Status line on one line, start the next line with "- " or leave a blank line, and indent nothing under it`));
       continue;
     }
     // A character a reader cannot see anywhere on the line ("ready (Mo<U+200B>de: human)") reads to
@@ -121,7 +121,7 @@ export function checkStatuses(tasks, baseline = STATUS_BASELINE) {
     // show a reader a field the dispatcher never reads ("Size: S.<br>Mode: human", a small-capital
     // "Mode"). The dispatcher holds the row, so it fails, baselined or not (BL-2371).
     if (t.rowUnplain && (RUNS.has(t.status) || COUNTS_DONE.has(t.status))) {
-      errors.push(clip(`${where}: has ${t.rowUnplain === 1 ? "a line that is" : `${t.rowUnplain} lines that are`} not plain text (a character outside plain ASCII, an odd number of backticks, a line that starts with "<", a code fence or a quote, a Mode line that runs onto the next line, or outside code spans an HTML entity, comment, link, backslash escape, emoji shortcode, a tilde, GitHub math (a "$" pair, "$$", a "$" before a backslash, next to a code span or on a quote line, or a "$" on a line the next line continues) or "<" that is not a bare placeholder such as <name>, or the next section heading is not plain text with a letter or digit), so a reader can see a field the dispatcher does not; write the row in plain ASCII markdown`));
+      errors.push(clip(`${where}: has ${t.rowUnplain === 1 ? "a line that is" : `${t.rowUnplain} lines that are`} not plain text (a character outside plain ASCII, an odd number of backticks, a line that starts with "<", a code fence or a quote, a Mode line that runs onto the next line or has a line indented under it, or outside code spans an HTML entity, comment, link, backslash escape, emoji shortcode, a tilde, GitHub math (a "$" pair, "$$", a "$" before a backslash or next to a code span, or a "$" on a line the next line continues) or "<" that is not a bare placeholder such as <name>, or the next section heading is not plain text with a letter or digit), so a reader can see a field the dispatcher does not; write the row in plain ASCII markdown`));
       continue;
     }
     if (t.statusValue) {

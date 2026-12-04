@@ -106,7 +106,7 @@ export function parseBacklog(text) {
       // non-empty bullet item, an item numbered 1, a heading of one to six "#", a quote) continues the Status line's list
       // item, so a reader sees "Depends on:" and "BL-101." on separate lines as one field the
       // parser never reads. develop has no such line; the row is held (statusWraps).
-      if (continues(lines[i + 1])) cur.statusWraps = true;
+      if (runsOn(lines, i)) cur.statusWraps = true;
     } else if (cur) {
       // A line a reader takes for a field the parser does not read (BL-2371).
       const seen = readerLabel(line);
@@ -116,8 +116,7 @@ export function parseBacklog(text) {
         // A Mode line that runs onto the next line, or has a line nested under it, reads as one
         // field ("Mode: agent" then "(human only)") whose value the parser cuts at the line end.
         // develop's Mode lines are each followed by a bullet.
-        const next = lines[i + 1] ?? "";
-        if (continues(next) || /^[ \t]{2,}\S/.test(next)) cur.rowUnplain = (cur.rowUnplain ?? 0) + 1;
+        if (runsOn(lines, i)) cur.rowUnplain = (cur.rowUnplain ?? 0) + 1;
       }
     }
   }
@@ -371,6 +370,17 @@ const RENDERS_DIFFERENTLY = new RegExp(
   `&#\\d|&#x[0-9a-f]|&[a-z][a-z0-9]{0,31};|&(?:nbsp|amp|lt|gt|quot|shy|copy|reg)(?![a-z0-9])|<!--|<\\/?(?:${BLOCK_TAGS})(?![a-z0-9])|<(?![\\s=\\d]|(?!(?:${ELEMENTS})>)[a-z][a-z0-9._-]*>)|\\][(\\[]|^\\s*\\[[^\\]]*\\]:`,
   "i",
 );
+// Whether a field line at lines[i] reads to a person as running on past its line end: the next
+// line continues its paragraph, or the first line after it that is not blank is indented two or
+// more blanks, so it nests under the field's list item (a nested item, a second paragraph after a
+// blank line, an indented code block). develop has no such line under a Status or Mode line.
+function runsOn(lines, i) {
+  if (continues(lines[i + 1])) return true;
+  let j = i + 1;
+  while (j < lines.length && !lines[j].trim()) j++;
+  return /^(?: {2}|[ ]?\t)/.test(lines[j] ?? "");
+}
+
 // Whether the next line continues the current paragraph: not blank, and not one of the blocks that
 // can interrupt a paragraph (a non-empty bullet item, an item numbered 1, a heading, a quote).
 function continues(next = "") {
@@ -666,9 +676,9 @@ export function eligibility(task, byId) {
 export function unreadable(task) {
   if (task.statusLines > 1) return `${task.statusLines} Status lines`;
   if (task.statusHidden) return "Status line hides or moves a field";
-  if (task.statusWraps) return "Status line runs onto the next line";
   if (task.statusInvisible) return "Status has an invisible character";
   if (task.statusLookalikes) return "a line reads as a Status or Mode line but is not one";
+  if (task.statusWraps) return "Status line runs onto the next line";
   if (task.statusText !== undefined && statusValue(task.statusText)?.split(" ")[0] !== task.status) {
     return "Status is not a listed value";
   }

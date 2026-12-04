@@ -1514,7 +1514,8 @@ test("BL-2371: a line a reader takes for a Status or Mode line but the parser ig
     const m = new Map(parseBacklog(text).map((t) => [t.id, t]));
     const r = eligibility(m.get(id), m);
     assert.equal(r.ok, false, lines.join(" / "));
-    assert.match(r.reason, lines.length > 1 ? /runs onto the next line/ : /BL-200/, lines.join(" / "));
+    // A wrapped line that itself reads as a Status line is reported as that, the more precise reason.
+    assert.match(r.reason, lines.length > 1 ? /runs onto the next line|reads as a Status or Mode line/ : /BL-200/, lines.join(" / "));
     if (lines.length > 1) assert.equal(statusErrors(checkWithBacklog(text)).filter((x) => x.startsWith(`backlog ${id} `)).length, 1);
   }
   // A new item, an item numbered 1, a heading, a quote or a blank line does not continue it.
@@ -1601,11 +1602,24 @@ test("BL-2371: a line a reader takes for a Status or Mode line but the parser ig
     ["- Mode: agent", "human only"],
     ["- Mode: agent", "  - human only"],
     ["- Mode: agent", "\thuman"],
+    // A line nested under the field after a blank line is still in its list item.
+    ["- Mode: agent", "", "  (human only)"],
+    ["1. Mode: agent", "", "   (human only)"],
+    ["- Mode: agent", "", "", "      human only"],
+    ["- Mode: agent", "", "\t(human only)"],
   ].entries()) {
     const id = `BL-${300 + i}`;
     const text = ["## M1", `#### ${id} A row`, real, ...lines, ""].join("\n");
     const m = new Map(parseBacklog(text).map((t) => [t.id, t]));
     assert.equal(eligibility(m.get(id), m).ok, false, lines.join(" / "));
+    assert.equal(statusErrors(checkWithBacklog(text)).filter((x) => x.startsWith(`backlog ${id} `)).length, 1, lines.join(" / "));
+  }
+  // The Status line with a line nested under it, directly or after a blank line.
+  for (const [i, lines] of [["", "  (human only)"], ["  - (human only)"], ["", "", " \t(human only)"]].entries()) {
+    const id = `BL-${290 + i}`;
+    const text = ["## M1", `#### ${id} A row`, real, ...lines, ""].join("\n");
+    const m = new Map(parseBacklog(text).map((t) => [t.id, t]));
+    assert.match(eligibility(m.get(id), m).reason, /runs onto the next line/, lines.join(" / "));
     assert.equal(statusErrors(checkWithBacklog(text)).filter((x) => x.startsWith(`backlog ${id} `)).length, 1, lines.join(" / "));
   }
   // A "$" line that is a paragraph of its own, as on develop, does not hold the row.
