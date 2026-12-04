@@ -1,0 +1,464 @@
+#!/usr/bin/env node
+// Release-artifact check for the seven NX-39 phase switches (BL-2272, refines BL-858; NX-39-R37, NX-39-R39): the
+// JavaScript a store profile ships carries every phase switch off.
+//
+//   node scripts/release/phase-switch-bundle-check.mjs --store-profiles [--control]
+//   node scripts/release/phase-switch-bundle-check.mjs --profile production [--profile testflight]
+//   node scripts/release/phase-switch-bundle-check.mjs --profile testflight --set EXPO_PUBLIC_SERVER_FEATURES=off \
+//        --bundle <the main.jsbundle that Xcode fed to hermesc>
+//   node scripts/release/phase-switch-bundle-check.mjs --changed-since <base> <head>
+//   options: --root <repo root> (default: the working directory), --keep <dir> (keep the bundles there)
+//
+// Why a bundle check: PR #2124's tests read the source, and a static scan cannot prove what the bundler emits. Its
+// reviews named four ways past it: a custom Babel transformer (`transformer.babelTransformerPath` in metro.config.js),
+// a local config plugin that writes code at prebuild (`withDangerousMod`), a dotenv file loaded from outside the app
+// root, and a test file under src/app that Expo Router's require.context bundles with no import. A fifth was found
+// while writing this check (4 Dec 2026, Expo SDK 57 here): with `CI` set, `expo export:embed` ignores
+// `--reset-cache`, and Metro's transform cache does not key on EXPO_PUBLIC_* values, so a warm cache inlines the
+// value of an earlier build. Every export this script makes therefore gets its own empty TMPDIR (Metro's cache).
+//
+// What one profile's check does:
+//   1. The canary export: `expo export:embed --platform ios --dev false --minify false` (the command and flags
+//      the Xcode bundle phase runs for a Hermes Release build) with the profile's env from eas.json, except that each
+//      of the seven switches gets its own canary value, which every reader parses as off. The canary shows where each
+//      switch value lands in the emitted code.
+//   2. The target: the profile's export as it builds (the same command, the profile's own values), or the bundle
+//      given with --bundle.
+//   3. Same code: the target must equal the canary export with each canary replaced by one literal (a string or
+//      undefined). So the target differs from the canary export only at the switch sites, and the canary census
+//      below describes the target too. Anything else (a transformer that reacts to the value, a stale cache that
+//      changed other code, a bundle built from another tree or env) fails the check.
+//   4. Census, in the canary export: every switch value lands only in the two readers, apps/mobile/src/lib/
+//      capabilities.ts (each of the seven exactly once) and apps/mobile/src/lib/photos/flag.ts (P0 exactly once). A
+//      reader is found by running the module that holds the canary in a Node vm and reading its exports. A value in
+//      any other module, or missing from a reader, fails.
+//   5. Values, in the target: each literal at a switch site is off (only `on`, trimmed and lower-cased, is on), and
+//      the target's own emitted readers, run in a vm, say off: every phase's own build value in capabilities.ts (the
+//      `needs` of each row is cleared first, so a phase is not reported off only because the phase it needs is off)
+//      and `photosBuildEnabled()` in flag.ts.
+// --control exports the first profile once more with EXPO_PUBLIC_VIDEO=on and requires the check to fail on that
+// switch: a check that cannot see a switch on proves nothing.
+//
+// What it cannot see: a switch read by a name built at run time (not inlined; it reads the runtime process.env, which
+// holds only NODE_ENV in a Release bundle unless app code writes it); app code that writes process.env or calls a
+// tests-only setter at run time; native code (Swift, Objective-C, Info.plist) that a config plugin writes; EAS
+// environment variables on expo.dev, which reach an EAS build but not these exports (BL-2273); remote config (it can
+// only pause). With --bundle it checks the file it is given, and nothing proves that file is what was uploaded.
+//
+// No secrets. Run `npm ci` at the repository root first. Exit 0 clean, 1 a switch is on or the check could not prove
+// the bundle, 2 usage.
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
+import { BUNDLE_PATHS, changedSince, exportEnv, profileEnv, storeProfiles } from '../../.github/scripts/seam-guard.mjs';
+
+/**
+ * The seven switches, in the order of NX-39 section 3 (apps/mobile/src/lib/capabilities.ts, MEDIA_PHASE_SWITCHES).
+ * Kept here as well as there, so a change to the app's table cannot also change what this check looks for; the test
+ * fails when the two lists differ.
+ */
+export const PHASE_SWITCHES = Object.freeze([
+  Object.freeze({ env: 'EXPO_PUBLIC_PHOTOS', phase: 'photos', nx39: 'P0' }),
+  Object.freeze({ env: 'EXPO_PUBLIC_MEDIA_METADATA', phase: 'mediaMetadata', nx39: 'P1' }),
+  Object.freeze({ env: 'EXPO_PUBLIC_LIBRARY_CHOOSER', phase: 'libraryChooser', nx39: 'P2a' }),
+  Object.freeze({ env: 'EXPO_PUBLIC_PHOTO_MOMENTS', phase: 'moments', nx39: 'P2b' }),
+  Object.freeze({ env: 'EXPO_PUBLIC_MOMENTS_BACKGROUND', phase: 'momentsBackground', nx39: 'P2c' }),
+  Object.freeze({ env: 'EXPO_PUBLIC_VIDEO', phase: 'video', nx39: 'P3' }),
+  Object.freeze({ env: 'EXPO_PUBLIC_OCCASIONS', phase: 'occasions', nx39: 'P4a' }),
+]);
+
+/** The switch --control turns on. Any one would do; P3 needs P0, so it also proves the `needs` probe works. */
+export const CONTROL_SWITCH = 'EXPO_PUBLIC_VIDEO';
+
+/** The paths whose change can alter a store bundle (seam-guard's list) or this check. */
+export const CHECK_PATHS = [...BUNDLE_PATHS, /^scripts\/release\/phase-switch-bundle-check(\.bundles)?(\.test)?\.mjs$/];
+
+const EAS_JSON = 'apps/mobile/eas.json';
+
+/** The same rule as parseServerFeatures and parsePhotosFlag: `on`, trimmed and lower-cased, is on; anything else is off. */
+export const isOn = (value) => typeof value === 'string' && value.trim().toLowerCase() === 'on';
+
+/**
+ * One canary per switch, unique to this run. Each starts with `off-` and is parsed as off by both readers, so the
+ * canary export behaves like a store build; the nonce keeps it from matching any text already in the bundle.
+ */
+export function canaries(nonce) {
+  if (!/^[a-z0-9]{6,}$/.test(nonce)) throw new Error('the canary nonce must be 6 or more lower-case letters or digits');
+  return Object.fromEntries(PHASE_SWITCHES.map((s, i) => [s.env, `off-bl2272-${nonce}-${i}`]));
+}
+
+/** A JavaScript literal Babel can inline for an env value: a double-quoted string, or undefined for an unset name. */
+const LITERAL = /"(?:[^"\\\n]|\\.)*"|undefined|void 0/y;
+
+/** The value a literal from LITERAL stands for: the string, or undefined. */
+export function literalValue(literal) {
+  if (literal === 'undefined' || literal === 'void 0') return undefined;
+  return JSON.parse(literal);
+}
+
+/**
+ * Step 3. Walks `target` along `canaryText`, cut at each quoted canary: every piece between canaries must match
+ * byte for byte, and each canary site must hold one literal. Returns { ok: true, sites: [{ env, literal, at }] } or
+ * { ok: false, at, expected, found } at the first byte that differs.
+ */
+export function align(canaryText, target, canaryOf) {
+  const byValue = new Map(Object.entries(canaryOf).map(([env, c]) => [c, env]));
+  const cut = new RegExp(`"(${[...byValue.keys()].map((c) => c.replace(/[-]/g, '\\-')).join('|')})"`, 'g');
+  const sites = [];
+  let from = 0;
+  let at = 0;
+  // Matches canaryText[from, end) at target[at]; on a difference, returns where it starts in each text.
+  const piece = (end) => {
+    const want = canaryText.slice(from, end);
+    if (target.startsWith(want, at)) {
+      at += want.length;
+      return null;
+    }
+    let i = 0;
+    while (i < want.length && want[i] === target[at + i]) i++;
+    return { ok: false, at: at + i, expected: excerpt(canaryText, from + i), found: excerpt(target, at + i) };
+  };
+  for (const m of canaryText.matchAll(cut)) {
+    const differs = piece(m.index);
+    if (differs) return differs;
+    LITERAL.lastIndex = at;
+    const lit = LITERAL.exec(target);
+    if (!lit) return { ok: false, at, expected: `one literal where the canary export has "${m[1]}"`, found: excerpt(target, at) };
+    sites.push({ env: byValue.get(m[1]), literal: lit[0], at });
+    at += lit[0].length;
+    from = m.index + m[0].length;
+  }
+  const differs = piece(canaryText.length);
+  if (differs) return differs;
+  if (at !== target.length) return { ok: false, at, expected: 'the end of the bundle', found: excerpt(target, at) };
+  return { ok: true, sites };
+}
+
+const excerpt = (text, at) => JSON.stringify(text.slice(Math.max(0, at - 40), at + 80));
+
+/**
+ * Loads a Metro bundle into a fresh vm context without starting the app: `__d` is wrapped to record each module's
+ * factory, and the bundle's own `__r(...)` calls at the end do nothing while it loads, so no module runs until
+ * `require(id)` is called. Returns { factories: Map<id, source>, require }.
+ */
+export function loadBundle(text, filename = 'main.jsbundle') {
+  const context = {};
+  const factories = new Map();
+  let define;
+  let metroRequire;
+  let loading = true;
+  Object.defineProperty(context, '__d', {
+    configurable: true,
+    get: () => (factory, id, ...rest) => {
+      factories.set(id, String(factory));
+      return define(factory, id, ...rest);
+    },
+    set: (fn) => {
+      define = fn;
+    },
+  });
+  Object.defineProperty(context, '__r', {
+    configurable: true,
+    get: () => (loading ? () => undefined : metroRequire),
+    set: (fn) => {
+      metroRequire = fn;
+    },
+  });
+  vm.createContext(context);
+  vm.runInContext(text, context, { filename, timeout: 60_000 });
+  loading = false;
+  if (typeof define !== 'function' || typeof metroRequire !== 'function' || factories.size === 0) {
+    throw new Error(`${filename} is not a Metro bundle this check can read (no __d and __r); Hermes bytecode is not text`);
+  }
+  return { factories, require: (id) => metroRequire(id) };
+}
+
+/** Which reader a module's exports make it, or null. */
+function readerKind(exports) {
+  if (exports && Array.isArray(exports.MEDIA_PHASE_SWITCHES) && typeof exports.mediaPhaseBuilt === 'function') return 'capabilities';
+  if (exports && typeof exports.photosBuildEnabled === 'function' && typeof exports.parsePhotosFlag === 'function') return 'photosFlag';
+  return null;
+}
+
+/** Runs one module; a module that throws (most app modules need native code) is no reader. */
+function tryRequire(bundle, id) {
+  try {
+    return { exports: bundle.require(id), error: null };
+  } catch (e) {
+    return { exports: null, error: String(e?.message ?? e).split('\n')[0] };
+  }
+}
+
+const count = (text, needle) => {
+  let n = 0;
+  for (let at = text.indexOf(needle); at !== -1; at = text.indexOf(needle, at + needle.length)) n++;
+  return n;
+};
+
+/**
+ * Step 4, on the canary export. Returns { problems: string[], readers: { capabilities, photosFlag } } where each
+ * reader is a module id. Every quoted canary must sit in a module, and only in a reader: capabilities.ts holds each
+ * of the seven once, flag.ts holds P0's once.
+ */
+export function census(canaryText, canaryOf, bundle = loadBundle(canaryText, 'canary export')) {
+  const problems = [];
+  const readers = { capabilities: [], photosFlag: [] };
+  const holders = new Map();
+  for (const [env, c] of Object.entries(canaryOf)) {
+    const quoted = `"${c}"`;
+    const total = count(canaryText, quoted);
+    let inModules = 0;
+    for (const [id, source] of bundle.factories) {
+      const n = count(source, quoted);
+      if (!n) continue;
+      inModules += n;
+      if (!holders.has(id)) holders.set(id, {});
+      holders.get(id)[env] = n;
+    }
+    if (inModules !== total) problems.push(`${env}: ${total - inModules} of its ${total} inlined values sit outside any module (the bundle prelude or a polyfill), where no reader can own them`);
+  }
+  for (const [id, held] of holders) {
+    const { exports, error } = tryRequire(bundle, id);
+    const kind = readerKind(exports);
+    if (kind) readers[kind].push(id);
+    const names = Object.entries(held).map(([env, n]) => (n === 1 ? env : `${env} x${n}`)).join(', ');
+    if (kind === 'capabilities') {
+      const want = PHASE_SWITCHES.map((s) => s.env);
+      const missing = want.filter((env) => held[env] !== 1);
+      if (missing.length) problems.push(`capabilities.ts (module ${id}) must hold each switch value exactly once; it holds ${names}, so ${missing.join(', ')} is read somewhere this check cannot follow`);
+    } else if (kind === 'photosFlag') {
+      if (Object.keys(held).join() !== 'EXPO_PUBLIC_PHOTOS' || held.EXPO_PUBLIC_PHOTOS !== 1) problems.push(`lib/photos/flag.ts (module ${id}) must hold EXPO_PUBLIC_PHOTOS exactly once and no other switch; it holds ${names}`);
+    } else {
+      problems.push(`module ${id} holds ${names} but is neither phase switch reader (capabilities.ts, lib/photos/flag.ts)${error ? `; running it threw: ${error}` : ''}. A switch read outside the readers is a switch nobody checks. Its first line: ${JSON.stringify(bundle.factories.get(id).split('\n').find((l) => l.trim() && !/^\s*(function|\(|"use strict")/.test(l))?.trim().slice(0, 160) ?? '')}`);
+    }
+  }
+  if (readers.capabilities.length !== 1) problems.push(`expected one capabilities.ts module holding the switch values, found ${readers.capabilities.length}`);
+  if (readers.photosFlag.length !== 1) problems.push(`expected one lib/photos/flag.ts module holding EXPO_PUBLIC_PHOTOS, found ${readers.photosFlag.length}`);
+  return { problems, readers: { capabilities: readers.capabilities[0], photosFlag: readers.photosFlag[0] } };
+}
+
+/**
+ * Step 5, on the target, run in its own vm. For capabilities.ts: the emitted table must list the seven switches, and
+ * each phase's own build value must be off. `mediaPhaseBuilt` also folds in the phase it needs, so the rows' `needs`
+ * are cleared first (the rows are plain objects; only the array is frozen); if that ever fails the check fails rather
+ * than read a needs-masked value. For flag.ts: `photosBuildEnabled()`.
+ */
+export function readerValues(target, readers) {
+  const bundle = loadBundle(target, 'target bundle');
+  const values = [];
+  const problems = [];
+  const caps = tryRequire(bundle, readers.capabilities);
+  if (readerKind(caps.exports) !== 'capabilities') {
+    problems.push(`module ${readers.capabilities} in the target is not capabilities.ts${caps.error ? ` (${caps.error})` : ''}`);
+  } else {
+    const rows = caps.exports.MEDIA_PHASE_SWITCHES;
+    const emitted = rows.map((r) => r?.env).join(',');
+    if (emitted !== PHASE_SWITCHES.map((s) => s.env).join(',')) problems.push(`the emitted MEDIA_PHASE_SWITCHES lists ${emitted}, not the seven this check knows; update PHASE_SWITCHES and the app in one reviewed change`);
+    else {
+      try {
+        for (const r of rows) Object.defineProperty(r, 'needs', { value: null });
+        for (const s of PHASE_SWITCHES) values.push({ env: s.env, where: 'capabilities.ts', on: caps.exports.mediaPhaseBuilt(s.phase) === true });
+      } catch (e) {
+        problems.push(`could not read each phase's own value from the emitted capabilities.ts (${String(e?.message ?? e)})`);
+      }
+    }
+  }
+  const flag = tryRequire(bundle, readers.photosFlag);
+  if (readerKind(flag.exports) !== 'photosFlag') problems.push(`module ${readers.photosFlag} in the target is not lib/photos/flag.ts${flag.error ? ` (${flag.error})` : ''}`);
+  else values.push({ env: 'EXPO_PUBLIC_PHOTOS', where: 'lib/photos/flag.ts', on: flag.exports.photosBuildEnabled() === true });
+  return { values, problems };
+}
+
+/** Steps 3 to 5 on two bundle texts. Returns { ok, lines } with one line per finding. */
+export function checkTexts(canaryText, target, canaryOf, label) {
+  const lines = [];
+  const fail = (s) => lines.push(`::error::BL-2272 ${label}: ${s}`);
+  let canaryBundle;
+  try {
+    canaryBundle = loadBundle(canaryText, 'canary export');
+  } catch (e) {
+    fail(String(e.message ?? e));
+    return { ok: false, lines };
+  }
+  const { problems, readers } = census(canaryText, canaryOf, canaryBundle);
+  for (const p of problems) fail(p);
+  const aligned = align(canaryText, target, canaryOf);
+  if (!aligned.ok) {
+    fail(`the bundle is not the canary export with one literal at each switch site; it differs at byte ${aligned.at}: expected ${aligned.expected}, found ${aligned.found}. Something besides the switch values changed the code (a transformer or plugin that reacts to the value, a stale Metro cache, another tree or env).`);
+  } else {
+    for (const s of aligned.sites) {
+      const v = literalValue(s.literal);
+      if (isOn(v)) fail(`${s.env} is on in the emitted code (${s.literal} at byte ${s.at})`);
+    }
+  }
+  if (readers.capabilities !== undefined && readers.photosFlag !== undefined) {
+    let read;
+    try {
+      read = readerValues(target, readers);
+    } catch (e) {
+      read = { values: [], problems: [String(e.message ?? e)] };
+    }
+    for (const p of read.problems) fail(p);
+    for (const v of read.values) if (v.on) fail(`${v.env} is on: the emitted ${v.where} says so when run`);
+    if (!problems.length && aligned.ok && !read.problems.length && read.values.every((v) => !v.on)) {
+      lines.push(`BL-2272 ${label}: every phase switch is off. ${aligned.sites.length} switch sites, all in capabilities.ts (module ${readers.capabilities}) and lib/photos/flag.ts (module ${readers.photosFlag}); literals ${[...new Set(aligned.sites.map((s) => s.literal))].join(', ')}; the emitted readers say off for all ${read.values.length} reads.`);
+    }
+  }
+  return { ok: !lines.some((l) => l.startsWith('::error::')), lines };
+}
+
+/** The app's entry file, resolved the way the Xcode phase does (package.json `main`, through node resolution). */
+export function entryFile(root) {
+  const appPkg = join(root, 'apps/mobile/package.json');
+  const main = JSON.parse(readFileSync(appPkg, 'utf8')).main ?? 'index.js';
+  return createRequire(appPkg).resolve(main.startsWith('.') ? join(root, 'apps/mobile', main) : main);
+}
+
+/**
+ * One `expo export:embed`, as the Xcode bundle phase runs it for a Hermes Release build (react-native-xcode.sh passes
+ * --minify false when Hermes compiles the bundle), into `out`. TMPDIR is a new empty folder, so Metro's cache starts
+ * empty (see the fifth route above). Returns { status: 'ok', text } or { status: 'failed', output }.
+ */
+export function exportEmbed(root, env, out, run = spawnSync) {
+  mkdirSync(out, { recursive: true });
+  const cache = mkdtempSync(join(tmpdir(), 'bl2272-metro-'));
+  try {
+    const bundle = join(out, 'main.jsbundle');
+    const r = run(
+      'npx',
+      ['expo', 'export:embed', '--platform', 'ios', '--dev', 'false', '--minify', 'false', '--reset-cache', '--entry-file', entryFile(root), '--bundle-output', bundle, '--assets-dest', join(out, 'assets')],
+      { cwd: join(root, 'apps/mobile'), env: { ...env, TMPDIR: cache }, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
+    );
+    const output = `${r.stdout ?? ''}\n${r.stderr ?? ''}`;
+    if (r.status !== 0 || !existsSync(bundle)) return { status: 'failed', exit: r.status, output };
+    return { status: 'ok', text: readFileSync(bundle, 'utf8') };
+  } finally {
+    rmSync(cache, { recursive: true, force: true });
+  }
+}
+
+/**
+ * The env one export gets: the runner's without any EXPO_PUBLIC_* (seam-guard's exportEnv, which also sets CI), then
+ * the profile's, then --set values, then `switches` (canaries or a control value). NODE_ENV is dropped.
+ */
+export function buildEnv(base, eas, profile, sets = {}, switches = {}) {
+  // NODE_ENV is left unset, as in the Xcode phase; export:embed sets production itself.
+  const { NODE_ENV: _unset, ...rest } = { ...exportEnv(base, { ...profileEnv(eas, profile), ...sets }, false), ...switches };
+  return rest;
+}
+
+const lastLines = (s, n = 30) => s.split('\n').filter(Boolean).slice(-n).join('\n');
+
+/**
+ * One profile: the canary export, then the target (a fresh export, or `bundlePath`), then checkTexts. `switches`
+ * forces switch values into the target only (the control). Returns { ok, lines }.
+ */
+export function checkProfile({ root, eas, profile, sets = {}, bundlePath = null, switches = {}, keep = null, nonce, run = spawnSync, base = process.env }) {
+  const label = `${profile}${Object.keys(switches).length ? ` with ${Object.entries(switches).map(([k, v]) => `${k}=${v}`).join(' ')}` : ''}${bundlePath ? ` (${bundlePath})` : ''}`;
+  const canaryOf = canaries(nonce);
+  const work = keep ? join(keep, `${profile}${Object.keys(switches).length ? '-control' : ''}`) : mkdtempSync(join(tmpdir(), 'bl2272-'));
+  try {
+    const canary = exportEmbed(root, buildEnv(base, eas, profile, sets, canaryOf), join(work, 'canary'), run);
+    if (canary.status !== 'ok') return { ok: false, lines: [`::error::BL-2272 ${label}: the canary export failed (exit ${canary.exit}), so nothing was checked.`, lastLines(canary.output)] };
+    let target;
+    if (bundlePath) {
+      if (!existsSync(bundlePath)) return { ok: false, lines: [`::error::BL-2272 ${label}: no bundle at ${bundlePath}.`] };
+      target = readFileSync(bundlePath, 'latin1');
+      if (!target.includes('__d(')) return { ok: false, lines: [`::error::BL-2272 ${label}: ${bundlePath} is not Metro JavaScript (Hermes bytecode?). Point --bundle at the main.jsbundle that react-native-xcode.sh writes to CONFIGURATION_BUILD_DIR before hermesc, not the one in the .app.`] };
+      target = readFileSync(bundlePath, 'utf8');
+    } else {
+      const built = exportEmbed(root, buildEnv(base, eas, profile, sets, switches), join(work, 'target'), run);
+      if (built.status !== 'ok') return { ok: false, lines: [`::error::BL-2272 ${label}: the export as the profile builds failed (exit ${built.exit}), so nothing was checked.`, lastLines(built.output)] };
+      target = built.text;
+    }
+    return checkTexts(canary.text, target, canaryOf, label);
+  } finally {
+    if (!keep) rmSync(work, { recursive: true, force: true });
+  }
+}
+
+const USAGE =
+  'usage: node scripts/release/phase-switch-bundle-check.mjs (--profile <name> ... | --store-profiles) [--set KEY=VALUE ...] [--bundle <main.jsbundle>] [--control] [--root <dir>] [--keep <dir>] | --changed-since <base> <head>';
+
+export async function main(argv, { root = process.cwd(), log = (s) => console.log(s), run = spawnSync, base = process.env, nonce } = {}) {
+  if (argv[0] === '--changed-since') {
+    if (argv.length !== 3 || argv[1].startsWith('--') || argv[2].startsWith('--')) {
+      log(USAGE);
+      return 2;
+    }
+    const { files, reason } = changedSince(argv[1], argv[2], run, root);
+    if (files === null) {
+      log(`BL-2272: ${reason}; the exports run.`);
+      log('run=true');
+      return 0;
+    }
+    const hits = files.filter((f) => CHECK_PATHS.some((re) => re.test(f)));
+    log(hits.length ? `BL-2272: ${hits.length} of ${files.length} changed files can reach a store bundle or change this check; the exports run.` : `BL-2272: none of the ${files.length} changed files can reach a store bundle or change this check; the exports are skipped.`);
+    log(`run=${hits.length ? 'true' : 'false'}`);
+    return 0;
+  }
+  const profiles = [];
+  const sets = {};
+  let bundlePath = null;
+  let control = false;
+  let keep = null;
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    const next = () => (argv[i + 1] !== undefined && !argv[i + 1].startsWith('--') ? argv[++i] : null);
+    if (a === '--profile') {
+      const p = next();
+      if (!p) return (log(USAGE), 2);
+      profiles.push(p);
+    } else if (a === '--store-profiles') profiles.push('\0store');
+    else if (a === '--set') {
+      const kv = next();
+      const m = kv && /^(EXPO_PUBLIC_[A-Z0-9_]+)=(.*)$/.exec(kv);
+      if (!m) return (log(`--set takes EXPO_PUBLIC_NAME=value. ${USAGE}`), 2);
+      if (PHASE_SWITCHES.some((s) => s.env === m[1])) return (log(`--set cannot set a phase switch (${m[1]}); the check reads them from eas.json. Use --control to prove it sees one on.`), 2);
+      sets[m[1]] = m[2];
+    } else if (a === '--bundle') {
+      bundlePath = next();
+      if (!bundlePath) return (log(USAGE), 2);
+      bundlePath = resolve(bundlePath);
+    } else if (a === '--control') control = true;
+    else if (a === '--root') {
+      const r = next();
+      if (!r) return (log(USAGE), 2);
+      root = resolve(r);
+    } else if (a === '--keep') {
+      keep = next();
+      if (!keep) return (log(USAGE), 2);
+      keep = resolve(keep);
+    } else return (log(USAGE), 2);
+  }
+  const eas = JSON.parse(readFileSync(join(root, EAS_JSON), 'utf8'));
+  const names = [...new Set(profiles.flatMap((p) => (p === '\0store' ? storeProfiles(eas) : [p])))];
+  if (!names.length) return (log(USAGE), 2);
+  if (bundlePath && names.length !== 1) return (log('--bundle checks one file against one profile: give exactly one --profile.'), 2);
+  if (bundlePath && control) return (log('--control makes its own export; run it without --bundle.'), 2);
+  for (const p of names) if (!eas.build?.[p]) return (log(`::error::BL-2272: no build profile "${p}" in ${EAS_JSON}.`), 2);
+  if (!existsSync(join(root, 'node_modules'))) return (log('Run npm ci at the repository root first.'), 2);
+  const runNonce = nonce ?? Math.random().toString(36).slice(2, 12).padEnd(6, '0');
+  let ok = true;
+  for (const profile of names) {
+    const r = checkProfile({ root, eas, profile, sets, bundlePath, keep, nonce: runNonce, run, base });
+    for (const l of r.lines) log(l);
+    ok = r.ok && ok;
+  }
+  if (control) {
+    const r = checkProfile({ root, eas, profile: names[0], sets, switches: { [CONTROL_SWITCH]: 'on' }, keep, nonce: runNonce, run, base });
+    const sawIt = !r.ok && r.lines.some((l) => l.includes(`${CONTROL_SWITCH} is on`));
+    log(sawIt ? `BL-2272 positive control: with ${CONTROL_SWITCH}=on the check fails on ${CONTROL_SWITCH}, so it can see a switch on.` : `::error::BL-2272 positive control: with ${CONTROL_SWITCH}=on in ${names[0]} the check did not report ${CONTROL_SWITCH} on, so a clean result proves nothing.`);
+    if (!sawIt) for (const l of r.lines) log(l);
+    ok = sawIt && ok;
+  }
+  return ok ? 0 : 1;
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  process.exitCode = await main(process.argv.slice(2));
+}
