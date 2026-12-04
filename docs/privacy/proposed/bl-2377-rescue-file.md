@@ -1,7 +1,7 @@
 # Proposal: a rescue file for words that could not be written (BL-2377)
 
-Owner: `mobile`, for a `privacy` read before any code. Status: proposal, docs only. Nothing here is built or was run on a device.
-Read at `origin/develop` `b08af4877` (4 Dec 2026), with the Review writer as it stands on the open stack #2403, #2409, #2412, #2413, #2415 and #2417. Revised after the first counted reviews on #2419.
+Owner: `mobile`. Status: proposal, docs only, revised to the privacy read on #2419 (CPrivO, APPROVE WITH CHANGES, comment 7423096883; ruling number left to Karma). The build follows in its own PR, stacked on #2417. Nothing here was run on a device.
+Read at `origin/develop` `b08af4877` (4 Dec 2026), with the Review writer as it stands on the open stack #2403, #2409, #2412, #2413, #2415 and #2417.
 
 ## The problem
 
@@ -23,11 +23,13 @@ When a write fails, the writer also writes one small rescue file holding everyth
   - **The owner key:** the same `ownerKey` the days file uses (`local-claim.ts`).
   - **The draft id.**
   - **`hadRow`:** whether the draft had a row when the write failed.
+  - **`firstFailedAt`:** when the first failure of the current waiting run happened. A rewrite after a good partial write keeps it; a waiting run that starts after the file was deleted starts a new clock. It sets the 30-day limit below.
   - **The waiting state, whole:**
     - On Write, the words.
     - On Review, the words, put-backs and view, and the `base` the edit was made against (`setDraftReview` refuses without it, and the restore matches on it). Review writes partial patches, so a put-back can be written while typed words still wait; the file always holds the full waiting state, not the last patch.
-  - **`rowSeal`:** a fingerprint of what the row holds now. It is set when a write fails, and the file is rewritten with a new seal after any good write that still leaves something waiting (a Review put-back written while typed words wait), so a partial good write never makes the waiting words look stale. For a Write draft with no row yet, the file also holds what `createDraft` needs, and the id is made before that first save, so the file and any later row share it. Those fields are the book (`childId`), `promptKey`, `captureMode` and the created time.
-- **Never logged:** nothing logs the path or the contents, as with the days file.
+  - **`rowSeal`:** a fingerprint of the fields this surface writes, as the row holds them now: `typed_text` for Write; `review_text`, `review_put_back`, `review_view` and `review_base` for Review. Nothing else on the row counts, so a held draft's push ack writing `held_v` (`sync/outbox.ts`) or a server pull changing `child_id` or `occurred_on` (`sync/merge.ts`) never makes waiting words look stale. It is set when a write fails, and the file is rewritten with a new seal after any good write that still leaves something waiting (a Review put-back written while typed words wait), so a partial good write never makes the waiting words look stale. For a Write draft with no row yet, the file also holds what `createDraft` needs, and the id is made before that first save, so the file and any later row share it. Those fields are the book (`childId`), `promptKey`, `captureMode` and the created time.
+- **Never logged:** an error in the rescue store logs one fixed code and nothing else: never the path or file name (the name holds a draft id), the owner key, the contents, `base` or the length of the words (PRIV-R10). A canary test writes an Asha fixture through every failing path and finds none of it in any log or console sink.
+- **One reader, no exits:** only the rescue module reads or writes `rescue/`, and an import-boundary test keeps every other module out (ADR 0032 item 7). The file is never in the app export, the recovery export ZIP, the backup state file, sync or the outbox. Its words reach the server only through the normal `setDraftTyped` path after an apply, and only for a held draft (D-023).
 
 ### Writing it on the failing path
 
@@ -40,29 +42,34 @@ Both writers fail inside synchronous code, including on the path where the app g
 
 ### Protection and backup
 
-- **Protection class:** the app's default, `NSFileProtectionCompleteUntilFirstUserAuthentication` (`apps/mobile/app.config.ts`, PSEC-05), the same as `scribe.db` and the days file. The code passes no weaker option, and a source pin like `days-file-protection.test.ts` checks that. A pin only proves the code asks for nothing weaker; the class on a real file is a device check (as BL-2156 is for the days file).
+- **Protection class:** the app's default, `NSFileProtectionCompleteUntilFirstUserAuthentication` (`apps/mobile/app.config.ts`, PSEC-05), the same as `scribe.db` and the days file. Privacy chose the default over `Complete`: `Complete` would refuse the write while the phone is locked, which is the background case this file exists for, and would be stricter than the store that already holds the same words once a write succeeds. The store has no app-layer encryption, so this is parity; if the store ever gains its own, the rescue file moves with it in the same PR. The code passes no weaker option, and a source pin like `days-file-protection.test.ts` checks that. A pin only proves the code asks for nothing weaker; the class on a real file is a device check (as BL-2156 is for the days file).
 - **Backup:** each file is excluded from the iPhone backup with `setExcludedFromBackup` before any bytes are written, and the flag is read back after the move and again before the file is applied. A file whose flag reads false is deleted, never applied. A rescue file is a short-lived copy and must not travel to another phone.
 
 ### When it is deleted
 
+This is the one list of every delete; rule 1 below points here.
+
+- **After 30 days:** the launch sweep deletes, for every owner, any rescue file whose `firstFailedAt` is more than 30 days ago or in the future (a clock moved back counts as expired). This also covers a signed-out owner whose account is deleted from another phone, where this phone never runs the DATA-REQ-023 wipe.
+- **When the book is deleted:** `removeBook` (`lib/db/repos/wipe.ts`) deletes the rescue files of that book's drafts with the drafts, and the apply refuses to create a row in a book that is absent, marked deleted or marked erasing on this phone.
+
 - **When nothing waits any more:** after the good write that leaves nothing waiting for that draft and surface. On Review that is when the writer's `settled` callback runs; on Write it is the next good save.
 - **When the draft ends:** Keep, Let it go and `deleteDraft` delete that draft's rescue files in the same code path, before they report success. A kept or let-go draft then has no file left to bring it back.
-- **When Write's words are cleared with no row:** if the first save threw, the draft has no row, and the person then clears the field, there is nothing left to rescue. An empty field returns neither a throw nor a good save (`writeWords` in `review-view.logic.ts`), so no other delete point runs. Write deletes its rescue file whenever its words become empty while it has no draft id, and on any exit with no row and an empty field: Close, a swipe that dismisses the sheet, and unmount. It never deletes the file while words still wait.
-- **When it is applied or dropped at launch.**
+- **When Write's words are cleared with no row:** if the first save threw, the draft has no row, and the person then clears the field, there is nothing left to rescue. An empty field returns neither a throw nor a good save (`writeWords` in `review-view.logic.ts`), so no other delete point runs. Write deletes its rescue file whenever its words become empty while the draft has no row, and on any exit with no row and an empty field: Close, a swipe that dismisses the sheet, and unmount. It never deletes the file while words still wait.
+- **When it is applied or dropped at launch,** including a draft open on a screen at that moment (see the apply rules).
 - **On erase:** the whole folder goes in `eraseDeviceFiles` (`erase-everything.ts`), first and synchronously before any await, as ADR 0032 item 3 does for `days/`. That covers Erase everything, Erase this phone, and an erase resumed at launch.
-- **Not on sign-out.** This differs from the days file, which is deleted at sign-out unless its owner is `local` (ADR 0032 item 3 and Amendment 1 item 4). The reason is that a rescue file belongs to a draft, not to a profile. Sign-out is local (`session-provider.tsx`, `signOut({ scope: 'local' })`) and leaves drafts on the phone, so deleting the file would lose words whose draft stays. The file stays under its owner key, is applied when that owner is next the owner on this phone, and is removed by erase. Account deletion is different: the owner can never return, so the account-deletion wipe (DATA-REQ-023, which ends in the same local sign-out, `use-account-deletion.ts`) deletes every rescue file under that owner key. That wipe is not built yet (`recordings.ts`), so the build PR adds the rescue folder to it, or to its list if it lands first.
-- **A `local` file at sign-in:** it follows the days file. The claim step (`adoptDeviceOnlyLocal` in `local-claim.ts`) adopts it into the account. A first sign-in that is not a claim deletes it, as ADR 0032 item 5 does for days, so its words are not read into another person's drafts. That loses those unsaved words; it is one of the questions for `privacy` below.
+- **Not on sign-out** (privacy's answer: keep it). This differs from the days file, which is deleted at sign-out unless its owner is `local` (ADR 0032 item 3 and Amendment 1 item 4). The reason is that a rescue file belongs to a draft, not to a profile. Sign-out is local (`session-provider.tsx`, `signOut({ scope: 'local' })`) and leaves drafts on the phone, so deleting the file would lose words whose draft stays. The file stays under its owner key, is applied when that owner is next the owner on this phone, and is removed by erase. Account deletion is different: the owner can never return, so the account-deletion wipe (DATA-REQ-023, which ends in the same local sign-out, `use-account-deletion.ts`) deletes every rescue file under that owner key. That wipe is not built yet (`recordings.ts`), so the build PR adds the rescue folder to it, or to its list if it lands first.
+- **A `local` file at sign-in:** it follows the days file. The claim step (`adoptDeviceOnlyLocal` in `local-claim.ts`) adopts it into the account. A first sign-in that is not a claim deletes it, as ADR 0032 item 5 does for days, so its words are not read into another person's drafts (privacy's answer). The delete runs before any apply for the new owner and fails closed: a file that cannot be deleted is never read. This loses the words written since the last good save, or the whole draft if its first save failed; privacy accepted that and recorded it.
 
 ### The apply rules
 
-The apply runs when the owner is known, not before `runLaunchSweep`. `runLaunchSweep` starts on the first frame, before the session is released and the owner is set. So `local-claim.ts`'s `setOwners` gains the rescue folder as a third owner-bound store, beside days and moments. Each file is handled as below. The insert of a never-written draft and its words share `writeDraft`'s own transaction rather than one wrapped around it, since the store's transactions do not nest (`store.ts`, `expo-adapter.ts`). A draft that is open on a screen at that moment is skipped and kept for the next launch, so a screen's older words can never be written over the rescued ones.
+The apply runs when the owner is known, not before `runLaunchSweep`. `runLaunchSweep` starts on the first frame, before the session is released and the owner is set. So `local-claim.ts`'s `setOwners` gains the rescue folder as a third owner-bound store, beside days and moments. The apply does not take `setOwners`' early return for an owner that is already `local`: it runs at every launch once the owner is known, with or without a session. Each file is handled as below. The insert of a never-written draft and its words share `writeDraft`'s own transaction rather than one wrapped around it, since the store's transactions do not nest (`store.ts`, `expo-adapter.ts`). A draft that is open on a screen at that moment is skipped and its file is kept, so a screen's older words can never be written over the rescued ones. If that screen then makes a good write, rule 4 drops the file at the next pass and the person never sees those rescued words; whether any screen can open a draft before the owner is set is part of the device check.
 
-1. **Another owner's file** is left as it is: never read into this person's drafts, and never deleted except by an erase or by that owner's account deletion.
+1. **Another owner's file** is never read into this person's drafts. It is deleted only at the points in "When it is deleted": the 30-day limit, its book's deletion, the end of its draft, a `local` file at a sign-in that is not a claim, that owner's account deletion, and erase.
 2. **A draft that had a row** (`hadRow`) and has none now is dropped. Keep, Let it go or a delete ended it, even if a kill came before the file was deleted.
-3. **A draft that never had a row** is created with the id made up front, using insert-or-ignore, so `createDraft` takes an optional id. Only a file with `hadRow` false can create a row, and never when a draft or a kept entry already has that id.
+3. **A draft that never had a row** is created with the id made up front, using insert-or-ignore, so `createDraft` takes an optional id. Only a file with `hadRow` false can create a row, never when a draft or a kept entry already has that id, and never when its book (`childId`) is absent, marked deleted or marked erasing on this phone; such a file is dropped.
 4. **Otherwise the file is applied only if the row still matches `rowSeal`.** If the row has changed, a later good write landed (a kill may have come between that write and the file's delete), and the file is dropped rather than writing older words over newer ones. This covers Write as well as Review.
 5. **A draft that is being let go** (`discarding`) or already kept is dropped.
-6. **The apply goes through the same writes the screens use:** `setDraftTyped` (through `writeDraft`, `store.ts`) for Write and `setDraftReview` for Review. So a held draft's upload is queued in the same transaction (D-023). If the apply throws, the file stays for the next launch and does not count as applied.
+6. **The apply goes through the same writes the screens use:** `setDraftTyped` (through `writeDraft`, `store.ts`) for Write and `setDraftReview` for Review. For Write, a held draft's upload is queued in the same transaction (D-023); Review's `setDraftReview` is local only. If the apply throws, the file stays for the next launch and does not count as applied, until the 30-day limit.
 
 ## The honest limit
 
@@ -76,44 +83,39 @@ A full disk can stop the rescue file being written too, so this does not cover e
 
 ## Size and checks
 
-About 400 lines of source and 450 of tests, with no new dependency and no new words.
+About 500 lines of source and 600 of tests, with no new dependency and no new words.
 
 Tests:
-- a simulated kill: close the store, reopen, apply once the owner is set;
-- a stale file after a later good write is dropped;
+- a simulated kill: close the store, reopen, apply once the owner is set, including a launch with no session and owner `local`;
+- a stale file after a later good write is dropped, and a `held_v` change between the failure and the apply still applies;
 - a kept, let-go or deleted draft is not brought back;
 - a never-written Write draft is created once, and its file goes when Write closes with no row;
-- a Review put-back written while words wait reseals the file, and the waiting words still apply;
-- a held draft's apply queues its upload in the same transaction, and a throwing apply keeps the file;
+- a Review put-back written while words wait reseals the file, keeps `firstFailedAt`, and the waiting words still apply;
+- a held Write draft's apply queues its upload in the same transaction, and a throwing apply keeps the file;
 - a file whose backup flag reads false is deleted, never applied;
-- another owner's file is left alone, and a `local` file is adopted at the claim step or deleted at a first sign-in that is not a claim;
+- another owner's file is left alone, and a `local` file is adopted at the claim step or deleted, before any apply, at a first sign-in that is not a claim;
 - Review's partial writes leave the full waiting state in the file;
 - erase, including Erase this phone and a resumed erase, removes the folder, and account deletion removes that owner's files;
+- a file older than 30 days, and a file dated in the future, are deleted at launch for every owner;
+- `removeBook` deletes that book's rescue files, and a never-written draft whose book is gone, deleted or erasing is not created;
 - clearing Write's words with no row, then a kill or a swipe, leaves no file, while a kill with words still waiting keeps it;
 - a draft open on a screen is skipped at apply;
 - a leftover temp file is swept at launch;
 - sign-out keeps it;
+- an Asha canary through every failing path leaves nothing in any log or console sink;
+- an import-boundary test keeps every module but the rescue module out of `rescue/`, and the export, recovery ZIP, backup state, sync and outbox code never name it;
 - a source pin on the protection class.
 
-Before release, a device check:
-- a full disk on an iPhone SE 3, a kill in the background, then a relaunch;
-- confirming the synchronous write completes in the background transition;
-- the file's protection class on disk;
-- the folder staying out of the backup.
+Release gate: before any store build with the rescue file on, on a real iPhone, (1) read the protection class back from a real rescue file and confirm `NSFileProtectionCompleteUntilFirstUserAuthentication`, and (2) confirm the file is absent from a Finder or iCloud backup. Karma carries this to the founder; nothing here edits `docs/release/FOUNDER_QUEUE.md`. The same device pass checks a full disk on an iPhone SE 3 with a kill in the background and a relaunch, that the synchronous write completes in the background transition, and whether any screen can open a draft before the owner is set.
 
-## For the privacy read
+## The privacy read and the inventory
 
-This is a new place where family words live on the phone: a plain copy of a draft's waiting words, outside `scribe.db`, for as long as a write keeps failing. What keeps it in bounds:
+This is a new place where family words live on the phone: a plain copy of a draft's waiting words, outside `scribe.db`, for as long as a write keeps failing. Under `docs/legal/DATA_CLASSIFICATION.md` section 1.1 it is L4 (free text), so section 2 applies in full: no new store without an inventory update, and a recorded encryption control before release.
 
-- It has the same protection class as the store, and it is excluded from backup.
-- There is one file per draft and surface, with no history.
-- It is deleted when nothing waits, when the draft ends, when it is applied, on account deletion, and on erase.
-- It is never sent anywhere and never logged.
+The privacy read (comment 7423096883 on #2419) approved it with six changes, all above: the 30-day limit; book deletion as a delete point; a fixed code only in logs, with a canary; one reader and no exits; the device proof as a release gate; and the inventory rows. Its answers to the three questions:
 
-The file holds free text, so under `docs/legal/DATA_CLASSIFICATION.md` section 1.1 it reads as L4. Section 2 says L4 never goes in a new store without an inventory update. Those rows stay founder-merged (ADR 0032 item 10), so the build PR would propose, in its description, the three rows Amendment 1 item 6 names: the `DATA_CLASSIFICATION.md` section 4.6 row, the Devices row in `data-policy.md` section 4.4, and the rescue folder on the `DELETION_AND_EXPORT_SPEC` wipe list.
+- **Protection class:** the default class, not `Complete`.
+- **Sign-out:** keep the file; it stays bound to its owner key and the 30-day limit closes the account-deleted-elsewhere gap.
+- **A `local` file at a sign-in that is not a claim:** delete it before any apply, failing closed.
 
-The questions for `privacy`:
-
-- Is the default protection class enough, or should it use `Complete`? That would mean a write made while the phone is locked could not write the file, which is the background case this exists for.
-- Is keeping a signed-out owner's rescue file until that owner returns, the account is deleted or the phone is erased acceptable? It goes further than the days file, which keeps only a `local` file at sign-out; the alternative is deleting it at sign-out and losing those unsaved words.
-- Is deleting an unclaimed `local` rescue file at a first sign-in that is not a claim right, as for the days file, given that it loses those unsaved words?
+The build PR names `Data classes touched:` (PRIV-R01) in its description and proposes the three rows Amendment 1 item 6 names: the `DATA_CLASSIFICATION.md` section 4.6 row, the Devices row in `data-policy.md` section 4.4, and the rescue folder on the `DELETION_AND_EXPORT_SPEC` DATA-REQ-023 wipe list. Each row states the default protection class as the encryption control, the 30-day limit and the delete points above. Karma merges those rows under D-168 and CR-176, as the days row in 4.6 already says. Nothing goes under `docs/legal` from the build PR.
