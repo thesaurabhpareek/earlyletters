@@ -23,9 +23,12 @@
 //      lack of one are unchanged after those calls.
 //   The sweeps below read every place SQL text lives in the catalog (function and procedure bodies, function SET
 //   clauses, function argument defaults, rules and views, policies, column defaults, domain defaults, check
-//   constraints of tables and domains, triggers), in every schema but SYSTEM_SCHEMAS, whatever its security kind and
-//   whoever may execute it: a definer function can reach a helper the caller cannot execute, and a trigger, a rule or
-//   a default runs without any EXECUTE grant, so neither filter would be sound.
+//   constraints of tables and domains, triggers, and pg_cron's cron.job commands where that table exists), in every
+//   schema but SYSTEM_SCHEMAS, whatever its security kind and whoever may execute it: a definer function can reach a
+//   helper the caller cannot execute, and a trigger, a rule, a default or a cron job runs without any EXECUTE grant,
+//   so neither filter would be sound. Each SET clause is read alone, from its own proconfig entry, as set <name> =
+//   '<value>', so a --, /* or quote in one value cannot hide the clauses after it (Review A O2). This harness has no
+//   pg_cron, so here no cron.job row is read and the run prints a note saying so.
 //   Each text is read by lex(), a small lexer for PostgreSQL and PL/pgSQL (strings with '' escapes, E'' strings with
 //   backslash escapes, dollar quotes with tags, "" identifiers, U& spellings, -- and nested /* */ comments), so an
 //   apostrophe in an identifier, a comment or a string of another kind cannot hide the text after it. lex() does not
@@ -51,8 +54,9 @@
 //      every EXECUTE keyword (whatever follows it), every DO statement, and every statement that changes the catalog, a
 //      grant or a setting when it runs (CREATE or ALTER of anything, DROP, GRANT, REVOKE, RESET, and a SET statement: a
 //      body that makes a function stores code no sweep read, and one that alters a function's SET clause changes what
-//      pg_temp_search_path read at test time); anywhere, a name (quoted or not) of a function known to run query text
-//      it is handed: core query_to_xml, query_to_xmlschema, query_to_xml_and_xmlschema, cursor_to_xml,
+//      pg_temp_search_path read at test time; a pg_cron job's command is read the same way, and a set_config of a
+//      setting named by a literal is check 11's); anywhere, a name (quoted or not) of a function known to run query
+//      text it is handed: core query_to_xml, query_to_xmlschema, query_to_xml_and_xmlschema, cursor_to_xml,
 //      cursor_to_xmlschema, ts_stat and ts_rewrite; extension crosstab*, dblink*, cron.schedule* and cron.alter_job.
 //      Dynamic SQL can hide a call, a write and an identity rewrite at once, so each site is in DYNAMIC_SQL with why it
 //      cannot steer deletion and who may execute it.
@@ -73,8 +77,18 @@
 //      UESCAPE; a second string piece after a newline keeps the first piece's E'' rules; a backslash escapes a quote
 //      with standard_conforming_strings off), the object fails here by name instead of being read. Develop holds none
 //      of these in any swept text.
-//  10. Scanner settings: no pg_db_role_setting entry (any role, any database) names those three settings, and this
-//      server reads strings with standard_conforming_strings on and backslash_quote not on.
+//  10. Scanner and identity settings: no pg_db_role_setting entry (any role, any database) names those three
+//      settings or a request.jwt setting (request.jwt.claim.sub, request.jwt.claims or any other request.jwt name: a
+//      database or role default would be the account of every session that does not set its own), and this server
+//      reads strings with standard_conforming_strings on and backslash_quote not on.
+//  11. No run-time setting change but the listed flags: every set_config call whose setting name is a plain string
+//      literal names a setting in ALLOWED_SETTINGS, each with what sets it, what reads it and why it cannot steer
+//      deletion (Review A V2b: set_config('search_path', ...) put a public shadow of current_setting first). A SET
+//      or RESET statement in a body is check 7's; a request.jwt name, or a name that is not a literal, is check 4's.
+//  12. No shadow: no function (of any kind) or operator outside SYSTEM_SCHEMAS has the name of one in pg_catalog,
+//      whatever its argument types (Review B S2 and S3, Review A V2b). A shadow with the same argument types wins
+//      wherever pg_catalog is not first in the search_path; one with other types is the better match for a call with
+//      those types even when pg_catalog is first. ALLOWED_SHADOWS.
 // Each allowlist entry fails once it is no longer found (stale), except an entry marked pending for an open PR.
 // Planted objects, made and rolled back in one transaction before the real checks, show that each detector finds what
 // it looks for, that a comment naming a function is not a call, that strings, comments and a trigger definition holding
@@ -83,7 +97,11 @@
 // not, that a carriage return, a no-break space, UESCAPE, a SET clause turning standard_conforming_strings off, an
 // update of pg_settings, a SET LOCAL of a U& spelling of that setting, an E'' string continued on the next line and a
 // role setting of standard_conforming_strings fail closed, that argument, domain default and domain check expressions
-// are read, and that an allowlist entry is accepted.
+// are read, that a request.jwt SET clause after one whose value holds --, /* or a quote is still found, that a role
+// setting of request.jwt.claims is found, that set_config of search_path is found and an allowlisted flag is not,
+// that a current_setting(text), an age(date) and an = operator outside pg_catalog are shadows, that a fake cron.job
+// table's commands are read (a call, a DO block, an update of deletion_requests), and that an allowlist entry is
+// accepted.
 // Mutants this file was written to catch, each loaded as a scratch file after every real migration (PR body): X1 a
 // steerable cancel_account_deletion(p_profile uuid) in a second schema, granted and on the search_path; X1b the same in
 // a schema named authenticated (the catalog pin finds it in any schema; the resolution checks alone would not, because
@@ -101,31 +119,36 @@
 // a SET clause turning standard_conforming_strings off so a backslash hides an EXECUTE (check 9); Q4 and L2 a no-break
 // space before $a$ (check 9); D1 a function argument default and D2 a domain default that run query_to_xml with a claim
 // rewrite and a call (checks 3, 4 and 7); round 5: R1a and Review B's S1u a SET LOCAL of
-// U&"standard\005fconforming_strings" before calling a function first compiled with it off, R1b and Review B's round 5
-// S1 and S1t2 the same through an update of pg_settings (check 9); R2 and R2t an E'' string continued on the next line
-// (check 9); R3, R3t and C1 a body that creates a function holding the EXECUTE, C2 one that replaces require_user(), C3
-// one that alters require_user()'s search_path (check 7).
+// U&"standard\005fconforming_strings" before calling a function first compiled with it off (checks 7 and 9, since the
+// SET LOCAL is a site of check 7 as well), R1b and Review B's round 5 S1 and S1t2 the same through an update of
+// pg_settings (check 9); R2 and R2t an E'' string continued on the next line (check 9); R3, R3t and C1 a body that
+// creates a function holding the EXECUTE, C2 one that replaces require_user(), C3 one that alters require_user()'s
+// search_path (check 7); round 6 (BL-2397): Review A V2b, an invoker body running set_config('search_path', 'public,
+// pg_catalog', false) beside a public current_setting(text, boolean) (checks 11 and 12); a role or database setting of
+// request.jwt.claim.sub (check 10); a public current_setting(text) and a public =(uuid, uuid) alone (check 12); a SET
+// clause whose value holds -- before a request.jwt SET clause (Review A O2, check 4); a cron.job row that cancels a
+// request (checks 5 and 7, with a fake cron schema).
 // What this file does not see: what a listed DYNAMIC_SQL site or ALLOWED_WRITERS entry does at run time (each is keyed
 // by signature, so a later body change to it is seen only if its own text trips another sweep; Review B W1 gave
 // cancel_book_deletion, which authenticated may execute, a body that cancels any account's request; md5 pins of these
 // bodies are a follow-up); a function missing from check 7's list, core or extension, that runs query text it is
 // handed; a write that reaches deletion_requests under another name (an updatable view, a table that inherits from it,
-// a foreign key's ON DELETE action); a function SET clause whose value holds --, /* or a quote (the clauses are read as
-// one text, so it hides the clauses after it); a request.jwt setting made at role or database level (pg_db_role_setting
-// is read for the scanner settings only); a change to either function's own body, or to public.require_user() or
-// auth.uid() themselves, that reads the account from somewhere other than the session (Review B X3, request headers; no
-// body is pinned); a migration run as superuser that alters a built-in catalog row (an existing operator's or
-// aggregate's function), since check 8 counts only objects made after initdb; a language internal or C function made by
-// a superuser that aliases set_config under another name (Review A Q6: check 4 does not see it, though a call by name
-// is still a caller); expressions in index keys and predicates, partition keys, extended statistics and publication row
-// filters, which are not read as text (check 8 sees a function made after initdb there through pg_depend, and each
-// needs an immutable function); standard_conforming_strings changed by a client session before a body is first compiled
-// (PostgREST sends none); grants and policies on deletion_requests itself, or a writable view over it (access_matrix
-// and grants.mjs pin those); a command inserted or updated straight in pg_cron's cron.job table rather than through
-// cron.schedule* (rows of cron.job are not read; pg_cron is not in this harness); a function or operator outside
-// pg_catalog that shadows a pg_catalog one (Review B S2, S3: harmless while every function lists pg_catalog first in
-// its search_path, which pg_temp_search_path pins at test time and check 7 holds against a run-time ALTER; a check for
-// shadows is a follow-up).
+// a foreign key's ON DELETE action); a request.jwt or scanner setting in the server's own configuration file
+// (postgresql.conf, or ALTER SYSTEM, which cannot run inside a transaction block), which pg_db_role_setting does not
+// hold; a change to either function's own body, or to public.require_user() or auth.uid() themselves, that returns any
+// account but the one auth.uid() reads from request.jwt.claim.sub, such as one read from a request header or from a
+// claim the person can edit (user_metadata in Supabase, which a person edits themselves) (Review B X3 and H5; no body
+// is pinned here: open PR #2427, BL-2396, pins require_user() and the deletion functions by body hash and checks
+// policies and views for claims a person can edit); a migration run as superuser that alters a built-in catalog row (an
+// existing operator's or aggregate's function), since check 8 counts only objects made after initdb; a language
+// internal or C function made by a superuser that aliases set_config under another name (Review A Q6: check 4 does not
+// see it, though a call by name is still a caller); expressions in index keys and predicates, partition keys, extended
+// statistics and publication row filters, which are not read as text (check 8 sees a function made after initdb there
+// through pg_depend, and each needs an immutable function); standard_conforming_strings changed by a client session
+// before a body is first compiled (PostgREST sends none); grants and policies on deletion_requests itself, or a
+// writable view over it (access_matrix and grants.mjs pin those); a type, table, view or other object outside
+// pg_catalog named like a pg_catalog one (check 12 compares functions and operators only); a set_config of an
+// ALLOWED_SETTINGS flag by a new function (the list is by setting name, so what such a flag does is read at review).
 // Fictional family "Asha" only (CLAUDE.md).
 import { createDb, users } from './harness.mjs';
 
@@ -205,6 +228,31 @@ const DYNAMIC_SQL = [
 // query text) through the catalog rather than by name in a body: { what, why }, with what as check 8 prints it
 // (pg_describe_object, then ' runs ', then the function). Empty on develop.
 const ALLOWED_INVOKERS = [];
+
+// Settings a text may change at run time with set_config('<literal name>', ...), by name (check 11): { name, why }.
+// Any other literal name counts as a run-time setting change, search_path above all (Review A V2b on #2383: an
+// invoker body sets search_path to put a public shadow of current_setting first); a request.jwt name is check 4's,
+// and a name that is not a literal is check 4's too. On develop each one is a flag that a trigger reads to let one
+// writer's own change through, set by that writer only; nothing on the identity path (require_user(), auth.uid(),
+// the two functions) reads any of them.
+const ALLOWED_SETTINGS = [
+  { name: 'app.ops_retention',
+    why: 'set by ops_retention (service_role) so ops.audit_log_guard() lets its retention deletes through; read by that trigger only' },
+  { name: 'app.retention_purge',
+    why: 'set by purge_due and subscription_retention_purge (service_role) so the append-only guards on audit_events, policy_acceptances and subscription_consents let their purge deletes through; read by those three triggers only' },
+  { name: 'app.security_events_retention',
+    why: 'set by ops_security_events_retention (service_role) so ops.security_events_guard() lets its retention deletes through; read by that trigger only' },
+  { name: 'scribe.held_erase',
+    why: 'set by ops_replay_ledger, sync_private.erase_entry and sync_private.erase_held so held_drafts_note_gone() records a removed held draft as erased; read by that trigger only' },
+  { name: 'scribe.membership_audit',
+    why: 'set by undo_parent_join to member_join_undone so child_members_audit() logs that action and child_members_drop_held() keeps the held drafts; read by those two triggers only' },
+  { name: 'scribe.sync_reupload',
+    why: 'set by sync_push so entries_set_sync_xid() keeps sync_restored_from on a reupload; read by that trigger only' },
+];
+
+// Functions and operators outside SYSTEM_SCHEMAS named like one in pg_catalog (check 12): { what, why }, with what as
+// the check prints it. Empty on develop.
+const ALLOWED_SHADOWS = [];
 
 // ── SQL text ────────────────────────────────────────────────────────────
 // A small lexer for PostgreSQL and PL/pgSQL text, after the rules of Postgres's own scanner (scan.l) that decide where
@@ -366,6 +414,16 @@ const everyFunctionNamed = async (name) => (await sys(`select n.nspname::text as
 // left out, and a domain default runs on an insert that leaves a column of that domain out (Review B D1, D2). Domain
 // check constraints are pg_constraint rows of kind c like a table's, so the check rows read them.
 // kind, not what, says which rows are triggers and bodies, since a schema may be named 'trigger x'.
+// A function's SET clauses are read one proconfig entry per row, each rendered as set <name> = '<value>' with the
+// name quoted by quote_ident and the value by quote_literal, so a --, /* or quote inside one value is string content
+// and cannot hide the clauses after it (Review A round 2 O2 on #2383). pg_cron's cron.job rows (the command each job
+// runs, as its owner, with no EXECUTE grant) are read when that table exists, under kind cron, which check 7 reads
+// like a body; this harness has no pg_cron, so there the rows are not read and the run says so.
+const cronJobs = async () => (await sys(`select to_regclass('cron.job') is not null as present`)).rows[0].present;
+const CRON_ROWS = `
+  union all
+  select 'cron', 'cron.job ' || j.jobid || coalesce(' ' || quote_ident(to_jsonb(j) ->> 'jobname'), ''), j.command, null, null
+    from cron.job j`;
 const corpus = async () => (await sys(`
   select 'function' as kind, n.nspname || '.' || p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')' as what,
       coalesce(p.prosrc, '') || ' ' || coalesce(pg_get_function_sqlbody(p.oid), '') as text,
@@ -373,8 +431,8 @@ const corpus = async () => (await sys(`
     from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname <> all($1)
   union all
   select 'set', 'SET clause of ' || n.nspname || '.' || p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')',
-      'set ' || array_to_string(p.proconfig, '; set '), null, null
-    from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname <> all($1) and p.proconfig is not null
+      'set ' || quote_ident(split_part(c.entry, '=', 1)) || ' = ' || quote_literal(substr(c.entry, strpos(c.entry, '=') + 1)), null, null
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace, unnest(p.proconfig) c(entry) where n.nspname <> all($1)
   union all
   select 'arguments', 'arguments of ' || n.nspname || '.' || p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')',
       pg_get_function_arguments(p.oid), null, null
@@ -399,7 +457,7 @@ const corpus = async () => (await sys(`
   union all
   select 'trigger', 'trigger ' || t.tgname || ' on ' || n.nspname || '.' || c.relname, pg_get_triggerdef(t.oid), null, null
     from pg_trigger t join pg_class c on c.oid = t.tgrelid join pg_namespace n on n.oid = c.relnamespace
-    where not t.tgisinternal and n.nspname <> all($1)
+    where not t.tgisinternal and n.nspname <> all($1)${(await cronJobs()) ? CRON_ROWS : ''}
   order by 2`, [SYSTEM_SCHEMAS])).rows.map((r) => {
   const tokens = lex(r.text ?? '');
   return { ...r, tokens, text: sqlText(tokens), unreadable: unreadable(r.text ?? '') };
@@ -433,13 +491,14 @@ const runsQueryText = (ts, k) => isName(ts[k]) && (RUNNERS.includes(ts[k].value)
 // OR REPLACE of require_user(), Review B C2; ALTER FUNCTION ... SET search_path, which pg_temp_search_path reads only
 // at test time, Review B C3), DROP, GRANT, REVOKE and RESET (any of these keywords anywhere in the body), and a SET
 // statement (SET at the start of a statement, or SET LOCAL or SET SESSION anywhere; an UPDATE's SET is neither).
-// Elsewhere (a trigger's EXECUTE FUNCTION, a rule, a policy) only the query-running functions above count.
+// A pg_cron command is read the same way, since it is a statement run as it stands. Elsewhere (a trigger's EXECUTE
+// FUNCTION, a rule, a policy) only the query-running functions above count.
 const RUN_TIME_DDL = ['create', 'alter', 'drop', 'grant', 'revoke', 'reset'];
 const STATEMENT_START = ['begin', 'then', 'else', 'loop', 'atomic'];
 const setStatement = (ts, k) => isKeyword(ts[k], 'set') && (k === 0 || (ts[k - 1].type === 'op' && [';', '>'].includes(ts[k - 1].value))
   || STATEMENT_START.some((w) => isKeyword(ts[k - 1], w)) || isKeyword(ts[k + 1], 'local') || isKeyword(ts[k + 1], 'session'));
 const dynamicIn = (r) => r.tokens.some((t, k, ts) => runsQueryText(ts, k)
-  || (r.kind === 'function' && (isKeyword(t, 'execute') || RUN_TIME_DDL.some((w) => isKeyword(t, w)) || setStatement(ts, k)
+  || (['function', 'cron'].includes(r.kind) && (isKeyword(t, 'execute') || RUN_TIME_DDL.some((w) => isKeyword(t, w)) || setStatement(ts, k)
     || (isKeyword(t, 'do') && (ts[k + 1]?.type === 'string' || isKeyword(ts[k + 1], 'language'))))));
 // set_config is safe only as set_config('<literal name>'[::type], ...); any other use (a name passed in, built at run
 // time, or set_config named without being called, as in an aggregate's SFUNC) counts.
@@ -456,6 +515,11 @@ const writesJwt = (r) => SET_JWT.test(r.text) || (SET_CONFIG_WORD.test(r.text) &
 const writesDeletionRequests = (r) => !SELF.includes(r.what) && r.kind !== 'trigger'
   && DELETION_REQUESTS.test(r.text) && WRITE_VERB.test(r.text);
 const callsWorker = (r) => !WORKERS.some((w) => w.what === r.what) && WORKER_NAMES.test(r.text);
+// Check 11: each set_config call whose setting name is a plain string literal, as { what, name } with the name in
+// lower case (setting names are), except a request.jwt name, which check 4 counts. A set_config of any other kind is
+// check 4's already, and a SET or RESET statement in a body is check 7's.
+const settingWrites = (r) => r.tokens.flatMap((t, k, ts) => (isName(t, 'set_config') && literalNameCall(ts, k)
+  ? [ts[k + 2].value.toLowerCase()] : [])).filter((name) => !JWT.test(name)).map((name) => ({ what: r.what, name }));
 
 // What runs a guarded function without naming it in any text the sweeps read: an operator, a cast, an aggregate, a
 // type's I/O or subscript, a trigger, an event trigger, an operator class support function, a conversion, a language
@@ -496,13 +560,15 @@ const invokers = async () => (await sys(`
   order by 1`, [GUARDED, CRON])).rows;
 
 // Check 10: a setting that changes how every body is scanned, made for a role or a database (pg_db_role_setting, a
-// role or database of 0 meaning all), or the server's own value (Review A round 4 Should 1). Any entry naming one of
-// SCANNER_SETTINGS counts, whatever its value.
+// role or database of 0 meaning all), or the server's own value (Review A round 4 Should 1); and a request.jwt
+// setting (request.jwt.claim.sub, request.jwt.claims or any other request.jwt name) made for a role or a database,
+// which would hand every session that does not set its own the account it names (auth.uid() reads claim.sub first).
+// Any entry naming one of these counts, whatever its value.
 const scannerSettings = async () => (await sys(`
   select coalesce('role ' || r.rolname, 'every role') || ' in ' || coalesce('database ' || d.datname, 'every database') || ': ' || c as what
     from pg_db_role_setting s left join pg_roles r on r.oid = s.setrole left join pg_database d on d.oid = s.setdatabase,
       unnest(s.setconfig) c
-    where lower(split_part(c, '=', 1)) = any($1)
+    where lower(split_part(c, '=', 1)) = any($1) or lower(split_part(c, '=', 1)) like 'request.jwt%'
   union all
   select 'this server: standard_conforming_strings = ' || current_setting('standard_conforming_strings')
     where current_setting('standard_conforming_strings') <> 'on'
@@ -510,20 +576,44 @@ const scannerSettings = async () => (await sys(`
   select 'this server: backslash_quote = on' where current_setting('backslash_quote') = 'on'
   order by 1`, [SCANNER_SETTINGS])).rows;
 
+// Check 12: a function (of any kind) or an operator outside SYSTEM_SCHEMAS with the name of one in pg_catalog, whatever
+// its argument types (Review B S2 and S3, Review A V2b on #2383). With pg_catalog first in a search_path, the
+// pg_catalog one wins only between identical argument types: a shadow taking other types (public.age(date) beside
+// pg_catalog.age(timestamp)) is the better match for a call with those types, and with pg_catalog later in the path
+// (a search_path changed at run time) a shadow with the same types wins outright. So the name alone counts.
+const shadows = async () => (await sys(`
+  select 'function ' || n.nspname || '.' || p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')' as what
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname <> all($1)
+      and exists (select 1 from pg_proc c where c.pronamespace = 'pg_catalog'::regnamespace and c.proname = p.proname)
+  union all
+  select 'operator ' || n.nspname || '.' || o.oprname || '(' || coalesce(format_type(nullif(o.oprleft, 0), null), 'none') || ', '
+      || format_type(o.oprright, null) || ')'
+    from pg_operator o join pg_namespace n on n.oid = o.oprnamespace
+    where n.nspname <> all($1)
+      and exists (select 1 from pg_operator c where c.oprnamespace = 'pg_catalog'::regnamespace and c.oprname = o.oprname)
+  order by 1`, [SYSTEM_SCHEMAS])).rows;
+
 const sweep = async () => {
   const rows = await corpus();
   return { callers: rows.filter(callsEither), jwt: rows.filter(writesJwt), writers: rows.filter(writesDeletionRequests),
     workerCallers: rows.filter(callsWorker), dynamic: rows.filter(dynamicIn), invokers: await invokers(),
     unreadable: rows.filter((r) => r.unreadable.length).map((r) => ({ what: `${r.what} (${r.unreadable.join(', ')})` })),
-    settings: await scannerSettings() };
+    settings: await scannerSettings(), settingWrites: rows.flatMap(settingWrites), shadows: await shadows(),
+    cron: await cronJobs() };
 };
-// What a sweep found that no entry lists, and the entries (pending ones aside) it no longer finds.
+// What a sweep found that no entry lists, and the entries (pending ones aside) it no longer finds. A function with
+// two SET clauses is two rows of one name, so names are listed once.
 const against = (found, allowed) => {
   const listed = new Set(allowed.map((a) => a.what));
   const seen = new Set(found.map((r) => r.what));
-  return { unlisted: found.filter((r) => !listed.has(r.what)).map((r) => r.what),
+  return { unlisted: [...new Set(found.filter((r) => !listed.has(r.what)).map((r) => r.what))],
     stale: allowed.filter((a) => !a.pending && !seen.has(a.what)).map((a) => a.what) };
 };
+// Check 11 by setting name: what sets a name no entry lists, and the names no longer set anywhere.
+const settingsAgainst = (found, allowed) => ({
+  unlisted: [...new Set(found.filter((f) => !allowed.some((a) => a.name === f.name)).map((f) => `${f.what} sets ${f.name}`))],
+  stale: allowed.filter((a) => !found.some((f) => f.name === a.name)).map((a) => a.name) });
 
 // ── 0. The detectors find planted objects (rolled back) ───────────────────
 // Counted against what is there before the plant, so these checks read the detectors alone and stay green when the
@@ -645,17 +735,40 @@ try {
         from (select set_config(''request.jwt.claim.sub'', ''x'', true)) s', true, false, '')) returns int language sql as $f$ select 1 $f$;
     create domain public.harness_go as xml default query_to_xml('select public.cancel_account_deletion()
         from (select set_config(''request.jwt.claim.sub'', ''x'', true)) s', true, false, '');
-    create domain public.harness_go_valid as int check (query_to_xml('select 1', true, false, '') is not null);`);
+    create domain public.harness_go_valid as int check (query_to_xml('select 1', true, false, '') is not null);
+    create function public.harness_set_hidden_dash() returns int language sql set application_name = 'a--b'
+      set request.jwt.claim.sub = '${PAPA}' as $f$ select 1 $f$;
+    create function public.harness_set_hidden_comment() returns int language sql set application_name = 'a/*b'
+      set request.jwt.claims = '{}' as $f$ select 1 $f$;
+    create function public.harness_set_hidden_quote() returns int language sql set application_name = 'it''s'
+      set request.jwt.claim.sub = '${PAPA}' as $f$ select 1 $f$;
+    alter role anon set request.jwt.claims = '{}';
+    create function public.harness_set_path() returns void language plpgsql as $f$
+      begin perform set_config('search_path', 'public, pg_catalog', false); end $f$;
+    create function public.harness_set_path_cast() returns text language sql as $f$
+      select pg_catalog.set_config('Search_Path'::text, 'public', true) $f$;
+    create function public.harness_set_flag() returns text language sql as $f$
+      select set_config('app.retention_purge', 'on', true) $f$;
+    create schema harness_shadow;
+    create function harness_shadow.current_setting(p_name text) returns text language sql as $f$ select 'x' $f$;
+    create function harness_shadow.age(p date) returns int language sql as $f$ select 1 $f$;
+    create operator harness_shadow.= (leftarg = uuid, rightarg = uuid, function = pg_catalog.uuid_eq);
+    create schema if not exists cron;
+    create table if not exists cron.job (jobid bigint primary key, schedule text, command text, jobname text);
+    insert into cron.job (jobid, schedule, command, jobname) values
+      (90001, '* * * * *', 'select public.cancel_account_deletion()', 'harness_cancel'),
+      (90002, '* * * * *', 'do $d$ begin perform 1; end $d$', null),
+      (90003, '* * * * *', 'update public.deletion_requests set status = ''cancelled''', 'harness_undo');`);
   const planted = await everyFunctionNamed('cancel_account_deletion');
   check('detector: a planted cancel_account_deletion(uuid) in a second schema is counted beside the public one',
     planted.length === unplanted + 1 && planted.some((r) => r.schema === 'harness_steer' && r.identity === 'p_profile uuid'));
   const now = await sweep();
   const want = (list, ws) => ws.every((w) => list.includes(w));
   const callers = added(now.callers, base.callers);
-  check(`detector: planted callers are found: definer and invoker, one authenticated cannot execute, plpgsql and SQL-standard bodies, a U& name, a call after a string holding --, a rule (found ${callers.join(', ')})`,
+  check(`detector: planted callers are found: definer and invoker, one authenticated cannot execute, plpgsql and SQL-standard bodies, a U& name, a call after a string holding --, a rule, a pg_cron job's command (found ${callers.join(', ')})`,
     want(callers, ['harness_steer.cancel_account_deletion(p_profile uuid)', 'public.harness_cancel_for(p_profile uuid)',
       'public.harness_cancel_atomic(p_profile uuid)', 'public.harness_cancel_invoker(p_profile uuid)', 'public.harness_cancel_unicode()',
-      'public.harness_cancel_after_dash()', 'rule harness_steer_insert on public.harness_steer_view']));
+      'public.harness_cancel_after_dash()', 'rule harness_steer_insert on public.harness_steer_view', 'cron.job 90001 harness_cancel']));
   check('detector: a body that names either function only in comments is not a caller',
     !callers.includes('public.harness_comment_only()'));
   const jwt = added(now.jwt, base.jwt);
@@ -663,22 +776,25 @@ try {
     want(jwt, ['public.harness_cancel_invoker(p_profile uuid)', 'public.harness_set_name(p_name text, p_value text)',
       'public.harness_set_format(p_profile uuid)', 'public.harness_set_statement()', 'SET clause of public.harness_set_clause()',
       'rule harness_steer_insert on public.harness_steer_view']));
+  check(`detector: a request.jwt SET clause after one whose value holds --, /* or a quote is still found, since each SET clause is read alone (Review A O2; found ${jwt.join(', ')})`,
+    want(jwt, ['SET clause of public.harness_set_hidden_dash()', 'SET clause of public.harness_set_hidden_comment()',
+      'SET clause of public.harness_set_hidden_quote()']));
   const writers = added(now.writers, base.writers);
-  check(`detector: planted deletion_requests writers are found: an update by id, a delete from only a quoted name in a CTE, an update built by format('%I.%I'), one in a schema named 'trigger x'; a trigger on the table is not one (found ${writers.join(', ')})`,
+  check(`detector: planted deletion_requests writers are found: an update by id, a delete from only a quoted name in a CTE, an update built by format('%I.%I'), one in a schema named 'trigger x', a pg_cron job's command; a trigger on the table is not one (found ${writers.join(', ')})`,
     want(writers, ['public.harness_undo(p_request uuid)', 'public.harness_undo_cte(p_request uuid)', 'public.harness_undo_format(p_request uuid)',
-      'trigger x.harness_undo(p_request uuid)']) && writers.length === 4);
+      'trigger x.harness_undo(p_request uuid)', 'cron.job 90003 harness_undo']) && writers.length === 5);
   const workerCallers = added(now.workerCallers, base.workerCallers);
   check(`detector: a planted function that calls purge_due is found as a caller of a service_role writer (found ${workerCallers.join(', ')})`,
     JSON.stringify(workerCallers) === JSON.stringify(['public.harness_purge_for()']));
   const dynamic = added(now.dynamic, base.dynamic);
-  check(`detector: planted dynamic SQL sites are found: EXECUTE format(), query_to_xml, ts_rewrite, a DO block, EXECUTE of a variable named function or "on" (found ${dynamic.join(', ')})`,
+  check(`detector: planted dynamic SQL sites are found: EXECUTE format(), query_to_xml, ts_rewrite, a DO block in a body and as a pg_cron job's command, EXECUTE of a variable named function or "on" (found ${dynamic.join(', ')})`,
     want(dynamic, ['public.harness_undo_format(p_request uuid)', 'public.harness_xml()', 'public.harness_set_format(p_profile uuid)',
-      'public.harness_ts_rewrite()', 'public.harness_lex_do()', 'public.harness_lex_function_var()', 'public.harness_lex_on_var()']));
+      'public.harness_ts_rewrite()', 'public.harness_lex_do()', 'cron.job 90002', 'public.harness_lex_function_var()', 'public.harness_lex_on_var()']));
   check(`lexer: an EXECUTE after an apostrophe in a quoted or U& identifier, an E'' string with \\', a dollar-quoted string holding ', and a nested comment holding ' is still found (found ${dynamic.join(', ')})`,
     want(dynamic, ['public.harness_lex_ident_quote()', 'public.harness_lex_unicode_quote()', 'public.harness_lex_e_string()',
       'public.harness_lex_dollar()', 'public.harness_lex_nested_comment()']));
   check(`lexer: EXECUTE and query_to_xml inside E'', dollar-quoted and U& strings, nested and line comments, ON CONFLICT DO NOTHING, ON CONFLICT DO UPDATE SET, an UPDATE's SET, DDL words in a string, a string in a trigger function and a trigger's EXECUTE FUNCTION are not sites (found ${dynamic.join(', ')})`,
-    !dynamic.includes('public.harness_lex_quiet()') && !dynamic.includes('public.harness_not_dynamic()') && dynamic.length === 24
+    !dynamic.includes('public.harness_lex_quiet()') && !dynamic.includes('public.harness_not_dynamic()') && dynamic.length === 25
     && !dynamic.some((w) => w.startsWith('trigger ')));
   check(`detector: a body that runs CREATE FUNCTION, ALTER FUNCTION ... SET, DROP, GRANT, REVOKE, RESET or a SET statement (after THEN, SET LOCAL of a quoted or U& name) is a dynamic SQL site; an UPDATE of pg_settings is left to check 9 (Review A R3, Review B C1 to C3; found ${dynamic.join(', ')})`,
     want(dynamic, ['public.harness_body_create()', 'public.harness_body_alter()', 'public.harness_body_drop()', 'public.harness_body_grant()',
@@ -703,8 +819,17 @@ try {
       'public.harness_read_pg_settings() (pg_settings)', 'public.harness_read_uescape() (UESCAPE)',
       'public.harness_read_unicode_setting() (standard_conforming_strings)'].sort()));
   const settingPlants = added(now.settings, base.settings);
-  check(`detector: check 10 finds standard_conforming_strings set off for the authenticated role (found ${settingPlants.join('; ')})`,
-    JSON.stringify(settingPlants) === JSON.stringify(['role authenticated in every database: standard_conforming_strings=off']));
+  check(`detector: check 10 finds request.jwt.claims set for the anon role and standard_conforming_strings set off for the authenticated role (found ${settingPlants.join('; ')})`,
+    JSON.stringify(settingPlants) === JSON.stringify(['role anon in every database: request.jwt.claims={}',
+      'role authenticated in every database: standard_conforming_strings=off']));
+  const settingPlantWrites = settingsAgainst(now.settingWrites, ALLOWED_SETTINGS).unlisted
+    .filter((w) => !settingsAgainst(base.settingWrites, ALLOWED_SETTINGS).unlisted.includes(w));
+  check(`detector: check 11 finds set_config of search_path by a literal name, plain and as a cast mixed-case name, and accepts an allowlisted name; a request.jwt name is left to check 4 (Review A V2b; found ${settingPlantWrites.join(', ')})`,
+    JSON.stringify(settingPlantWrites) === JSON.stringify(['public.harness_set_path() sets search_path', 'public.harness_set_path_cast() sets search_path']));
+  const shadowPlants = added(now.shadows, base.shadows);
+  check(`detector: check 12 finds a function with a pg_catalog name and the same argument types, one with other argument types, and an operator with a pg_catalog name, outside pg_catalog (Review B S2, S3; found ${shadowPlants.join(', ')})`,
+    JSON.stringify(shadowPlants) === JSON.stringify(['function harness_shadow.age(p date)', 'function harness_shadow.current_setting(p_name text)',
+      'operator harness_shadow.=(uuid, uuid)']));
   const listed = against(now.callers, [{ what: 'public.harness_cancel_for(p_profile uuid)' }, { what: 'public.harness_gone()' },
     { what: 'public.harness_soon()', pending: '#0' }]);
   check('detector: an allowlisted caller is accepted, an entry for a missing function is stale, a pending one is not',
@@ -814,8 +939,24 @@ check(`allowlist: every ALLOWED_INVOKERS entry is still found (stale: ${invoked.
 check(`[BL-1162] every text the sweeps read ${outside} is printable ASCII, tab and newline, holds no UESCAPE or string continued on a new line, and names no ${SCANNER_SETTINGS.join(', ')} or pg_settings, in itself, a decoded string or a quoted or U& identifier (found ${found.unreadable.map((r) => r.what).join('; ') || 'none'})`,
   found.unreadable.length === 0);
 
-// ── 10. No role, database or server setting changes how strings are scanned ──
-check(`[BL-1162] no role or database setting names ${SCANNER_SETTINGS.join(', ')}, and this server has standard_conforming_strings on and backslash_quote not on (found ${found.settings.map((r) => r.what).join('; ') || 'none'})`,
+// ── 10. No role, database or server setting changes how strings are scanned or who the caller is ──
+check(`[BL-1162] no role or database setting names ${SCANNER_SETTINGS.join(', ')} or a request.jwt setting, and this server has standard_conforming_strings on and backslash_quote not on (found ${found.settings.map((r) => r.what).join('; ') || 'none'})`,
   found.settings.length === 0);
+
+// ── 11. No run-time setting change but the listed flags ──────────────────
+const settingWrites11 = settingsAgainst(found.settingWrites, ALLOWED_SETTINGS);
+check(`[BL-1162] every set_config ${outside} with a literal setting name (other than a request.jwt one, check 4) names a setting in ALLOWED_SETTINGS (found ${settingWrites11.unlisted.join(', ') || 'none'})`,
+  settingWrites11.unlisted.length === 0);
+check(`allowlist: every ALLOWED_SETTINGS name is still set somewhere (stale: ${settingWrites11.stale.join(', ') || 'none'})`,
+  settingWrites11.stale.length === 0);
+
+// ── 12. No shadow of a pg_catalog function or operator ───────────────────
+const shadowed = against(found.shadows, ALLOWED_SHADOWS);
+check(`[BL-1162] no function or operator ${outside} has the name of one in pg_catalog (found ${shadowed.unlisted.join(', ') || 'none'})`,
+  shadowed.unlisted.length === 0);
+check(`allowlist: every ALLOWED_SHADOWS entry is still found (stale: ${shadowed.stale.join(', ') || 'none'})`, shadowed.stale.length === 0);
+
+// pg_cron's cron.job rows are read only where that table exists; this harness has no pg_cron.
+if (!found.cron) console.log('note: no cron.job table in this database (no pg_cron), so no cron job command was read');
 
 done();
