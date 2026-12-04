@@ -135,7 +135,7 @@ function Button({
   const press = usePressScale('control', !inactive);
   const iconColor = useIconColor(variant, disabled);
   const filled = variant === 'primary' || variant === 'secondary';
-  const iconSize = size === 'capture' ? 28 : size === 'sm' ? 18 : 20;
+  const iconSize = size === 'capture' ? tokens.iconSize.xxxl : size === 'sm' ? tokens.iconSize.md : tokens.iconSize.lg;
   // How many lines the label drew (TextLinesContext); a third line swaps the pill for radius.xl.
   const [labelLines, setLabelLines] = React.useState(1);
   const radius = wrappedLabelRadius(labelLines);
@@ -203,7 +203,7 @@ function IconButton({ icon: IconCmp, label, variant = 'plain', size = 'md', sele
   const { c } = useTheme();
   const press = usePressScale('control', !disabled);
   const dim = size === 'sm' ? 32 : size === 'lg' ? 64 : 44;
-  const glyph = size === 'sm' ? 20 : size === 'lg' ? 28 : 24;
+  const glyph = size === 'sm' ? tokens.iconSize.lg : size === 'lg' ? tokens.iconSize.xxxl : tokens.iconSize.xxl;
   const color = disabled ? c.textMuted : colorOverride ?? (variant === 'filled' ? c.onAccent : variant === 'tinted' ? c.accent : c.text);
   return (
     <AnimatedPressable

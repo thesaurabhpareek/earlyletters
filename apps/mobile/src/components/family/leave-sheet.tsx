@@ -67,7 +67,7 @@ function ChoiceCard({ option, checked, disabled, onPress }: { option: { value: L
         <Text variant="headline">{option.label}</Text>
         <Text variant="footnote">{option.help}</Text>
       </View>
-      <View style={{ width: 24, alignItems: 'center' }}>{checked ? <CheckIcon size={22} color={c.accent} weight="bold" /> : null}</View>
+      <View style={{ width: 24, alignItems: 'center' }}>{checked ? <CheckIcon size={tokens.iconSize.xl} color={c.accent} weight="bold" /> : null}</View>
     </AnimatedPressable>
   );
 }

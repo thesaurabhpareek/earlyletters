@@ -115,7 +115,7 @@ export function ListRow({ title, subtitle, leading, trailing = 'none', actionWor
       {nodeAt === 'beside' ? node : null}
       {chevron ? (
         <View className={ax ? 'self-end' : undefined}>
-          <CaretRightIcon size={16} color={c.textMuted} weight="bold" />
+          <CaretRightIcon size={tokens.iconSize.sm} color={c.textMuted} weight="bold" />
         </View>
       ) : null}
     </>

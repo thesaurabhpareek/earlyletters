@@ -127,7 +127,7 @@ function LicenceRow({ row, open, onToggle }: { row: Row; open: boolean; onToggle
           <Text variant="subhead" className="flex-1">
             {row.text}
           </Text>
-          {open ? <CaretDownIcon size={16} color={c.textMuted} weight="bold" /> : <CaretRightIcon size={16} color={c.textMuted} weight="bold" />}
+          {open ? <CaretDownIcon size={tokens.iconSize.sm} color={c.textMuted} weight="bold" /> : <CaretRightIcon size={tokens.iconSize.sm} color={c.textMuted} weight="bold" />}
         </Pressable>
         {open ? (
           <View className="px-4 pb-4">
@@ -151,7 +151,7 @@ function LicenceRow({ row, open, onToggle }: { row: Row; open: boolean; onToggle
           <Text variant="body">{row.name}</Text>
           <Text variant="footnote">{row.licence}</Text>
         </View>
-        {open ? <CaretDownIcon size={16} color={c.textMuted} weight="bold" /> : <CaretRightIcon size={16} color={c.textMuted} weight="bold" />}
+        {open ? <CaretDownIcon size={tokens.iconSize.sm} color={c.textMuted} weight="bold" /> : <CaretRightIcon size={tokens.iconSize.sm} color={c.textMuted} weight="bold" />}
       </Pressable>
       {open ? (
         <View className="gap-2 px-4 pb-4">

@@ -79,7 +79,7 @@ export function AgreementRow({ label, checked, onChange, invalid = false, testID
       <View
         style={{ width: BOX, height: BOX, marginTop: 1, borderRadius: tokens.radius.sm, borderWidth: tokens.stroke.control, borderColor: checked ? c.accent : c.controlBorder, overflow: 'hidden' }}>
         <Animated.View style={[{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: c.accent }, filled]}>
-          <CheckIcon size={16} color={c.onAccent} weight="bold" />
+          <CheckIcon size={tokens.iconSize.sm} color={c.onAccent} weight="bold" />
         </Animated.View>
       </View>
       <Text variant="body" className="flex-1">

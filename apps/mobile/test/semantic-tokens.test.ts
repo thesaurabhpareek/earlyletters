@@ -4,9 +4,11 @@
  * no screen types them. Like a11y-lint.test.ts, the rules read source text (comments stripped) and load nothing from
  * React Native; each rule has a self-check so it cannot go quiet by accident.
  *
- * Left for the rest of the row (not covered here): icon sizes (DSR-008), gutters and tab tops (DSR-006, CDO-B-003),
- * press opacity, the web date field (DSR-007), the Read together button weight on the cover band (CDO-B-051), and the
- * export bar's track under Increase Contrast, which waits on a design ruling.
+ * Icon sizes (DSR-008) are `tokens.iconSize`; the files not yet moved are a shrink-only list below.
+ *
+ * Left for the rest of the row (not covered here): the icon sizes in that list, the scrim and press opacity, gutters
+ * and tab tops (DSR-006, CDO-B-003), the web date field (DSR-007), the Read together button weight on the cover band
+ * (CDO-B-051), and the export bar's track under Increase Contrast, which waits on a design ruling.
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -51,6 +53,44 @@ const TYPED_PROGRESS = /\bheight\s*:\s*[0-9]+\b|\bborderRadius\s*:\s*[0-9]+\b|\b
 const WEAKENED_FILL = /\bopacity\s*:|\bopacity-\d+\b|\b(?:bg|border)-[a-z-]+\/\d+\b/;
 /** Every height key in tokens.progress, read as the screens write it (`P.bar` or `tokens.progress.bar`). */
 const PROGRESS_HEIGHT = /\b(?:tokens\.progress|P)\.(hairline|sweep|bar|thin)\b/g;
+
+/** An icon size typed as a number in JSX (`size={20}`). The sizes are `tokens.iconSize` (DSR-008). */
+const TYPED_ICON_SIZE = /\bsize=\{\s*\d+(?:\.\d+)?\s*\}/;
+/** Each icon-size name a file reads, written out as `tokens.iconSize.lg` (no alias, so this scan sees every read). */
+const ICON_SIZE_NAME = /\btokens\.iconSize\.([A-Za-z]+)\b/g;
+/**
+ * Files that still type an icon size, left for the row's next slice so this PR stays under the 20-file limit
+ * (PRINCIPLES CODE-R02). Shrink-only: a file leaves the list when it moves, and no file joins it. Three wait on open
+ * PRs (#2115, #2011: onboarding, the age gate, the text field). Nine more have a test that pins the typed size and
+ * moves with it. 12 (a letter card's lock), 25 (the tab bar) and 44 (the listening mic) have no step on the scale yet:
+ * moving them would change what people see, so design picks their step first.
+ */
+const ICON_SIZE_LEFT = [
+  'app/(tabs)/_layout.tsx',
+  'app/listen.tsx',
+  'app/onboarding.tsx',
+  'app/read-together.tsx',
+  'app/settings/account.tsx',
+  'app/settings/children/delete-book.tsx',
+  'app/settings/delete-account.tsx',
+  'app/settings/erase.tsx',
+  'app/settings/export.tsx',
+  'app/settings/plus.tsx',
+  'app/settings/reminders.tsx',
+  'components/asks/reminder-prime-ask.tsx',
+  'components/book/app-note.tsx',
+  'components/book/letter-card.tsx',
+  'components/book/quiet-day-row.tsx',
+  'components/capture/listening-aura.tsx',
+  'components/capture/review-day-line.tsx',
+  'components/capture/saved-moment.tsx',
+  'components/family/invite-card.tsx',
+  'components/gate/age-gate-screen.tsx',
+  'components/tonight/quiet-day-inline.tsx',
+  'components/ui/text-field.tsx',
+  'lib/auth/ui.tsx',
+].sort();
+const BUTTON = 'components/ui/button.tsx';
 
 const READ_TOGETHER = 'app/read-together.tsx';
 const JOIN_ASK = 'components/family/join-ask.tsx';
@@ -98,6 +138,11 @@ describe('BL-1752 semantic token rules (self-checks)', () => {
     expect(WEAKENED_FILL.test('className="h-full bg-primary/40"')).toBe(true);
     expect(WEAKENED_FILL.test('style={{ height: P.hairline, backgroundColor: c.accent }}')).toBe(false);
     expect(heightsIn('height: P.hairline, x: tokens.progress.bar, y: P.hairline')).toEqual(['bar', 'hairline']);
+    expect(TYPED_ICON_SIZE.test('<CheckIcon size={16} color={c.accent} />')).toBe(true);
+    expect(TYPED_ICON_SIZE.test('<ProviderMark provider={provider} size={ 28 } />')).toBe(true);
+    expect(TYPED_ICON_SIZE.test('<CheckIcon size={tokens.iconSize.sm} color={c.accent} />')).toBe(false);
+    expect(TYPED_ICON_SIZE.test('<Button size="lg" label={x} />')).toBe(false);
+    expect([...'size={tokens.iconSize.lg} a={tokens.iconSize.xs}'.matchAll(ICON_SIZE_NAME)].map((m) => m[1])).toEqual(['lg', 'xs']);
   });
   it('scans the source tree', () => {
     expect(FILES.length).toBeGreaterThan(100);
@@ -154,5 +199,27 @@ describe('BL-1752 no screen types the hairline or a progress line', () => {
     expect(text).not.toMatch(/\btext-base\b/);
     expect(text).toMatch(/<Text[^>]*variant="subhead"[^>]*>\s*\{phaseText\}/);
     expect(text).toMatch(/<Button[^>]*label=\{s\.cancelButton\}/);
+  });
+});
+
+describe('BL-1752 icon sizes come from tokens.iconSize', () => {
+  it('[DSR-008] no file types an icon size, apart from the shrink-only list left for the next slice', () => {
+    expect(hits(TYPED_ICON_SIZE)).toEqual(ICON_SIZE_LEFT);
+  });
+  it('[DSR-008] every icon-size name a file reads is a step on the scale, so a typo never falls back to the default glyph', () => {
+    const steps = Object.keys(tokens.iconSize);
+    for (const f of FILES) {
+      if (!/\btokens\.iconSize\b/.test(f.text)) continue;
+      for (const m of f.text.matchAll(ICON_SIZE_NAME)) expect(steps, `${f.rel} reads iconSize.${m[1]}`).toContain(m[1]);
+    }
+  });
+  it('[DSR-008] Button and IconButton take their glyph sizes from the scale, with no typed number', () => {
+    const text = source(BUTTON);
+    const sizing = text.match(/const (?:iconSize|glyph) = [^;]+;/g) ?? [];
+    expect(sizing).toHaveLength(2);
+    for (const line of sizing) {
+      expect(line).not.toMatch(/[?:]\s*\d+\b/);
+      expect(line).toMatch(/\btokens\.iconSize\.[a-z]+\b/);
+    }
   });
 });

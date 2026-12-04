@@ -1047,7 +1047,7 @@ export default function Review() {
             <Button variant="quiet" size="sm" className="-ml-4" label={copy.common.doneButton} onPress={() => setEditing(false)} testID="review.edit.doneHeader" />
           ) : hasSound ? (
             <Button variant="quiet" size="sm" className="-ml-4" onPress={togglePlay} accessibilityLabel={player.playing ? copy.common.pauseButton : r.playButton}>
-              {player.playing ? <PauseIcon color={c.accent} size={20} weight="fill" /> : <PlayIcon color={c.accent} size={20} />}
+              {player.playing ? <PauseIcon color={c.accent} size={tokens.iconSize.lg} weight="fill" /> : <PlayIcon color={c.accent} size={tokens.iconSize.lg} />}
               <Text>{player.playing ? copy.common.pauseButton : r.playButton}</Text>
             </Button>
           ) : null
@@ -1203,7 +1203,7 @@ export default function Review() {
                       className="min-h-12 flex-row items-center justify-between gap-3"
                       testID="review.count">
                       <Text variant="subhead" className="flex-1">{countText}</Text>
-                      {foldOpen ? <CaretDownIcon size={16} color={c.textMuted} weight="bold" /> : <CaretRightIcon size={16} color={c.textMuted} weight="bold" />}
+                      {foldOpen ? <CaretDownIcon size={tokens.iconSize.sm} color={c.textMuted} weight="bold" /> : <CaretRightIcon size={tokens.iconSize.sm} color={c.textMuted} weight="bold" />}
                     </Pressable>
                   ) : (
                     <Text variant="subhead" testID="review.count" accessibilityLiveRegion="polite">
@@ -1334,7 +1334,7 @@ function ViewControl({ view, onChange }: { view: ReviewView; onChange: (v: Revie
               borderWidth: selected ? tokens.stroke.selected : tokens.stroke.control,
               borderColor: selected ? c.accent : c.controlBorder,
             }}>
-            {selected && <CheckIcon size={16} color={c.accent} weight="bold" />}
+            {selected && <CheckIcon size={tokens.iconSize.sm} color={c.accent} weight="bold" />}
             <Text variant="labelSmall" numberOfLines={stacked ? undefined : 2} className="shrink" style={{ textAlign: 'center' }}>
               {o.label}
             </Text>
@@ -1356,7 +1356,7 @@ function FixRow({ label, shows, open, onPress }: { label: string; shows: ReturnT
   const stacked = useIsAccessibilitySize();
   const detail =
     shows.kind === 'change' ? fill(copy.review.rowChange, { a: shows.from, b: shows.to }) : shows.kind === 'mark' ? '' : shows.text;
-  const chevron = <CaretRightIcon size={16} color={c.textMuted} weight="bold" />;
+  const chevron = <CaretRightIcon size={tokens.iconSize.sm} color={c.textMuted} weight="bold" />;
   const words = (
     <Text
       variant="footnote"

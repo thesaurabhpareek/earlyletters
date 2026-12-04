@@ -385,7 +385,7 @@ function Page({ entry, child, size, onSize, showOriginal, onToggleOriginal, open
   const readFromRow = readsFromLetter(entry, { yearsOn: readTheYearOn(process.env.EXPO_PUBLIC_READ_THE_YEAR), leftBook: readOnly }) ? (
     <ListRow
       title={copy.readTogether.fromHere}
-      leading={<BookOpenIcon size={20} color={c.text} />}
+      leading={<BookOpenIcon size={tokens.iconSize.lg} color={c.text} />}
       minHeight={tokens.target.primary}
       accessibilityHint={copy.readTogether.fromHereLetterA11y}
       onPress={() => router.push({ pathname: '/read-together', params: { childId: child.id, from: entry.id } })}
@@ -520,7 +520,7 @@ function Page({ entry, child, size, onSize, showOriginal, onToggleOriginal, open
           <View className="gap-2 border-t border-border pt-5">
             <View className="flex-row items-start gap-2">
               <View className="pt-0.5" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-                {typedWords ? <PencilSimpleLineIcon size={16} color={c.textMuted} /> : <MicrophoneIcon size={16} color={c.textMuted} />}
+                {typedWords ? <PencilSimpleLineIcon size={tokens.iconSize.sm} color={c.textMuted} /> : <MicrophoneIcon size={tokens.iconSize.sm} color={c.textMuted} />}
               </View>
               <Text variant="footnote" className="flex-1" testID="letter.provenance">
                 {provenanceLine}
@@ -548,26 +548,26 @@ function Page({ entry, child, size, onSize, showOriginal, onToggleOriginal, open
               {changeWords && (
                 <ListRow
                   title={copy.review.editTextButton}
-                  leading={<PencilSimpleLineIcon size={20} color={c.text} />}
+                  leading={<PencilSimpleLineIcon size={tokens.iconSize.lg} color={c.text} />}
                   onPress={() => setChanging(true)}
                   testID="letter.changeWords.open"
                 />
               )}
               <ListRow
                 title={entry.inBook ? copy.book.entryMenu.makePrivate : copy.book.entryMenu.moveToBook}
-                leading={entry.inBook ? <LockSimpleIcon size={20} color={c.text} /> : <BookOpenIcon size={20} color={c.text} />}
+                leading={entry.inBook ? <LockSimpleIcon size={tokens.iconSize.lg} color={c.text} /> : <BookOpenIcon size={tokens.iconSize.lg} color={c.text} />}
                 onPress={toggleInBook}
               />
               <ListRow
                 title={copy.book.entryMenu.changeDate}
-                leading={<CalendarBlankIcon size={20} color={c.text} />}
+                leading={<CalendarBlankIcon size={tokens.iconSize.lg} color={c.text} />}
                 onPress={() => setDateOpen(true)}
                 testID="letter.changeDate"
               />
               <ListRow
                 title={copy.book.entryMenu.deleteButton}
                 variant="destructive"
-                leading={<TrashIcon size={20} color={c.destructive} />}
+                leading={<TrashIcon size={tokens.iconSize.lg} color={c.destructive} />}
                 onPress={() => setConfirmOpen(true)}
                 accessibilityHint={copy.book.entryMenu.deleteHint}
               />
@@ -585,7 +585,7 @@ function Page({ entry, child, size, onSize, showOriginal, onToggleOriginal, open
               <ListRow
                 title={copy.book.entryMenu.deleteButton}
                 variant="destructive"
-                leading={<TrashIcon size={20} color={c.destructive} />}
+                leading={<TrashIcon size={tokens.iconSize.lg} color={c.destructive} />}
                 onPress={() => setConfirmOpen(true)}
                 testID="letter.deleteLeftBook"
               />

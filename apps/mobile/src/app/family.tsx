@@ -310,7 +310,7 @@ function FamilyShared() {
                     <RowAction
                       testID="family.pending.shareAgain"
                       label={f.pending.shareAgain}
-                      icon={<ShareNetworkIcon size={20} color={c.accent} />}
+                      icon={<ShareNetworkIcon size={tokens.iconSize.lg} color={c.accent} />}
                       disabled={busyId !== null}
                       onPress={() => void shareAgain(p)}
                     />
@@ -320,7 +320,7 @@ function FamilyShared() {
                     <RowAction
                       testID="family.pending.cancel"
                       label={f.pending.cancel}
-                      icon={<XIcon size={20} color={c.accent} />}
+                      icon={<XIcon size={tokens.iconSize.lg} color={c.accent} />}
                       disabled={busyId !== null}
                       onPress={() => cancel(p)}
                     />

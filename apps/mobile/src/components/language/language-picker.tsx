@@ -29,6 +29,7 @@ import { MagnifyingGlassIcon } from 'phosphor-react-native/src/icons/MagnifyingG
 import { useMemo, useState } from 'react';
 import { Modal, Pressable, ScrollView, View } from 'react-native';
 import { searchLanguages, type LanguageCode, type LanguageInfo } from '@scribe/core';
+import { tokens } from '@scribe/design-tokens';
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
 import { TextField } from '@/components/ui/text-field';
@@ -153,7 +154,7 @@ export function LanguagePicker({ visible, onClose, onSelect, selected, unavailab
 
 function SearchIcon() {
   const { c } = useTheme();
-  return <MagnifyingGlassIcon size={18} color={c.textMuted} />;
+  return <MagnifyingGlassIcon size={tokens.iconSize.md} color={c.textMuted} />;
 }
 
 function LanguageRow({ info, first, checked, speech, disabled, onPress }: { info: LanguageInfo; first: boolean; checked: boolean; speech: string | null; disabled: boolean; onPress: () => void }) {
@@ -190,7 +191,7 @@ function LanguageRow({ info, first, checked, speech, disabled, onPress }: { info
           </Text>
         ) : null}
       </View>
-      {checked ? <CheckIcon size={20} color={c.accent} weight="bold" /> : null}
+      {checked ? <CheckIcon size={tokens.iconSize.lg} color={c.accent} weight="bold" /> : null}
     </Pressable>
   );
 }
