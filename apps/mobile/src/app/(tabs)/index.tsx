@@ -83,45 +83,10 @@ import { haptic } from '@/lib/haptics';
 import { usePhotoStart } from '@/lib/photos/use-photo-start';
 import { STANDARD_EASING, useMotion } from '@/lib/motion';
 import { footerPlacement } from '@/lib/review-layout.logic';
-import {
-  deleteEntry,
-  getActiveChild,
-  getActiveChildId,
-  getEntry,
-  getFamily,
-  listDrafts,
-  readTonight,
-  subscribe,
-  todayISO,
-  type Draft,
-  type Entry,
-  type Family,
-} from '@/lib/store';
+import { deleteEntry, getActiveChildId, getEntry, readTonight, subscribe, todayISO } from '@/lib/store';
+import { readRoom, type Room } from '@/lib/tonight/room';
 
 const M = tokens.motion;
-
-/**
- * What Tonight shows: the book, whether this person quieted it, every waiting draft (listDrafts, all of them), the
- * the few letters "A month ago" may pick from, whether today holds a quiet-day mark, and the moment they were read
- * (never the whole book: BL-434). The day, the greeting's daypart, the lamp's tone and each card's
- * dateline all come from `at`, so a room read again (on focus, on a change in the store, on coming back from the
- * background) is never stale.
- */
-type Room = { family: Family | null; quiet: boolean; drafts: Draft[]; window: Entry[]; markToday: boolean; at: Date };
-
-function readRoom(): Room {
-  const childId = getActiveChildId();
-  const at = new Date();
-  const read = readTonight(childId, todayISO(at));
-  return {
-    family: getFamily(),
-    quiet: getActiveChild()?.quiet === true,
-    drafts: childId ? listDrafts(childId) : [],
-    window: read.window,
-    markToday: read.markToday,
-    at,
-  };
-}
 
 export default function Tonight() {
   const motion = useMotion();

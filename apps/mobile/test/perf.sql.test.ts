@@ -26,6 +26,8 @@ import * as store from '../src/lib/store';
 import { bookChapters } from '../src/components/book/chapters';
 import { monthRows } from '../src/components/book/book-page.logic';
 import { entries, children, letters, settings } from '../src/lib/db/repos';
+import { readRoom, type Room } from '../src/lib/tonight/room';
+import { readChildren } from '../src/components/child/use-children';
 import { fixture, insertBook, letter } from './helpers/store-fixture';
 
 /** The one place the budgets and the sample count are named (BL-408, PRD 7.1). */
@@ -229,7 +231,7 @@ describe('[BL-1402] the local store at five years, SQL path on a CI machine', ()
  * The switch is the switcher's `select` (child-switcher.tsx, through useChildren): one setting write and the store
  * event it raises. Both tabs are mounted (a tab once visited stays mounted), so the event reaches, in the order the
  * tabs subscribe: each useChildren (Tonight's screen and its switcher, the Book's screen and its switcher), Tonight's
- * room (index.tsx `readRoom`) and the Book's watchBook, which rereads the old book's held pages from their floor. The
+ * room (lib/tonight/room.ts `readRoom`, the one index.tsx calls) and the Book's watchBook, which rereads the old book's held pages from their floor. The
  * render after it then reads the new book: watchBook's reread calls `first` (one chapter through listBookRange,
  * BL-2225), the chapters and month rows are built, the outline is read while older pages are unread, the first card
  * asks bookIsShared, and the first-seen effect reads the seen list and keeps the book's mark. Not the whole-book
@@ -249,25 +251,8 @@ describe('[BL-2227] a child switch (Tonight and the Book\'s first chapter) on 2,
     f.close();
   });
 
-  /** (tabs)/index.tsx `readRoom`, call for call. */
-  function readRoom() {
-    const childId = store.getActiveChildId();
-    const at = new Date();
-    const read = store.readTonight(childId, store.todayISO(at));
-    return {
-      family: store.getFamily(),
-      quiet: store.getActiveChild()?.quiet === true,
-      drafts: childId ? store.listDrafts(childId) : [],
-      window: read.window,
-      markToday: read.markToday,
-      recentKeys: read.recentKeys,
-      lastOccurredOn: read.lastOccurredOn,
-      at,
-    };
-  }
-
-  /** use-children.ts `read`. */
-  const readChildren = () => ({ children: store.listChildren(), active: store.getActiveChild() });
+  // Tonight's room and useChildren's read are the app's own functions (imported above), not copies, so the timed
+  // reads cannot drift from the reads the screens make (BL-2227 follow-up).
 
   /**
    * Both tabs mounted on `from`, wired to the store as the screens wire them. `read` is the Book's ranged read
@@ -330,17 +315,26 @@ describe('[BL-2227] a child switch (Tonight and the Book\'s first chapter) on 2,
   function timeSwitches(n: number, read?: RangeRead) {
     const tabs = mountTabs(ASHA, read);
     const rowsRead: number[] = [];
+    const rooms: { to: string; room: Room }[] = [];
     const t = time(n, (i) => {
       const to = i % 2 === 0 ? NIA : ASHA;
       const after = tabs.switchTo(to);
       expect(after.active.id).toBe(to);
       expect(after.room.family?.childName).toBe(to === ASHA ? 'Asha' : 'Nia');
-      expect(after.room.lastOccurredOn).not.toBeNull();
+      rooms.push({ to, room: after.room });
       expect(after.book.childId).toBe(to);
       expect(after.months.length).toBeGreaterThan(0);
       rowsRead.push(after.book.entries.length);
     });
     tabs.unmount();
+    // Outside the timing: the room each switch read is the new book's Tonight read (its window and today's mark), and
+    // that book is not empty, so the timed readTonight ran its queries rather than the empty-book early return.
+    for (const { to, room } of rooms) {
+      const direct = store.readTonight(to, store.todayISO(room.at));
+      expect(direct.lastOccurredOn).not.toBeNull();
+      expect(room.window.map((e) => e.id)).toEqual(direct.window.map((e) => e.id));
+      expect(room.markToday).toBe(direct.markToday);
+    }
     return { t, rowsRead };
   }
 

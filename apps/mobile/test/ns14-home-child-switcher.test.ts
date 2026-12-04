@@ -134,6 +134,8 @@ describe('[NS-14-R6] one selection for Home and Book', () => {
     expect(src('components/child/use-children.ts')).toMatch(/select: \(id: string\) => setActiveChildId\(id\)/);
     // Home re-reads its room on any store change, so a switch made on the Book is the book Home shows next.
     expect(home).toMatch(/useEffect\(\(\) => subscribe\(load\), \[load\]\);/);
-    expect(home).toMatch(/const childId = getActiveChildId\(\);/);
+    // Its room read (lib/tonight/room.ts since the BL-2227 follow-up) reads the one selection.
+    expect(home).toContain("import { readRoom, type Room } from '@/lib/tonight/room';");
+    expect(src('lib/tonight/room.ts')).toMatch(/const childId = getActiveChildId\(\);/);
   });
 });
