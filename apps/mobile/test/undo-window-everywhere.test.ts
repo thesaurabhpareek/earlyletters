@@ -96,6 +96,24 @@ describe('[NS-01-R38b] every Undo in the app is offered through the undo window'
     expect(offends(`import { createUndoTimer, type UndoOffer } from '@/lib/photos/undo-window';\n${body}`)).toBe(false);
   });
 
+  // The fixtures above import only type names, which the helper list refuses on its own, so the `import type` check and
+  // the alias direction were never tested: dropping either left every test green (Reviews A and B of PR #2349).
+  it('[NS-01-R38b] a helper imported only as a type, or another value renamed to a helper, does not count as using the window', () => {
+    const body = [
+      "import { copy } from '@/lib/copy';",
+      'export function offerAshaUndo(toast: { show(o: object): void }, message: string, onUndo: () => void) {',
+      '  const label = copy.common.undoButton;',
+      '  toast.show({ message, action: { label, onPress: onUndo } });',
+      '}',
+    ].join('\n');
+    // `import type` brings no window even when the name is a helper's: the file still hands its Undo to a toast.
+    expect(offends(`import type { offerUndo } from '@/lib/undo-window';\n${body}`)).toBe(true);
+    // The imported name decides, not the local one: the time maths renamed to a helper's name opens no window.
+    expect(offends(`import { windowOpen as offerUndo } from '@/lib/photos/undo-window';\n${body}`)).toBe(true);
+    // Control: a real helper under a local alias is still on the window.
+    expect(offends(`import { offerUndo as offerAsha } from '@/lib/undo-window';\n${body}`)).toBe(false);
+  });
+
   it('[NS-01-R38b] no Undo toast component of its own bypasses the window', () => {
     expect(files.map((f) => f.rel)).not.toContain('components/book/undo-toast.tsx');
     expect(files.filter((f) => /\bUndoToast\b/.test(f.src)).map((f) => f.rel)).toEqual([]);

@@ -84,6 +84,18 @@ describe('a letter deleted from its page (S36)', () => {
     // Leaving the Book takes the toast and its Undo away together (BL-954).
     expect(book).toMatch(/return \(\) => \{\s*bookUndo\.current\?\.leave\(\);/);
   });
+
+  // The pin above holds that the page can hand a delete to the Book, not that it does so when the Book is below: with
+  // the condition replaced by `false`, every delete took the off-Book path and the Book's leaving card and Undo never ran,
+  // and all tests stayed green (Review B of PR #2362, mutant 5). The `else` is left open so the pin holds whichever way
+  // the off-Book path offers its Undo (a toast here, the landing watch in BL-2342).
+  it('[NS-33-R15] a delete hands the letter to the Book exactly when the live navigator says the Book is below (source)', () => {
+    const page = code(src('app/letter/[id].tsx'));
+    expect(page).toMatch(/if \(belowIsBook\(navigation\.getState\(\) as NavState\)\) bookHandoff\.deleted\(gone\);\s*else\b/);
+    // One gate, one handoff: no second path hands the letter over, so the Book never gets a delete it was not under.
+    expect(page.match(/bookHandoff\.deleted\(/g)).toHaveLength(1);
+    expect(page.match(/belowIsBook\(/g)).toHaveLength(1);
+  });
 });
 
 describe('the letter page while the card\'s words travel in (MOTION 5f)', () => {
