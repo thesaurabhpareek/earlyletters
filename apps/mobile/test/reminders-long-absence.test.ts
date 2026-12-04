@@ -7,9 +7,13 @@
  * - nothing missed is caught up: no note is ever planned in the past, and there is at most one note a local day;
  * - the budget cap (60 in total, plan notices first) holds whatever the gap;
  * - a new letter restarts the count from day 0, with the cadence on days 1 to 7 and one a week after.
- * The planner is read only here. Gaps against the BL-428 row are the it.todo entries at the end.
+ * The planner is read only here. The last three cases pin the BL-428 row's remainder: the true horizon (day 35 from the
+ * anchor, not 3 weeks from now), that an app open alone restarts nothing, and the line on the Reminders page that says so.
  * Fixtures: the fictional family Asha, with Avi.
  */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { reminderCopy } from '@scribe/content';
 import { describe, expect, it } from 'vitest';
 import { budgetedSlots, PLAN_MAX, TOTAL_MAX } from '../src/lib/reminders/budget';
 import { BACKOFF_LAST_DAY, DEFAULT_PREFS, planReminders, type PlanInput, type PlannedNotification, type PlannerChild, type ReminderPrefs } from '../src/lib/reminders/planner';
@@ -133,8 +137,58 @@ describe('[BL-428] a long absence: the plan made on return', () => {
     });
   }
 
-  // Gaps against the BL-428 row, left for its owner: planner.ts is owned by another stream and is not changed here.
-  it.todo('BL-428: the row says reminders are planned about 3 weeks ahead; with a known anchor the planner plans to day 35 from it, not 3 weeks from now');
-  it.todo('BL-428: the row says reminders refresh when the app opens; after day 35 an app open alone plans nothing until a letter is made or reminders are turned on again');
-  it.todo('BL-428: the row asks for the absence behaviour to be stated; planner.ts says no screen says so');
+  // The BL-428 row's remainder: the row's "about 3 weeks ahead, refreshed when the app opens" is not what the planner
+  // does, so these pin what it does and that the Reminders page says it.
+  it('BL-428: with a known anchor the planner plans to day 35 from it, not 3 weeks from now', () => {
+    const anchored = plan({ anchorAt: NOW, lastSaveAt: at(day(TODAY, -60), 19) });
+    expectSane(anchored);
+    const evenings = anchored.filter((n) => n.kind === 'evening').map((n) => n.date);
+    // Every evening chosen: days 1 to 7, then the first day of each 7-day block (8, 15, 22, 29), and nothing after day 35.
+    // Day 3 is Asha's birthday (30 Nov), which takes that day's one note at 09:00 instead of the evening.
+    expect(evenings).toEqual([1, 2, 4, 5, 6, 7, 8, 15, 22, 29].map((n) => day(TODAY, n)));
+    expect(anchored.find((n) => n.date === '2026-11-30')).toMatchObject({ kind: 'birthday' });
+    expect(evenings.at(-1)! > day(TODAY, 20)).toBe(true); // past the old 3-week evening horizon
+    // Month notes stop at day 35 too: Avi's 15 Dec and Asha's 30 Dec month-days come, 15 Jan and 30 Jan do not.
+    const months = anchored.filter((n) => n.kind === 'monthAge').map((n) => n.date);
+    expect(months).toEqual(expect.arrayContaining(['2026-12-15', '2026-12-30']));
+    for (const d of months) expect(d <= day(TODAY, BACKOFF_LAST_DAY), d).toBe(true);
+    // With no anchor known the old horizons still apply: evenings to day 20, month notes to day 91 (15 Jan is planned).
+    const unanchored = plan({ anchorAt: null, lastSaveAt: null });
+    expect(unanchored.filter((n) => n.kind === 'evening').every((n) => n.date <= day(TODAY, 20))).toBe(true);
+    expect(unanchored.some((n) => n.kind === 'monthAge' && n.date === '2027-01-15')).toBe(true);
+  });
+
+  it('BL-428: after day 35 an app open alone plans nothing until a letter is made or reminders are turned on again', () => {
+    // Day 29 from the last letter is today: the last evening of the back-off still comes tonight, and Asha's birthday
+    // three days on (day 32) is still inside day 35.
+    const lastWeek = plan({ anchorAt: at(day(TODAY, -29), 19), lastSaveAt: at(day(TODAY, -29), 19), lastForegroundAt: NOW });
+    expectSane(lastWeek);
+    expect(lastWeek.map((n) => `${n.kind}:${n.date}`)).toEqual([`evening:${TODAY}`, 'birthday:2026-11-30']);
+    // From day 35 on nothing is left (the birthday falls past day 35), and opening the app, now or a day ago, restarts
+    // nothing.
+    for (const gap of [35, 36, 40]) {
+      const anchor = at(day(TODAY, -gap), 19);
+      for (const open of [NOW, NOW - HOUR, NOW - 24 * HOUR]) {
+        expect(plan({ anchorAt: anchor, lastSaveAt: anchor, lastForegroundAt: open }), `${gap} days, opened ${open}`).toEqual([]);
+      }
+    }
+    // A new letter restarts it, and so does turning reminders on again (the anchor moves to that moment).
+    const madeAt = NOW - HOUR;
+    expect(plan({ anchorAt: madeAt, lastSaveAt: madeAt, lastLetter: { at: madeAt, kind: null } }).some((n) => n.kind === 'evening')).toBe(true);
+    expect(plan({ anchorAt: NOW, lastSaveAt: at(day(TODAY, -36), 19) }).some((n) => n.kind === 'evening')).toBe(true);
+  });
+
+  it('BL-428: the Reminders page states the absence behaviour, in words that match the planner', () => {
+    const line = reminderCopy.settings.absenceHelp;
+    // "5 weeks" is day 35; the line names a new letter as the restart and promises no catch-up.
+    expect(BACKOFF_LAST_DAY).toBe(35);
+    expect(line).toContain(`${BACKOFF_LAST_DAY / 7} weeks`);
+    expect(line).toMatch(/new letter/);
+    expect(line).toMatch(/next letter starts them again/);
+    expect(line).not.toMatch(/\bopen/i); // an app open alone does not restart them, so the line must not say it does
+    // Source check (not a render): the page draws it as the footer of the "How often" section, shown while reminders
+    // are on. It does not prove the footer on a phone.
+    const page = readFileSync(join(__dirname, '../src/app/settings/reminders.tsx'), 'utf8');
+    expect(page).toMatch(/<ListSection title=\{s\.howOftenTitle\} footer=\{s\.absenceHelp\}>/);
+  });
 });
