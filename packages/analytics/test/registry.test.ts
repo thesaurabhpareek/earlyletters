@@ -316,6 +316,9 @@ describe('V3: a name reaches track( only as a constant or a literal of a known e
       ['track<(x: Asha) => void>(nameFromAsha, {});', 'V3.call_site'],
       ['track\u00a0(nameFromAsha, {});', 'V3.call_site'],
       ["analytics\ufeff.track('unregistered:asha_save', {});", 'V3.call_site'],
+      ['track\u2028(nameFromAsha, {});', 'V3.call_site'],
+      ['x(); // the debounced function\ntrack(nameFromAsha, {});', 'V3.call_site'],
+      ['const send = analytics.track\u00a0as\u00a0TrackFn;', 'V3.alias'],
       ['const send = a.track.bind(a);', 'V3.bind'],
       ['const send = track.bind(null);', 'V3.bind'],
       ["track.call(a, 'capture:letter_save', {});", 'V3.indirect_call'],
@@ -330,6 +333,8 @@ describe('V3: a name reaches track( only as a constant or a literal of a known e
     ]) {
       expect(planted('V3', { ...SHIPPED, sources: { 'apps/mobile/src/asha.tsx': bad! } }), bad).toEqual([`${check} apps/mobile/src/asha.tsx`]);
     }
+    expect(scanTrackCalls("import { track as send } from '@scribe/analytics';").escapes).toEqual([{ check: 'V3.alias', form: 'a rename or cast with as' }]);
+    expect(scanTrackCalls('const { track: send } = analytics;').escapes).toEqual([{ check: 'V3.alias', form: 'a rename by destructuring' }]);
   });
 
   it('accepts those forms with a known name, declarations, an object with a track key, and a bind inside the typed wrapper module', () => {

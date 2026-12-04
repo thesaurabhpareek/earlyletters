@@ -256,7 +256,8 @@ function stripComments(text: string): string {
  * opener inside a string or a regex literal, a block comment opener inside a line comment (it hides the code after it
  * until the block closes), a call whose type arguments hold `extends` (a conditional type), a type argument list over
  * 200 characters, a name argument holding a comma or a closing parenthesis before the name ends, and a name built
- * outside the call. A cast `track as F` is reported as `V3.alias` (it fails closed). A method signature with type
+ * outside the call. A cast `track as F` is reported as `V3.alias`, and a line comment indented with a non-ASCII space
+ * is read as code; both fail closed. A method signature with type
  * parameters but no `extends` (`track<T>(name: T)`) reads as a call. It is the standard's backstop; the typed `track`
  * and the runtime checks V11 to V13 stand in front of it.
  */
@@ -294,7 +295,7 @@ export function scanTrackCalls(text: string, otherReceivers: readonly string[] =
           receiver = memberReceiver(code[dot - 1] === '?' ? dot - 2 : dot - 1);
           if (receiver === undefined) continue;
         } // else a spread, `...track(`: read as a bare call
-      } else if (wordBefore(dot) === 'function') continue;
+      } else if (wordBefore(dot) === 'function' && !/[\n\r\u2028\u2029]/.test(code.slice(dot + 1, at))) continue; // `function track`, on one line
     }
     if (receiver && otherReceivers.includes(receiver)) continue;
     let p = fwd(end);
