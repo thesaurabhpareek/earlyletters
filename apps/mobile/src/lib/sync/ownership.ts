@@ -160,10 +160,15 @@ export function claimRestoredBook(db: SqlDb, childId: string, ctx: EnqueueContex
   }
 }
 
-/** Plus bought later (or a fixed book): send a book the server refused again, with its letters. */
+/**
+ * Plus bought later (or a fixed book): send a book the server refused again, with its letters. Not a book waiting in
+ * Recently deleted (BL-2307): it stays 'refused' (its parked ops stay parked) and nothing more of it is queued, so a
+ * deleted book never goes up. Restored from Recently deleted it is still 'refused', as before it was deleted
+ * (claimRestoredBook claims only a 'local' book), and a later call sends it.
+ */
 export function retryRefusedBook(db: SqlDb, childId: string, ctx: EnqueueContext): void {
   db.transaction(() => {
-    const c = db.get<LocalChildRow>("SELECT * FROM children WHERE id = ? AND server_state = 'refused'", childId);
+    const c = db.get<LocalChildRow>(`SELECT * FROM children WHERE id = ? AND server_state = 'refused' AND ${notDeleted('children.id')}`, childId);
     if (!c) return;
     db.run("UPDATE children SET server_state = 'pending' WHERE id = ?", childId);
     const parked = db.get<{ n: number }>("SELECT COUNT(*) AS n FROM sync_outbox WHERE entity_id = ? AND type = 'book.create'", childId)!.n;
