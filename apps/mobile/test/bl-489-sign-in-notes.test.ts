@@ -6,8 +6,9 @@
  * devices are signed out.". Each is now spoken with announce() as it is set, and keeps its live region for Android, where
  * announce() does nothing (lib/a11y.ts). Source pins: React Native is not rendered in Node.
  * Point 3: "Your letters are still on this phone." showed only with a book in the list, and the list leaves hidden books
- * out, so a phone whose only books are hidden showed nothing. The signal now counts hidden books; run on a real store.
- * Since BL-2372 the signal is a letter in any book, not a book (test/bl-2372-letters-line.test.ts).
+ * out, so a phone whose only books are hidden showed nothing. #2273 made the signal count hidden books. Since BL-2372 the
+ * line needs a letter in the active book, and a hidden book is never active, so that phone draws no line again; the test
+ * below pins that on a real store (test/bl-2372-letters-line.test.ts).
  * Fixtures: the fictional family Asha.
  */
 import { readFileSync } from 'node:fs';
