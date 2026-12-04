@@ -1,6 +1,6 @@
 # BL-475: the sign-in code step's five claims, with evidence (read by the council, 4 Dec 2026)
 
-Status: read by the council on 4 Dec 2026 (exec read on PR #2398, CCO and CDesO: approve with changes); section 6 says what it decided. This file changes no words in the app, the website or the legal drafts. It records, for each of BL-475's five claims, the words as they stand, what the code and the settings show, and a verdict. Where a verdict needs new words or a code change, it is written here as a proposal; none is merged by this file. The claims inventory (`docs/reviews/2026-10-claims-inventory.md`) is not edited here; section 7 holds the row text proposed for A2 and A3.
+Status: read by the council on 4 Dec 2026 (exec read on PR #2398, CCO and CDesO: approve with changes). Its calls are written into points 1, 2, 4 and 5 and section 6. This file changes no words in the app, the website or the legal drafts. It records, for each of BL-475's five claims, the words as they stand, what the code and the settings show, and a verdict. Where a verdict needs new words or a code change, it is written here as a proposal; none is merged by this file. The claims inventory (`docs/reviews/2026-10-claims-inventory.md`) is not edited here; section 7 holds the row text proposed for A2 and A3.
 
 Snapshot: `develop` at b08af487, read on 4 Dec 2026. Line numbers are for that commit. The ruling this follows is CCO-16 (`docs/agents/exec/RULINGS.md:813`, 22 Nov 2026), which ruled points 1 to 4 and left point 5 to counsel (packet Q48). This is an engineering reading of code against copy. It is not legal advice.
 
@@ -45,7 +45,7 @@ Evidence.
 
 Verdict: not true as written for any part of a pause that runs past the email's 15 minutes, unless the person sends a new email. CCO-16 accepted it: the locked card NS-41-R9 says "the newest link and Apple still work" (`docs/product/prd/19-from-download-to-first-letter.md:730`), and a count of minutes is ruled out. Left: confirm the hosted Email OTP expiration is 900 (a hosted setting, the founder's to read).
 
-The council did not reopen these words (exec read on PR #2398, 4 Dec 2026): they stay the locked NS-41-R9 card words, as CCO-16 accepted them. Kept for the record, not proposed: point at the button instead of the link, for example "Send a new email and use its link, or sign in another way." This is a proposal, not merged words; it would move the pins at `server-surfaces-auth.test.ts:122` and `:197`.
+The council did not reopen these words (exec read on PR #2398, 4 Dec 2026): they stay the locked NS-41-R9 card words, as CCO-16 accepted them. The rewording that was weighed, kept for the record only: point at the button instead of the link, for example "Send a new email and use its link, or sign in another way." It would have moved the pins at `server-surfaces-auth.test.ts:122` and `:197`.
 
 ## 3. "and so do the other ways to sign in"
 
@@ -57,7 +57,7 @@ Evidence.
 - Google is offered only on iOS with both client ids set (`apps/mobile/src/lib/auth/google.ts:22-23`, `:39`). No profile in `apps/mobile/eas.json` sets `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` or `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID`; whether an EAS secret does is unverified.
 - The repository's Supabase config has both providers off: `[auth.external.apple] enabled = false` (`supabase/config.toml:144-145`) and `[auth.external.google] enabled = false` (`:149-150`). That file is the local stack's. The hosted switches are unverified.
 
-Verdict: true where the hosted project enables Apple, which the iPhone build shows. If the hosted project has Apple off, the only way left is the email link (or a passkey, where the build enables one), which point 2 already covers, and the line names a way that is not there. CCO-16 ruled it built as shipped. Left: confirm the hosted Apple switch (and Google, if a build sets the client ids).
+Verdict: true where the hosted project enables Apple, which the iPhone build shows. If the hosted project has Apple off, the only way left is the email link (or a passkey, where the build enables one), which point 2 already covers, and the line names a way that is not there. CCO-16 ruled it built as shipped. Left: confirm the hosted Apple switch (and Google, if a build sets the client ids), a hosted setting for the founder to read.
 
 ## 4. A book is not a letter
 
@@ -67,7 +67,7 @@ Evidence. The line is drawn when `useChildren().active` is set (`code.tsx:81`, `
 
 Verdict: not true as written for a phone whose book has no letters. CCO-16 says points 3 and 4 are "built as shipped", and the build 12 reword (from "safe" to "still on this phone") did not change the signal. This is one of the two shown cases where point 1 is not true for its reader; the other is a second account on a phone another account owns (not true for a different person; true but hidden for the same person under another address), in point 1.
 
-Proposal: a code change with no new words. Draw the line only when a book on this phone holds at least one letter (`countBookLetters` in `apps/mobile/src/lib/store.ts`), on top of #2273's hidden-book signal. The council approved it as a follow-up (exec read on PR #2398, 4 Dec 2026); it is row BL-2372, not part of this file.
+Proposal: a code change with no new words. Draw the line only when the active book holds at least one letter (`listEntries()` in `apps/mobile/src/lib/store.ts`), on top of #2273's hidden-book signal. The council approved this as a follow-up (exec read on PR #2398, 4 Dec 2026), to start after #2273, #2275 and #2378 merge, with a test that an empty book draws no line. It is row BL-2372, not part of this file. Whether letters in another book on the phone (hidden ones included) also count is the content owner's call; the council did not decide it.
 
 ## 5. `sensitiveConsent.declineHelp` (counsel)
 
@@ -77,7 +77,7 @@ Evidence on the source comment. The comment above it says "v1.0 has no backup (D
 
 Verdict: the words are counsel's (packet Q48, `docs/legal/COUNSEL_PACKET.md:94`, linked to this line by CCO-16); nothing changes before counsel answers. The comment's fact holds for this build; its cite is out of date, and the proposed comment also says why backup is off.
 
-Proposal: change the comment to "Backup is off in this build (D-121, D-170; `EXPO_PUBLIC_BACKUP`); counsel to re-approve this line with the HN-4 text." Once backup ships, the line itself goes back to counsel. This is a comment, not shown words. `strings.en.ts` is held by nine open PRs (#683, #721, #1086, #2060, #2270, #2278, #2299, #2314, #2331), so it is a follow-up for the next PR that already holds that file.
+Proposal, which the council routed to the next PR that already holds `strings.en.ts` (the `declineHelp` words stay counsel's, Q48): change the comment to "Backup is off in this build (D-121, D-170; `EXPO_PUBLIC_BACKUP`); counsel to re-approve this line with the HN-4 text." Once backup ships, the line itself goes back to counsel. This is a comment, not shown words. `strings.en.ts` is held by nine open PRs (#683, #721, #1086, #2060, #2270, #2278, #2299, #2314, #2331), so it is a follow-up for the next PR that already holds that file.
 
 ## 6. Where this goes further than CCO-16
 
@@ -89,8 +89,8 @@ Proposed text for rows A2 and A3 of `docs/reviews/2026-10-claims-inventory.md`, 
 
 | ID | Claim | Decision | Evidence | Verdict |
 |---|---|---|---|---|
-| A2 | "Your letters are still on this phone." (`features/auth.en.ts:11`, key `code.lettersSafe` `:106`; drawn at `code.tsx:333-339` only when a book exists; in no error line) | CCO-16 (RULINGS.md:813) | Sign-out waits for uploads (`machine.logic.ts:351`) and deletes no letter (`session-provider.tsx:367-381`, `sign-out-leftovers.ts:17-24`); sync deletes only others' letters (`merge.ts:816-818`, `:891-894`, `:981-985`) | true (CCO-16): no path removes the person's own letters. Known limits, for the claims-test owner: a book with no letters (BL-475 point 4) and a second account on a phone another account owns (not true for a different person; true but hidden for the same person under another address) |
-| A3 | "A link and a code arrive by email. No password to remember." (`features/auth.en.ts:87`; also `sentToEmail` `:94`) | none | The repository's sign-in template holds both the code and the link (`supabase/templates/magic_link.html`, loaded at `supabase/config.toml:99-101`); no password sign-in is offered (`config.toml:61-62`). Whether the hosted project uses these templates is a hosted setting | unverified (hosted template and expiry) |
+| A2 | "Your letters are still on this phone." (`features/auth.en.ts:11`, key `code.lettersSafe` `:106`; drawn at `code.tsx:333-339` only when a book exists; in no error line) | CCO-16 (RULINGS.md:813) | Sign-out waits for uploads (`machine.logic.ts:351`) and deletes no letter (`session-provider.tsx:367-381`, `sign-out-leftovers.ts:17-24`); sync deletes only others' letters (`merge.ts:816-818`, `:891-894`, `:981-985`) | true (CCO-16): no path removes the person's own letters. Known limits, for the claims-test owner: a book with no letters (BL-475 point 4; gate approved as a follow-up) and a second account on a phone another account owns (not true for a different person; true but hidden for the same person under another address; accepted for 1.0 by the council on 4 Dec 2026, to be looked at again on the first tester or support report) |
+| A3 | "A link and a code arrive by email. No password to remember." (`features/auth.en.ts:87`; also `sentToEmail` `:94`) | none | The repository's sign-in template holds both the code and the link (`supabase/templates/magic_link.html`, loaded at `supabase/config.toml:99-101`); no password sign-in is offered (`config.toml:61-62`). Whether the hosted project uses these templates is a hosted setting, for the founder to read | unverified (hosted template and expiry) |
 
 ## Sources read
 
