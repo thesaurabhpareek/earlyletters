@@ -78,6 +78,15 @@ describe("[BL-2328, BL-2368] each From name read on Review's first render falls 
     run.unmount();
   });
 
+  it('[BL-2368] a kept letter with no stored signature shows under the parent, as the Book shows it (child-store.ts authorOf)', () => {
+    const run = renderHook(() => useFromName({ draftId: null, kept: { signsAs: null } }));
+    const from = run.result.current;
+    expect(from.offered).toBe(false);
+    expect(from.paused).toBe(false);
+    expect(from.shown(PARENT)).toBe(PARENT); // mutant: an empty From line, or any other name, fails here
+    run.unmount();
+  });
+
   it('[BL-2368] the hook makes no read of the letter: the signature comes only from what Review passes', () => {
     h.entries.set(KEPT, { authorSignsAs: 'Dada' }); // a different name in the store must never reach the screen
     const run = renderHook(() => useFromName({ draftId: null, kept: { signsAs: 'Nani' } }));
