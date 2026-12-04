@@ -70,6 +70,10 @@ export function parseBacklog(text) {
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     if (/^## /.test(line)) {
+      // A section heading a reader cannot see ("## ", "## <!-- -->", "## #") leaves the lines
+      // after it under the row above to a reader, though they belong to no row, so that row is
+      // held (BL-2371).
+      if (cur && !/[\p{L}\p{N}]/u.test(rendered(line.slice(3)))) cur.rowUnplain = (cur.rowUnplain ?? 0) + 1;
       flush(i);
       section = line.replace(/^## /, "").trim();
       continue;
@@ -178,7 +182,7 @@ function parseStatusLine(task, line) {
   // The line as a reader sees it: "St<x>atus:" or "St**atus**:" later on the line is a second
   // Status to a reader, and "Mo<x>de: human" a Mode (BL-2371).
   const seen = rendered(plain);
-  const kept = /[<>~\]]/.test(plain) ? rendered(plain, true) : seen;
+  const kept = /[<>~\]&]/.test(plain) ? rendered(plain, true) : seen;
   task.statusHidden =
     (status !== undefined && status[2] !== firstLabel) ||
     countOf(plain, /status:/gi) > 1 ||
@@ -435,13 +439,18 @@ function rendered(line, keep = false) {
  */
 function readerLabel(line) {
   // Read with markup dropped and with only its markers dropped; either reading can hold the row.
-  // The two differ only where the line has "<", ">", "~" or a link.
-  const a = labelIn(rendered(line));
-  const b = /[<>~\]]/.test(line) ? labelIn(rendered(line, true)) : a;
+  // The two differ only where the line has "<", ">", "~", a link, or an entity that decodes to one.
+  // An emoji shortcode shows on GitHub as a picture, not its name, so it reads as a blank, but
+  // ":m:" shows a letter M ("- :m:ode: human").
+  const text = line.replace(/:m:/gi, "M").replace(SHORTCODE, " ");
+  const a = labelIn(rendered(text));
+  const b = /[<>~\]&]/.test(text) ? labelIn(rendered(text, true)) : a;
   for (const w of ["status", "lookalike"]) if (a.word === w || b.word === w) return { word: w };
   const modes = [a, b].filter((x) => x.word === "mode");
   return modes.find((x) => x.value !== "agent") ?? modes[0] ?? {};
 }
+
+const SHORTCODE = /:[a-z0-9_+-]{1,40}:/gi;
 
 function labelIn(seen) {
   const rest = seen.slice(firstWordAt(seen));

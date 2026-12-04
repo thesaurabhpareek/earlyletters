@@ -1537,6 +1537,28 @@ test("BL-2371: a line a reader takes for a Status or Mode line but the parser ig
     assert.equal(r.ok, false, other);
     assert.match(r.reason, why, other);
   }
+  // An entity inside a code span still decodes to a reader as itself, so the second reading runs
+  // on any line with "&" too, and an emoji shortcode reads as a picture.
+  for (const [i, other] of [
+    "- Mode: agent `&#126;&#126;` human only `&#126;&#126;`",
+    "- `&lt;` Status: blocked (BL-200) `&gt;`",
+    "- `&#93;(` Mode: human `)`",
+    "- :warning: Mode: human",
+    "- :m:ode: human",
+  ].entries()) {
+    const id = `BL-${330 + i}`;
+    const text = ["## M1", `#### ${id} A row`, real, other, ""].join("\n");
+    const m = new Map(parseBacklog(text).map((t) => [t.id, t]));
+    assert.equal(eligibility(m.get(id), m).ok, false, other);
+  }
+  // A section heading with nothing to see leaves the next lines under the row to a reader.
+  for (const [i, heading] of ["## ", "## #", "## <!-- -->", "## &#8203;"].entries()) {
+    const id = `BL-${325 + i}`;
+    const text = ["## M1", `#### ${id} A row`, real, heading, "- Mode: human.", "- Status: blocked (BL-200).", "## M2", ""].join("\n");
+    const m = new Map(parseBacklog(text).map((t) => [t.id, t]));
+    assert.equal(eligibility(m.get(id), m).ok, false, heading);
+    assert.equal(statusErrors(checkWithBacklog(text)).filter((x) => x.startsWith(`backlog ${id} `)).length, 1, heading);
+  }
   // An entity with leading zeros reads as its letter, as a browser shows it.
   const zeros = ["## M1", "#### BL-359 A row", real, "- &#00000083;tatus: blocked", ""].join("\n");
   const zm = new Map(parseBacklog(zeros).map((t) => [t.id, t]));
