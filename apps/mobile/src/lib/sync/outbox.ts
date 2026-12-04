@@ -24,7 +24,7 @@
  */
 import { LANGUAGE_CODES, clampText } from '@scribe/core';
 import { prefsRow } from '../db/repos/children';
-import { BOOK_DELETED_PREFIX } from '../db/repos/wipe';
+import { bookDeletedSql } from '../db/repos/book-deleted';
 import type { SqlDb } from '../db/sql';
 import { ALL_GROUPS, type EntryData, type FieldGroup, type HeldDraftData, type PushOp, type PushOpType, type WordsGroup } from './types';
 
@@ -228,9 +228,9 @@ export function bookTakesUploads(db: SqlDb, childId: string | null): boolean {
   return (
     db.get<{ n: number }>(
       `SELECT 1 AS n WHERE EXISTS (SELECT 1 FROM children WHERE id = ? AND server_state IN ('left', 'deleted'))
-       OR EXISTS (SELECT 1 FROM settings WHERE key = ?)`,
+       OR ${bookDeletedSql('?')}`,
       childId,
-      BOOK_DELETED_PREFIX + childId,
+      childId,
     ) == null
   );
 }
