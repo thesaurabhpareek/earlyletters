@@ -35,9 +35,9 @@ C1 and C2 in `apps/mobile/test/a11y-controls.test.ts` check that a control has a
 
 - Any `<Text>` or `<AppText>` in the body counts as the name, even an icon glyph, an empty Text or a word that does not say what the control does. No row.
 - `{...` anywhere in the opening tag counts as a prop spread, so `style={[{...a}]}` passes. No row.
-- The body ends at the first closing tag of the same name, so a control nested in another is judged by the outer control's text. No row.
+- The body ends at the first closing tag of the same name. A control that holds another control is named by the inner control's text, and its own text after the inner close is missed (a false pass when the outer control is icon-only, a false fail when its text comes after the inner control). The inner control is judged on its own body. No row.
 - Call sites of wrapper components (`IconButton`, `Chip`, `BackButton`, `PhotoStartButton`) are not scanned; their names rely on each wrapper's own `label` prop. No row.
-- `accessibilityLabelledBy` is not read, so a control named only that way fails (a false fail, not a false pass). No row.
+- `NAMED` matches `accessibilityLabel` and `aria-label` as substrings, so a control named only by `accessibilityLabelledBy` or `aria-labelledby` passes (a false pass: React Native supports `accessibilityLabelledBy` on Android only, so VoiceOver gets no name). An empty or undefined label also passes (`accessibilityLabel=""`, `accessibilityLabel={undefined}`, and `label={undefined}` on an icon Button for C2). No row.
 - Value and state (a switch on or off, checked, expanded, busy, disabled) are not checked. No row.
 - Label in name (WCAG 2.5.3): a label that does not contain the visible words is not caught. BL-984 (Voice Control names match visible labels).
 - Duplicate labels: a label that repeats the visible text beside it, so it is read twice, is not caught. No row.
