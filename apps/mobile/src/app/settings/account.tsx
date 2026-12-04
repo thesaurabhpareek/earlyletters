@@ -101,7 +101,7 @@ function AccountSettings() {
 
   // A note is spoken on iOS, where its live region alone is not read (BL-489 point 1); the live region carries it on Android.
   const say = (message: string | null, err: string | null = null) => {
-    if (message) announce(message);
+    if (message) announce(message, { queue: true });
     setNote(message);
     setError(err);
   };

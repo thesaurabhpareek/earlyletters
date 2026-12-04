@@ -205,7 +205,7 @@ export default function CodeStep() {
       setPendingEmail(address);
       setNow(Date.now());
       // Spoken on iOS, where a live region alone is not read (BL-489 point 1); the live region below carries it on Android.
-      announce(k.resent);
+      announce(k.resent, { queue: true });
       setNote(k.resent);
       submitted.current = '';
     } else if (r.error !== 'cancelled') {
@@ -379,7 +379,7 @@ export default function CodeStep() {
             const open = !helpOpen;
             setHelpOpen(open);
             // Spoken when it opens (BL-489 point 1); the live region below carries it on Android.
-            if (open) announce(copy.auth.noEmailHelp);
+            if (open) announce(copy.auth.noEmailHelp, { queue: true });
           }}
         />
         {helpOpen ? (

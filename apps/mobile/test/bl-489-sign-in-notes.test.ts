@@ -53,13 +53,13 @@ describe('[BL-489 point 1] a note VoiceOver could not hear is spoken when it is 
   });
 
   it('mutant: a note set with no announce is caught', () => {
-    const planted = codeStep.replace(/announce\(k\.resent\);/, '');
+    const planted = codeStep.replace(/announce\(k\.resent, \{ queue: true \}\);/, '');
     expect(planted).not.toBe(codeStep);
     expect(unspokenNotes(planted)).toEqual(['k.resent']);
   });
 
   it('the Trouble signing in help is spoken when it opens, not when it closes, and keeps its live region', () => {
-    expect(codeStep).toMatch(/const open = !helpOpen;\s*setHelpOpen\(open\);\s*if \(open\) announce\(copy\.auth\.noEmailHelp\);/);
+    expect(codeStep).toMatch(/const open = !helpOpen;\s*setHelpOpen\(open\);\s*if \(open\) announce\(copy\.auth\.noEmailHelp, \{ queue: true \}\);/);
     expect(codeStep).not.toMatch(/setHelpOpen\(\(v\) => !v\)/);
     expect(codeStep).toMatch(/\{helpOpen \? \(\s*<Text variant="subhead" tone="muted" accessibilityLiveRegion="polite">\s*\{copy\.auth\.noEmailHelp\}/);
   });
@@ -70,7 +70,7 @@ describe('[BL-489 point 1] a note VoiceOver could not hear is spoken when it is 
 
   it('Account speaks each note it shows: "Passkey added." and "Other devices are signed out." go through say(), which announces', () => {
     const say = account.slice(account.indexOf('const say = '), account.indexOf('};', account.indexOf('const say = ')));
-    expect(say).toMatch(/if \(message\) announce\(message\);\s*setNote\(message\);/);
+    expect(say).toMatch(/if \(message\) announce\(message, \{ queue: true \}\);\s*setNote\(message\);/);
     // The notes are set only through say(), so none skips the announce.
     expect(account.match(/setNote\(/g)).toHaveLength(1);
     expect(account).toMatch(/say\(a\.passkeyAdded\)/);
