@@ -285,7 +285,6 @@ export function scanTrackCalls(text: string, otherReceivers: readonly string[] =
       let r = open - 1;
       if (code[r] === '.' && code[r - 1] === '?') r -= 2;
       receiver = memberReceiver(r);
-      if (receiver === undefined) continue;
     } else if (isIdChar(q)) continue;
     else {
       const dot = back(at - 1);
@@ -293,8 +292,7 @@ export function scanTrackCalls(text: string, otherReceivers: readonly string[] =
         if (code[dot - 1] !== '.') {
           member = true;
           receiver = memberReceiver(code[dot - 1] === '?' ? dot - 2 : dot - 1);
-          if (receiver === undefined) continue;
-        } // else a spread, `...track(`: read as a bare call
+            } // else a spread, `...track(`: read as a bare call
       } else if (wordBefore(dot) === 'function' && !/[\n\r\u2028\u2029]/.test(code.slice(dot + 1, at))) continue; // `function track`, on one line
     }
     if (receiver && otherReceivers.includes(receiver)) continue;
@@ -336,13 +334,16 @@ export function scanTrackCalls(text: string, otherReceivers: readonly string[] =
   }
   return { args, escapes };
 
-  /** The name a member access is made on (`a`, `analytics`), '' for a call or index result, undefined for no receiver. */
-  function memberReceiver(i: number): string | undefined {
+  /**
+   * The name a member access is made on (`a`, `analytics`), or '' when none can be read (a call or index result, or
+   * text the scan cannot parse, such as a trailing line comment the scan keeps): an unread receiver is read as a call.
+   */
+  function memberReceiver(i: number): string {
     let r = back(i);
     if (code[r] === '!') r = back(r - 1);
     if (code[r] === ')' || code[r] === ']') return '';
     const name = wordBefore(r);
-    return name ? name : undefined;
+    return name;
   }
   /** The index of the `>` closing a type argument list that opens at `open` (an arrow's `=>` is not one), or -1. */
   function typeArgsEnd(open: number): number {
