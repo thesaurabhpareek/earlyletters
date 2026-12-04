@@ -492,6 +492,13 @@ function switchReads(files: string[]): string[] {
  * The data-right entry points: the Export and Erase everything screens and the logic behind them (Review B N4: a switch
  * read in the Export screen itself), lib/export and Erase everything. Erase now and the 30-day purge call
  * `erasePictureOf` from the store's audio eraser, so the store is in Erase's closure.
+ *
+ * BL-2275 (PR #2124 Review A L2, PR #2309 Review B): the routes that lead to those screens are entries too, since a
+ * switch there hides the data right while the screens themselves stay clean. Settings home holds the Export and Erase
+ * rows; the Settings stack, the root stack (which pushes Settings), the tab layout and the Me tab (which open it) wrap
+ * them in navigators a guard could close; +native-intent.tsx rewrites deep links to them; and the other Settings pages
+ * and the first-run held screen hold second links to Export (its route in held-screen.logic.ts, its button in
+ * new-phone-screens.tsx, and onboarding.tsx, which shows that screen; PR #2309 Review A round 2).
  */
 const DATA_RIGHT_ENTRIES = [
   join(SRC, 'app', 'settings', 'export.tsx'),
@@ -500,6 +507,19 @@ const DATA_RIGHT_ENTRIES = [
   join(SRC, 'lib', 'export', 'index.ts'),
   join(SRC, 'lib', 'erase-everything.ts'),
   join(SRC, 'lib', 'photos', 'device.ts'),
+  join(SRC, 'app', 'settings', 'index.tsx'),
+  join(SRC, 'app', 'settings', '_layout.tsx'),
+  join(SRC, 'app', '_layout.tsx'),
+  join(SRC, 'app', '+native-intent.tsx'),
+  join(SRC, 'app', '(tabs)', '_layout.tsx'),
+  join(SRC, 'app', '(tabs)', 'you.tsx'),
+  join(SRC, 'app', 'settings', 'where-letters-live.tsx'),
+  join(SRC, 'app', 'settings', 'privacy.tsx'),
+  join(SRC, 'app', 'settings', 'delete-account.tsx'),
+  join(SRC, 'app', 'settings', 'children', 'delete-book.tsx'),
+  join(SRC, 'lib', 'first-run', 'held-screen.logic.ts'),
+  join(SRC, 'components', 'onboarding', 'new-phone-screens.tsx'),
+  join(SRC, 'app', 'onboarding.tsx'),
 ];
 /**
  * The one switch read allowed inside that closure: `registerPhotoDevice` registers the picker (a screen's input) and
@@ -580,7 +600,7 @@ describe('[NX-39-R37] a phase switch removes screens and reads, never a data rig
 
     // Export and Erase read no switch: in everything they import, the only switch read is the picker registration.
     const closure = closureOf(DATA_RIGHT_ENTRIES);
-    expect(closure.map((f) => relative(SRC, f))).toEqual(expect.arrayContaining(['app/settings/export.tsx', 'app/settings/erase.tsx', 'components/settings/wipe.logic.ts', 'lib/export/index.ts', 'lib/erase-everything.ts', 'lib/store.ts', 'lib/photos/device.ts']));
+    expect(closure.map((f) => relative(SRC, f))).toEqual(expect.arrayContaining(['app/settings/export.tsx', 'app/settings/erase.tsx', 'components/settings/wipe.logic.ts', 'lib/export/index.ts', 'lib/erase-everything.ts', 'lib/store.ts', 'lib/photos/device.ts', 'app/settings/index.tsx', 'app/settings/_layout.tsx', 'app/_layout.tsx', 'app/+native-intent.tsx', 'app/(tabs)/_layout.tsx', 'app/(tabs)/you.tsx', 'components/onboarding/new-phone-screens.tsx', 'app/onboarding.tsx']));
     expect(switchReads(closure)).toEqual(ALLOWED_IN_DATA_RIGHTS);
 
     // Export works with every switch off: the plan is the same as with every switch on (nothing a switch hides is
@@ -686,6 +706,18 @@ describe('[NX-39-R37] a phase switch removes screens and reads, never a data rig
       const routeClosure = closureOf([route, join(routes, 'export.tsx')]);
       expect(routeClosure.map((f) => relative(dir, f))).toEqual([join('app', 'settings', 'erase.ios.tsx'), join('app', 'settings', 'erase.tsx'), join('app', 'settings', 'export.native.tsx'), join('app', 'settings', 'export.tsx')]);
       expect(switchReads(routeClosure)).toEqual([expect.stringMatching(/erase\.ios\.tsx#askToErase$/), expect.stringMatching(/export\.native\.tsx#ExportScreen$/)]);
+      // BL-2275 (PR #2124 Review A L2): the real Settings home with its Export row wrapped in a switch is a read there.
+      // Settings home is a closure entry (above), so this mutant fails the R37 check; on the real file there is none.
+      const home = join(SRC, 'app', 'settings', 'index.tsx');
+      const homeText = readFileSync(home, 'utf8');
+      const exportRow = '<ListRow title={h.exportLabel}';
+      expect(homeText.split(exportRow), 'BL-2275 case: the Export row in settings/index.tsx moved; update its anchor here').toHaveLength(2);
+      const wrapped = homeText.replace(exportRow, `{photosBuildEnabled() && ${exportRow}`).replace(/(<ListRow title=\{h\.exportLabel\}[^\n]*\/>)/, '$1}');
+      expect(wrapped, 'BL-2275 case: the Export row is no longer on one line; update the wrap here').toMatch(/\{photosBuildEnabled\(\) && <ListRow title=\{h\.exportLabel\}[^\n]*\/>\}/);
+      const homeMutant = join(routes, 'index.tsx');
+      writeFileSync(homeMutant, `import { photosBuildEnabled } from '@/lib/photos/flag';\n${wrapped}`);
+      expect(switchReads([home])).toEqual([]);
+      expect(switchReads([homeMutant])).toEqual([expect.stringMatching(/index\.tsx#Settings$/)]);
       // and the names an import or a declaration gives are not reads
       writeFileSync(file, "import { mediaPhaseBuilt } from './capabilities';\nexport { mediaPhaseBuilt };\nexport const keys = { mediaPhaseBuilt: 1, 'photosPaused': 2 };\n");
       expect(switchReads([file])).toEqual([]);
