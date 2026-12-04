@@ -56,6 +56,13 @@ describe('[QD-03] way back stays', () => {
     // The fold depends on the proposal, not on the view or on how many fixes are in force.
     expect(foldApplies({ ...spoken, proposed: 3 })).toBe(true);
     expect(REVIEW).not.toMatch(/applies = foldApplies\(\{[^}]*view/);
+    // BL-2223: the screen passes the proposal itself. A mutant that passed `applied.length` (the fixes in force)
+    // dropped the fold once every fix was put back and stayed green, so the call's fields are pinned: the four
+    // inputs by their own names (shorthand), in any order.
+    const fields = REVIEW.match(/const applies = foldApplies\(\{([^}]*)\}\);/)?.[1].split(',').map((f) => f.trim()).filter(Boolean).sort();
+    expect(fields).toEqual(['editing', 'proposed', 'typed', 'userText']);
+    // The tappable row hangs on the fold alone, not on the view or the count line, so "Exactly as said" keeps it.
+    expect(REVIEW).toMatch(/\{applies \? \(\s*<Pressable/);
   });
   it('its words are the old line outside the count case', () => {
     expect(countRowText({ kind: 'other', applied: 0, other: copy.review.noChangesAfterUndo })).toBe(copy.review.noChangesAfterUndo);
@@ -135,6 +142,41 @@ describe('[QD-10] fold does not persist', () => {
     expect(REVIEW).toMatch(/useState<boolean \| null>\(null\)/);
     expect(REVIEW).not.toMatch(/setSetting\([^)]*fold/i);
     expect(foldIsOpen({ applies: true, toggled: null, screenReader: false })).toBe(false);
+  });
+  // Comments out (whole-line, trailing and block), so a comment naming the flag neither counts nor hides a use.
+  // `flat` also drops whitespace, so a reformat changes nothing below.
+  const code = REVIEW.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
+  const flat = code.replace(/\s+/g, '');
+  const words = (re: RegExp) => (code.match(re) ?? []).length;
+
+  it('the tap on the count row is the only thing that sets it, and nothing else reads it', () => {
+    // BL-2223: a mutant that stored the choice under a key without "fold" in it, or read it back in an effect,
+    // stayed green on the two pins above. The flag has one writer (the tap) and one reader (foldIsOpen).
+    expect(flat).toContain('const[foldToggled,setFoldToggled]=useState<boolean|null>(null);');
+    expect(words(/\bsetFoldToggled\b/g)).toBe(2);
+    expect(flat.split('setFoldToggled(foldToggledTo(foldOpen))').length - 1).toBe(1);
+    expect(words(/\bfoldToggled\b/g)).toBe(2);
+    expect(flat).toContain('foldIsOpen({applies,toggled:foldToggled,screenReader})');
+    // The writer is the count row's press, inline or through a handler it names.
+    const rowAt = code.indexOf('{applies ? (');
+    const row = code.slice(rowAt, code.indexOf('</Pressable>', rowAt));
+    const named = row.match(/onPress=\{(\w+)\}/)?.[1];
+    const tap = named ? code.slice(code.indexOf(`const ${named} = `), code.indexOf('};', code.indexOf(`const ${named} = `))) : row;
+    expect(tap).toContain('setFoldToggled(foldToggledTo(foldOpen))');
+  });
+
+  it('what shows is decided on this visit only: no stored setting feeds the fold', () => {
+    // BL-2223 review (mutant O3): the open state written under any other settings key (`review.controlsOpen`) and
+    // read back into what shows kept the controls open on every later Review. The settings this screen reads and
+    // writes are listed whole, so any new stored key fails here, whatever it is fed into.
+    const accessors = /\b(getSetting|getSettingIfOpen|setSetting|deleteSetting|deleteSettings)\b/g;
+    const calls = [...code.matchAll(/\b(getSetting|getSettingIfOpen|setSetting|deleteSetting|deleteSettings)\(\s*([^,)]+)/g)].map((m) => `${m[1]}(${m[2].trim()})`).sort();
+    expect(calls).toEqual(['getSetting(DEFAULT_VIEW_SETTING)', "getSetting('review.firstNoteSeen')", "setSetting('review.firstNoteSeen')"].sort());
+    // Named only in the import beside those calls, so none is handed on as a value either.
+    expect(words(accessors)).toBe(calls.length + 2);
+    // And what shows is the fold's own open state, nothing added to it.
+    expect(flat).toContain('constfoldedShow=foldedControlsShow({applies,open:foldOpen});');
+    expect(flat).toContain('constfoldOpen=foldIsOpen({applies,toggled:foldToggled,screenReader});');
   });
 });
 
