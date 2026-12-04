@@ -52,6 +52,11 @@ export interface PhotoFiles {
    * copy is removed. Absent: no smaller copy is kept.
    */
   excludeFromBackup?(path: string): Promise<boolean>;
+  /**
+   * True only when a smaller copy is whole (it ends at its end-of-image marker), its backup exclusion reads back true
+   * (NS-37 section 14) and its header's frame size passes `keep`. Absent: no copy is trusted, and the sweep removes them.
+   */
+  copyIsSound?(path: string, keep: (size: { width: number | null; height: number | null }) => boolean): Promise<boolean>;
 }
 
 export const photoPath = (p: Pick<StoredPhoto, 'mediaId' | 'ext'>): string => `${p.mediaId}.${p.ext}`;
@@ -147,6 +152,8 @@ export interface PhotoDeps {
   sha256: (bytes: Uint8Array) => Promise<string>;
   /** The native re-encode step. Absent until the device adapter exists. */
   orientation?: OrientationBaker;
-  /** Makes the smaller copies. Absent by default; the phone wires one with the slice 2b gates (BL-932). */
+  /** Makes the smaller copies. Absent without scribe-photo's resizeStored (Expo Go, web, Android, an older binary). */
   resizer?: PhotoResizer;
+  /** True while a take is open: no picture is decoded then (NS-37-R2). Absent: never. */
+  busy?: () => boolean;
 }

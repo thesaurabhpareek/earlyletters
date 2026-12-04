@@ -1,9 +1,14 @@
 /**
  * The smaller copies of a stored picture (NS-37): how big each one is, and writing them after the stored copy and its
- * row exist. Pure except for the ports it is given. With no resizer (every build today) it writes nothing.
+ * row exist. Pure except for the ports it is given. With no resizer it writes nothing. The capture path never imports
+ * this file (session.ts loads it after Keep), so opening Listen cannot start a copy (NS-37-R2).
  */
 import { carriesMetadata, stripJpeg } from './strip';
 import { DERIVATIVE_LONG_EDGES, derivativePath, type PhotoDeps, type StoredPhoto } from './types';
+
+/** How often waiting copies look again for the end of a take (NS-37-R2). */
+export const COPY_WAIT_MS = 1000;
+const pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /**
  * The pixel size of a copy whose long side is at most `longEdge`: the aspect is kept and a picture is never enlarged, so
@@ -17,8 +22,11 @@ export function derivativeSize(width: number, height: number, longEdge: number):
   return width >= height ? { width: longEdge, height: short } : { width: short, height: longEdge };
 }
 
-/** The long side exactly as asked; the short side within a pixel, since ImageIO rounds it its own way. */
-function fits(s: { width: number | null; height: number | null }, size: { width: number; height: number }): boolean {
+/**
+ * The keep rule for a copy: the long side exactly as asked, the short side within a pixel (ImageIO rounds it its own way).
+ * The producer and the launch sweep both call it, so the sweep never removes a copy the producer would keep.
+ */
+export function fits(s: { width: number | null; height: number | null }, size: { width: number; height: number }): boolean {
   const wide = size.width >= size.height;
   const [long, short] = wide ? [s.width, s.height] : [s.height, s.width];
   return long === Math.max(size.width, size.height) && !!short && Math.abs(short - Math.min(size.width, size.height)) <= 1;
@@ -26,17 +34,21 @@ function fits(s: { width: number | null; height: number | null }, size: { width:
 
 /**
  * Writes the list copy and the page copy of a picture just stored. Never throws and never changes the stored copy or its
- * row: a copy that fails is left unmade (regenerating it is slice 2, NS-37-R3), and a copy is kept only when it is an
+ * row: a copy that fails is left unmade (the Book asks again when it finds one missing, NS-37-R3), and a copy is kept only when it is an
  * upright JPEG of the asked size (`fits`) with no metadata segment (NS-37-R4) and its backup exclusion reads back true.
  * The copy exists for an instant before the exclusion is set; it holds no more than the stored copy, which is backed up.
  */
-export async function makeDerivatives(deps: Pick<PhotoDeps, 'files' | 'resizer'>, photo: StoredPhoto): Promise<void> {
+export async function makeDerivatives(deps: Pick<PhotoDeps, 'files' | 'resizer' | 'store' | 'busy'>, photo: StoredPhoto): Promise<void> {
   const { files, resizer } = deps;
+  // The picture still has its row: an erase, a purge, a let-go or a replace takes it away (NS-37-R5).
+  const live = () => deps.store.get(photo.entryId)?.mediaId === photo.mediaId;
   if (!resizer || !files.excludeFromBackup || !photo.width || !photo.height) return;
   for (const edge of DERIVATIVE_LONG_EDGES) {
     const size = derivativeSize(photo.width, photo.height, edge);
     if (!size) return;
     const path = derivativePath(photo, edge);
+    while (deps.busy?.()) await pause(COPY_WAIT_MS); // no decode while a take is open (NS-37-R2)
+    if (!live()) return;
     try {
       const made = await resizer.resize(photo, size);
       if (!made) continue;
@@ -44,9 +56,25 @@ export async function makeDerivatives(deps: Pick<PhotoDeps, 'files' | 'resizer'>
       if (!s.ok || s.orientation !== 1 || !fits(s, size) || carriesMetadata(s.bytes)) continue;
       await files.write(path, s.bytes);
       if (!(await files.excludeFromBackup(path))) await files.remove(path);
+      // An eraser that ran while this copy was made found no copy to remove; the copies go now, so "gone" stays true.
+      if (!live()) {
+        for (const e of DERIVATIVE_LONG_EDGES) await files.remove(derivativePath(photo, e));
+        return;
+      }
     } catch {
       // A copy that half-wrote goes. One that will not go now stays with its row until the picture goes (NS-37-R5).
       await files.remove(path).catch(() => {});
     }
   }
 }
+
+/** The copy jobs in the order they were asked for. Each job never rejects, so one that fails never stops the next. */
+let jobs: Promise<void> = Promise.resolve();
+
+/**
+ * The copies of a picture, made on a later turn so Keep never waits for them (NS-37 section 3), one picture after
+ * another: a second picture's copies start only once the first's are done, so at most one resize is ever in flight and a
+ * take that opens overlaps at most that one decode (NS-37-R2, CR-273 ruling 6; review A on #2407). Never rejects.
+ */
+export const makeDerivativesLater = (deps: Pick<PhotoDeps, 'files' | 'resizer' | 'store' | 'busy'>, photo: StoredPhoto): Promise<void> =>
+  (jobs = jobs.then(() => pause(0)).then(() => makeDerivatives(deps, photo)).catch(() => {}));

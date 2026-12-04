@@ -3,7 +3,6 @@
  * `PhotoSession` holds the picked source in memory only; `commitPhoto` is the single place a file and a row are made.
  */
 import { normalizePhotoPlace, normalizePhotoText } from './text';
-import { makeDerivatives } from './derivatives';
 import { carriesMetadata, stripJpeg } from './strip';
 import { photoPath, STORED_EXT, type PhotoDeps, type PhotoPicker, type PickedAsset, type PickOutcome, type StoredPhoto } from './types';
 
@@ -167,7 +166,8 @@ export async function commitPhoto(
     return { status: 'failed' };
   }
   // The smaller copies come after the stored copy and its row, so a kill between leaves only copies the sweep pairs with
-  // a live row (NS-37-R5). With no resizer (every build today) nothing more is written; a copy never fails the commit.
-  await makeDerivatives(deps, photo);
+  // a live row (NS-37-R5). They are made after Keep returns and never fail it; with no resizer nothing more is written.
+  // derivatives.ts is loaded here, not imported, so the capture path imports nothing that makes a copy (NS-37-R2).
+  if (deps.resizer) void import('./derivatives').then((m) => m.makeDerivativesLater(deps, photo), () => {});
   return { status: 'stored', photo };
 }

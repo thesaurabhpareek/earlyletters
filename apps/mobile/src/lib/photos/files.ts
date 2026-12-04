@@ -12,7 +12,7 @@
  * Both temporary files get a name built here, so the file JavaScript reads is the one the native side wrote.
  * Pure parts (`withinFolder`) are tested in Node; the rest runs against the expo-file-system stand-in.
  */
-import { Directory, File, Paths } from 'expo-file-system';
+import { Directory, File, FileMode, Paths, type FileHandle } from 'expo-file-system';
 import type { BakedFiles } from './baker';
 import { isDerivativeName, isPhotoFileName, photoFileNames, photoPath, type PhotoFiles, type PickedFiles } from './types';
 
@@ -86,12 +86,30 @@ function freshName(id: string, ext: string): string {
 export const pickerDestination = (id: string): string => new File(pickerDir(), freshName(id, 'img')).uri;
 
 /**
- * Sets the iPhone-backup exclusion on one file and reads it back. The device passes ScribeFiles' (photos/device.ts); this
- * file imports no native module, so it loads in Node.
+ * The iPhone-backup flag of one file: ScribeFiles on the phone, passed in by photos/device.ts, so this file imports no
+ * native module and loads in Node.
  */
-export type BackupExcluder = (uri: string) => boolean;
+export interface BackupFlag {
+  setExcludedFromBackup(uri: string, excluded: boolean): void;
+  isExcludedFromBackup(uri: string): boolean;
+}
 
-export function expoPhotoFiles(excludeUri?: BackupExcluder): PhotoFiles {
+/**
+ * The frame size in a copy's header, read a segment at a time (strip.ts's start-of-frame rule): a copy is stripJpeg's
+ * output, so its few segments come before the frame. Sides it cannot read are null, and the keep rule refuses them.
+ */
+function frameSize(handle: FileHandle, size: number): { width: number | null; height: number | null } {
+  for (let at = 2; at + 9 <= size; ) {
+    handle.offset = at;
+    const h = handle.readBytes(9);
+    if (h[0] !== 0xff || h[1] === 0xda) break;
+    if (h[1] >= 0xc0 && h[1] <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(h[1])) return { height: (h[5] << 8) | h[6], width: (h[7] << 8) | h[8] };
+    at += 2 + ((h[2] << 8) | h[3]);
+  }
+  return { width: null, height: null };
+}
+
+export function expoPhotoFiles(flag?: BackupFlag | null): PhotoFiles {
   return {
     async write(path, bytes) {
       if (!safeName(path)) throw new Error('photo_path_refused');
@@ -116,9 +134,32 @@ export function expoPhotoFiles(excludeUri?: BackupExcluder): PhotoFiles {
     },
     async excludeFromBackup(path) {
       // Only a smaller copy is excluded (NS-37-R4); the stored copy stays in the iPhone backup (ADR 0028 D1, NX-39 F9).
-      if (!excludeUri || !isDerivativeName(path)) return false;
+      if (!flag || !isDerivativeName(path)) return false;
       try {
-        return excludeUri(new File(photosDir(), path).uri) === true;
+        const uri = new File(photosDir(), path).uri;
+        flag.setExcludedFromBackup(uri, true);
+        return flag.isExcludedFromBackup(uri) === true; // set, then read back
+      } catch {
+        return false;
+      }
+    },
+    async copyIsSound(path, keep) {
+      if (!flag || !isDerivativeName(path)) return false;
+      try {
+        const file = new File(photosDir(), path);
+        if (flag.isExcludedFromBackup(file.uri) !== true) return false;
+        // Whole: a copy is stripJpeg's output, which ends at its one end-of-image marker, so a file cut short by a kill
+        // does not end with FF D9. Only the last two bytes and the header's segment heads are read: the sweep stays cheap.
+        const handle = file.open(FileMode.ReadOnly);
+        try {
+          const size = handle.size ?? 0;
+          if (size < 4) return false;
+          handle.offset = size - 2;
+          const end = handle.readBytes(2);
+          return end[0] === 0xff && end[1] === 0xd9 && keep(frameSize(handle, size));
+        } finally {
+          handle.close();
+        }
       } catch {
         return false;
       }

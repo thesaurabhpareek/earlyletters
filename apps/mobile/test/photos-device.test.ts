@@ -668,12 +668,63 @@ describe('[ADR 0028 D1][D5] the sweep keeps files and rows in step and is safe t
     migrate(db, ctx);
     letter(db, 'live');
     entryMediaStore(db).put(row('live', 'mLive'));
-    const files = memoryFiles();
+    const files = Object.assign(memoryFiles(), { copyIsSound: async () => true });
     for (const n of ['mLive.jpg', 'mLive-512.jpg', 'mLive-1280.jpg', 'mStray-512.jpg', 'mStray-1280.jpg']) await files.write(n, Uint8Array.of(1));
     const counts = await sweepPhotos(db, files, pickedMemory({}));
     expect([...files.disk.keys()].sort()).toEqual(['mLive-1280.jpg', 'mLive-512.jpg', 'mLive.jpg']);
     expect(counts).toEqual({ orphanFiles: 2, orphanRows: 0, missingFileRows: 0 });
     expect(await sweepPhotos(db, files, pickedMemory({}))).toEqual({ orphanFiles: 0, orphanRows: 0, missingFileRows: 0 }); // repeat
+  });
+  it('[BL-932][NS-37-R4] gate b: the sweep removes a live picture\'s copy that is short or still in the backup, keeps a sound one, and never the stored copy', async () => {
+    const { db } = nodeDb();
+    migrate(db, ctx);
+    for (const id of ['a', 'b', 'c']) {
+      letter(db, id);
+      entryMediaStore(db).put(row(id, `m${id}`));
+    }
+    const sound = new Set(['ma-512.jpg', 'ma-1280.jpg', 'mb-512.jpg']); // mb-1280 was cut short; mc's copies never read back excluded
+    const asked: string[] = [];
+    const files = Object.assign(memoryFiles(), { copyIsSound: async (n: string) => (asked.push(n), sound.has(n)) });
+    for (const id of ['a', 'b', 'c']) for (const n of [`m${id}.jpg`, `m${id}-512.jpg`, `m${id}-1280.jpg`]) await files.write(n, Uint8Array.of(1));
+    const counts = await sweepPhotos(db, files, pickedMemory({}));
+    expect([...files.disk.keys()].sort()).toEqual(['ma-1280.jpg', 'ma-512.jpg', 'ma.jpg', 'mb-512.jpg', 'mb.jpg', 'mc.jpg']);
+    expect(asked.filter((n) => !n.includes('-'))).toEqual([]); // the stored copy is never judged as a copy
+    expect(counts).toEqual({ orphanFiles: 0, orphanRows: 0, missingFileRows: 0 });
+    // A phone with no backup flag cannot trust any copy: they all go, and the stored copies stay.
+    const bare = memoryFiles();
+    for (const n of ['ma.jpg', 'ma-512.jpg', 'ma-1280.jpg']) await bare.write(n, Uint8Array.of(1));
+    await sweepPhotos(db, bare, pickedMemory({}));
+    expect([...bare.disk.keys()]).toEqual(['ma.jpg']);
+  });
+  it('[BL-932][NS-37-R4] gate d: the sweep keeps sound copies of a landscape and a portrait picture, and removes one drawn the wrong way round (reviews A and B on #2407)', async () => {
+    const { db } = nodeDb();
+    migrate(db, ctx);
+    letter(db, 'w');
+    letter(db, 't');
+    entryMediaStore(db).put(row('w', 'mw', { width: 2000, height: 1500 }));
+    entryMediaStore(db).put(row('t', 'mt', { width: 1500, height: 2000 }));
+    // The frame size each copy's header holds: mt-1280 is landscape, so it is not the copy its portrait picture asks for.
+    const frames: Record<string, { width: number; height: number }> = {
+      'mw-512.jpg': { width: 512, height: 384 }, 'mw-1280.jpg': { width: 1280, height: 960 },
+      'mt-512.jpg': { width: 384, height: 512 }, 'mt-1280.jpg': { width: 1280, height: 960 },
+    };
+    const files = Object.assign(memoryFiles(), { copyIsSound: async (n: string, keep: (s: { width: number; height: number }) => boolean) => keep(frames[n]) });
+    for (const n of ['mw.jpg', 'mt.jpg', ...Object.keys(frames)]) await files.write(n, Uint8Array.of(1));
+    await sweepPhotos(db, files, pickedMemory({}));
+    expect([...files.disk.keys()].sort()).toEqual(['mt-512.jpg', 'mt.jpg', 'mw-1280.jpg', 'mw-512.jpg', 'mw.jpg']);
+  });
+  it('[BL-932][NS-37-R5] the sweep never judges a live row\'s stored copy as another row\'s copy: ids a and a-512 (reviews A and B on #2407)', async () => {
+    const { db } = nodeDb();
+    migrate(db, ctx);
+    for (const id of ['a', 'a-512']) {
+      letter(db, id);
+      entryMediaStore(db).put(row(id, id));
+    }
+    const files = Object.assign(memoryFiles(), { copyIsSound: async () => false }); // a stored copy is never excluded
+    for (const n of ['a.jpg', 'a-512.jpg']) await files.write(n, Uint8Array.of(1));
+    expect(await sweepPhotos(db, files, pickedMemory({}))).toEqual({ orphanFiles: 0, orphanRows: 0, missingFileRows: 0 });
+    expect([...files.disk.keys()].sort()).toEqual(['a-512.jpg', 'a.jpg']);
+    expect(db.all<{ id: string }>('SELECT id FROM entry_media ORDER BY id').map((r) => r.id)).toEqual(['a', 'a-512']);
   });
   it('[NS-37-R5] a purged letter\'s picture loses all three files, then its row; a copy that will not go keeps the row for the next launch', async () => {
     const { db } = nodeDb();

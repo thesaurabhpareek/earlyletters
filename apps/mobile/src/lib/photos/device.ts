@@ -5,15 +5,17 @@
  */
 import * as Crypto from 'expo-crypto';
 import type { ScribePhotoNative } from '../../../modules/scribe-photo';
+import { captureState } from '../speech-gate';
 import { localSqlDb, notifyStoreChanged, uuidv7 } from '../store';
 import { createOrientationBaker } from './baker';
 import { entryMediaStore } from './entry-media';
-import { expoBakedFiles, expoPhotoFiles, expoPickedFiles, photoFilesOf, pickerDestination, storedPhotoFile } from './files';
+import { expoBakedFiles, expoPhotoFiles, expoPickedFiles, photoFilesOf, pickerDestination, storedPhotoFile, type BackupFlag } from './files';
 import { photosBuildEnabled } from './flag';
 import { sweepPhotos } from './housekeeping';
 import { PendingPhoto } from './pending';
 import { createPhotoPicker } from './picker';
 import { registerPending, registerPhotoPicker } from './registry';
+import { createPhotoResizer } from './resizer';
 import type { PhotoDeps, PickedFiles, StoredPhoto } from './types';
 
 const hex = (b: ArrayBuffer): string => Array.from(new Uint8Array(b), (x) => x.toString(16).padStart(2, '0')).join('');
@@ -38,32 +40,33 @@ function nativePhoto(): ScribePhotoNative | null {
 }
 
 /**
- * ScribeFiles' backup exclusion, set and read back, for a smaller copy (NS-37-R4). False without the module (Expo Go,
- * web, Android), and then no smaller copy is kept. Loaded on first use, like the picker module.
+ * ScribeFiles' backup flag (NS-37-R4), for the smaller copies. Null without the module (Expo Go, web, Android): then no
+ * copy is kept, and the sweep removes any. Loaded on first use, like the picker module; files.ts does the set, the read
+ * back and the check, and test/photos-phone.test.ts runs them with a stand-in (review B on #2388, note 2).
  */
-function excludeFromBackup(uri: string): boolean {
+function backupFlag(): BackupFlag | null {
+  if (deviceState.files !== undefined) return deviceState.files;
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { ScribeFiles } = require('../../../modules/scribe-files') as typeof import('../../../modules/scribe-files');
-    if (!ScribeFiles) return false;
-    ScribeFiles.setExcludedFromBackup(uri, true);
-    return ScribeFiles.isExcludedFromBackup(uri) === true;
+    return (require('../../../modules/scribe-files') as typeof import('../../../modules/scribe-files')).ScribeFiles;
   } catch {
-    return false;
+    return null;
   }
 }
 
 /**
- * The deps `commitPhoto`, `addPhotoToLetter` and the rest run against. The re-encode is absent without the native
- * module, and no resizer is wired, so no smaller copy is made yet (BL-932 slice 2).
+ * The deps `commitPhoto`, `addPhotoToLetter` and the rest run against. The re-encode and the resizer are absent without
+ * the native module; the copies wait while a take is open (NS-37-R2).
  */
 export function photoDeps(): PhotoDeps {
   cached ??= {
     store: entryMediaStore(localSqlDb(), notifyStoreChanged),
-    files: expoPhotoFiles(excludeFromBackup),
+    files: expoPhotoFiles(backupFlag()),
     newId: () => uuidv7(),
     now: () => new Date(),
     orientation: createOrientationBaker(nativePhoto(), expoBakedFiles(() => uuidv7())),
+    resizer: createPhotoResizer(nativePhoto(), expoBakedFiles(() => uuidv7()), (id) => storedPhotoFile(id)?.uri ?? null),
+    busy: () => captureState() !== 'idle',
     sha256: async (bytes) => hex(await Crypto.digest(Crypto.CryptoDigestAlgorithm.SHA256, bytes as Uint8Array<ArrayBuffer>)),
   };
   return cached;
@@ -102,7 +105,7 @@ function appLocked(): boolean {
 
 /** Launch: empties Caches/ImagePicker, removes strays, finishes interrupted purges. Never awaited by launch. */
 export function sweepPhotosAtLaunch(): Promise<void> {
-  return sweepPhotos(localSqlDb(), expoPhotoFiles(), pickedFilesPort()).then(
+  return sweepPhotos(localSqlDb(), expoPhotoFiles(backupFlag()), pickedFilesPort()).then(
     () => undefined,
     () => undefined, // retried at the next launch
   );
