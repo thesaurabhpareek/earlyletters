@@ -1498,6 +1498,13 @@ test("BL-2371: a line a reader takes for a Status or Mode line but the parser ig
     ["- Status: ready. Mode: agent. Owner: qa. Size: S. Depends on:", "  BL-200."],
     ["- Status: ready. Mode: agent. Owner: qa. Size: S. Mode", "  : human."],
     ["- Status: ready. Mode: agent. Owner: qa. Size: S.", "Status: blocked (BL-200)."],
+    // Lines that look like a new block but cannot interrupt a paragraph.
+    ["- Status: ready. Mode: agent. Owner: qa. Size: S.", "#Depends on: BL-200."],
+    ["- Status: ready. Mode: agent. Owner: qa. Size: S. Depends on:", "####### BL-200."],
+    ["- Status: ready. Mode: agent. Owner: qa. Size: S.", "| Depends on | BL-200 |"],
+    ["- Status: ready. Mode: agent. Owner: qa. Size: S. Depends on:", "|"],
+    ["- Status: ready. Mode: agent. Owner: qa. Size: S.", "  2) Depends on: BL-200."],
+    ["- Status: ready. Mode: agent. Owner: qa. Size: S. Depends on:", "-"],
     ["- Status: ready. Mode: agent. Owner: qa. Size: S. depends on: BL-200."],
     ["- Status: ready. Mode: agent. Owner: qa. Size: S. Depends on : BL-200."],
     ["- Status: ready. Mode: agent. Owner: qa. Size: S. Depends On: BL-200."],
@@ -1510,8 +1517,8 @@ test("BL-2371: a line a reader takes for a Status or Mode line but the parser ig
     assert.match(r.reason, lines.length > 1 ? /hides or moves a field/ : /BL-200/, lines.join(" / "));
     if (lines.length > 1) assert.equal(statusErrors(checkWithBacklog(text)).filter((x) => x.startsWith(`backlog ${id} `)).length, 1);
   }
-  // A new item, heading, quote, table row, blank line or indented sub-item does not continue it.
-  const after = ["## M1", "#### BL-349 A row", real, "* Note: x", "1. Step", "> quoted", "| a |", "", "  more text", ""].join("\n");
+  // A new item, an item numbered 1, a heading, a quote or a blank line does not continue it.
+  const after = ["## M1", "#### BL-349 A row", real, "* Note: x", "1. Step", "> quoted", "### Notes", "", "  more text", ""].join("\n");
   const afm = new Map(parseBacklog(after).map((t) => [t.id, t]));
   assert.deepEqual(eligibility(afm.get("BL-349"), afm), { ok: true });
   // An entity with leading zeros reads as its letter, as a browser shows it.

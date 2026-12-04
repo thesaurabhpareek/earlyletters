@@ -92,12 +92,12 @@ export function parseBacklog(text) {
       // The last Status line wins, as before; check.mjs fails a row with more than one.
       cur.statusLines = (cur.statusLines ?? 0) + 1;
       parseStatusLine(cur, line);
-      // A next line that is not blank and starts no new block (an item, heading, quote, table,
-      // tag or fence, each checked on its own) continues the Status line's list
+      // A next line that is not blank and starts no new block that can interrupt a paragraph (a
+      // non-empty bullet item, an item numbered 1, a heading of one to six "#", a quote) continues the Status line's list
       // item, so a reader sees "Depends on:" and "BL-101." on separate lines as one field the
       // parser never reads. develop has no such line; the row is held (statusHidden).
       const next = lines[i + 1] ?? "";
-      if (next.trim() && !/^ {0,3}(?:[-*+](?=[ \t]|$)|\d{1,9}[.)](?=[ \t]|$)|[#>|<]|```|~~~)/.test(next)) cur.statusHidden = true;
+      if (next.trim() && !/^ {0,3}(?:[-*+][ \t]+\S|1[.)][ \t]+\S|#{1,6}(?:[ \t]|$)|>)/.test(next)) cur.statusHidden = true;
     } else if (cur) {
       // A line a reader takes for a field the parser does not read (BL-2371).
       const seen = readerLabel(line);
