@@ -1076,8 +1076,10 @@ export default function Review() {
         onClose={close}
         // The person's own changes (Change words, a fix put back, the other view) are written to the draft as they
         // happen (SR-C-06), but the hint still steps aside while any is there (P4 critics' pass S1): whether Close
-        // should now say "Saved on this phone" over them is a design and copy call, handed off (W6b PR).
-        closeHint={reviewHasOwnChanges({ userText, applied: applied.length, proposed, view, openedView }) ? undefined : pendingCopy.write.savedOnPhone}
+        // should now say "Saved on this phone" over them is a design and copy call, handed off (W6b PR). While "Not saved
+        // yet" shows, something is not on the draft, so the hint never says saved (BL-2376); there is no approved hint
+        // for that state yet, so Close has none then, as Write's Close has none.
+        closeHint={notSaved || reviewHasOwnChanges({ userText, applied: applied.length, proposed, view, openedView }) ? undefined : pendingCopy.write.savedOnPhone}
         leading={
           editing ? (
             // Done sits in the header while editing (S18), and above the keyboard on iOS.

@@ -99,7 +99,7 @@ describe('[S1] Close never says "Saved on this phone" over changes only on the s
   });
 
   it('the hint is dropped while they are there, and kept otherwise', () => {
-    expect(review).toMatch(/closeHint=\{reviewHasOwnChanges\(\{ userText, applied: applied\.length, proposed, view, openedView \}\) \? undefined : pendingCopy\.write\.savedOnPhone\}/);
+    expect(review).toMatch(/closeHint=\{notSaved \|\| reviewHasOwnChanges\(\{ userText, applied: applied\.length, proposed, view, openedView \}\) \? undefined : pendingCopy\.write\.savedOnPhone\}/);
     expect(review).toMatch(/const \[openedView\] = useState\(view\);/);
     expect(review.match(/closeHint=/g)).toHaveLength(1);
   });

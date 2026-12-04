@@ -108,3 +108,19 @@ describe('[BL-2375] "Keep it here for now" holds Review, like Close, while what 
     expect(hold).not.toMatch(/router\.|toast\./);
   });
 });
+
+describe('[BL-2376] Close\'s VoiceOver hint never says "Saved on this phone" while "Not saved yet" shows', () => {
+  // A change taken back (the view chosen and chosen back, a put-back undone) is no change of the person's, yet the write
+  // that takes it back can throw: "Not saved yet" then shows while reviewHasOwnChanges is false.
+  const header = review.slice(review.indexOf('<ModalHeader'), review.indexOf('leading={', review.indexOf('<ModalHeader')));
+  const hint = header.match(/closeHint=\{([^\n]*)\}\n/);
+
+  it('the hint is set from one expression, and "Not saved yet" drops it before anything else is asked', () => {
+    expect(hint).not.toBeNull();
+    expect(hint![1]).toMatch(/^notSaved \|\| [^?]+\? undefined : pendingCopy\.write\.savedOnPhone$/);
+  });
+
+  it('no other words stand in for it: the hint is the saved line or nothing', () => {
+    expect(hint![1].match(/\b\w*[cC]opy(?:\.\w+)+/g)).toEqual(['pendingCopy.write.savedOnPhone']);
+  });
+});
