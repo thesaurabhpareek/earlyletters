@@ -1,7 +1,7 @@
 // Tests for the agent dispatcher's pure logic. Run: node --test scripts/agents/
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, mkdtempSync, writeFileSync, mkdirSync } from "node:fs";
+import { readFileSync, mkdtempSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import {
@@ -407,7 +407,13 @@ function checkWithBacklog(backlog) {
   write(".claude/agents/qa.md", "---\nname: qa\ndescription: d\nmodel: inherit\n---\nYou read first: docs/DECISIONS.md\n");
   write("agents/qa/MEMORY.md", "# m\n");
   write("docs/BACKLOG.md", backlog);
-  return check(dir);
+  // Removed after each call: the BL-2371 tests call this hundreds of times per run, and the
+  // folders left behind filled a review machine's disk.
+  try {
+    return check(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 const row = (id, status) => `#### ${id} Asha's row\n- Status: ${status}. Mode: agent. Owner: qa. Size: S.\n`;
