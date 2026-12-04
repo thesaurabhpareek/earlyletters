@@ -3,6 +3,7 @@ export * from './catalog';
 export * from './values';
 export * from './tiers';
 export * from './registry';
+export * from './registry-rules';
 export * from './validate';
 export * from './consent';
 export * from './provider';
