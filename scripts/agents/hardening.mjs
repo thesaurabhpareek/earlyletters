@@ -54,8 +54,18 @@ export function needsIndependentReview(files) {
  * so a parallel PR's ids are never reused (ADR 0014 to 0017 collided this way).
  */
 export function nextIds(texts, adrFiles = []) {
-  const max = (re) => Math.max(0, ...texts.flatMap((t) => [...String(t).matchAll(re)].map((m) => Number(m[1]))));
-  const adr = Math.max(0, ...adrFiles.map((f) => Number((/(?:^|\/)(\d{4})-/.exec(f) ?? [])[1] ?? 0)).filter((n) => n < 100));
+  // A loop, not Math.max(...spread): a whole BACKLOG.md read at a PR head can hold over 125,000 matches, which
+  // overflows the argument list and crashes next-id.
+  const max = (re) => {
+    let top = 0;
+    for (const t of texts) for (const m of String(t).matchAll(re)) top = Math.max(top, Number(m[1]));
+    return top;
+  };
+  let adr = 0;
+  for (const f of adrFiles) {
+    const n = Number((/(?:^|\/)(\d{4})-/.exec(f) ?? [])[1] ?? 0);
+    if (n < 100) adr = Math.max(adr, n);
+  }
   const pad = (n, w) => String(n).padStart(w, "0");
   return { BL: `BL-${pad(max(/\bBL-(\d{3,4})\b/g) + 1, 3)}`, D: `D-${pad(max(/\bD-(\d{3})\b/g) + 1, 3)}`, ADR: pad(adr + 1, 4) };
 }
