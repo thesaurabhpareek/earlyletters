@@ -328,15 +328,15 @@ describe('[NDA-1] a timed-out first attempt is cancelled and never overlaps the 
     await a;
     flag.setNewDeviceEmailForTest(null);
   });
-  it('[F8] the same account asking twice at once still shares one promise', async () => {
+  it('[F8] the same sign-in asking twice at once still shares one run', async () => {
     const { reportNewDeviceFor, flag } = await wire();
     const invoke = vi.fn(async () => ({ error: null }));
     const sb = clientFor('A', invoke);
+    // BL-1503: the second ask first learns the run's sign-in, so it gets its own promise that waits on the shared run.
     const p1 = reportNewDeviceFor(sb, 'A');
     const p2 = reportNewDeviceFor(sb, 'A');
-    expect(p2).toBe(p1); // mutant: key by call, not user -> different promises
-    await p1;
-    expect(invoke).toHaveBeenCalledTimes(1);
+    await Promise.all([p1, p2]);
+    expect(invoke).toHaveBeenCalledTimes(1); // mutant: key by call, not sign-in -> 2
     flag.setNewDeviceEmailForTest(null);
   });
   it('[F8] a session that now belongs to another account sends nothing for the starter', async () => {
@@ -384,6 +384,34 @@ describe('[NDA-1] a timed-out first attempt is cancelled and never overlaps the 
     const second = reportNewDeviceFor(sb, 'A');
     await Promise.all([first, second]);
     expect(invoke).toHaveBeenCalledTimes(1); // mutant: share the resolved no-token promise -> 0
+    flag.setNewDeviceEmailForTest(null);
+  });
+  it('[BL-1503] a sign-out and sign-in while the first run is still reading its session: the new sign-in sends its own', async () => {
+    const { reportNewDeviceFor, flag } = await wire();
+    let session: { access_token: string; user: { id: string } } | null = { access_token: 'tok-1', user: { id: 'A' } };
+    // The first run's session read is queued before the sign-out (supabase-js serialises getSession behind its lock), so it
+    // answers with the first sign-in's session, but only after the second sign-in has asked.
+    let answerFirstRead: () => void = () => {};
+    let reads = 0;
+    const getSession = () => {
+      const snapshot = session;
+      if (reads++ > 0) return Promise.resolve({ data: { session } });
+      return new Promise<{ data: { session: typeof snapshot } }>((r) => (answerFirstRead = () => r({ data: { session: snapshot } })));
+    };
+    const sent: string[] = [];
+    const invoke = vi.fn(async (_n: string, o: { headers: { Authorization: string } }) => {
+      sent.push(o.headers.Authorization);
+      return { error: null };
+    });
+    const sb = { auth: { getSession }, functions: { invoke } } as never;
+    const first = reportNewDeviceFor(sb, 'A');
+    await vi.advanceTimersByTimeAsync(0); // the first run is waiting on its session read
+    session = null;
+    session = { access_token: 'tok-2', user: { id: 'A' } }; // signed out, then in again
+    const second = reportNewDeviceFor(sb, 'A');
+    answerFirstRead();
+    await Promise.all([first, second]);
+    expect(sent.filter((t) => t === 'Bearer tok-2')).toHaveLength(1); // mutant: share a run whose sign-in is not yet known -> 0
     flag.setNewDeviceEmailForTest(null);
   });
   it('[F8] the slot clears per user: A finishing does not clear B', async () => {

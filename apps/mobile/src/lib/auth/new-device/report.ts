@@ -21,16 +21,19 @@ export async function deviceIdOnce(): Promise<string | null> {
 }
 
 /**
- * One report in flight per account: a second ask from the same account shares it (its first attempt may still be timing out).
- * Another account never gets it. A run records the token it sent with; a later ask that finds a different session (the same
- * account signed out and in again) or a run that had no token to send starts its own run instead of sharing.
+ * One report in flight per sign-in: a second ask from the same sign-in shares it (its first attempt may still be timing out).
+ * Another account never gets it. A run's sign-in is the access token it read, kept in memory only; a later ask waits for that
+ * token and compares it with the live session's. A different session (the same account signed out and in again, even while
+ * the run was still reading its session) or a run that had no token to send starts its own run instead of sharing.
  */
-type Run = { promise: Promise<void>; token?: string | null };
+type Run = { promise: Promise<void>; token: Promise<string | null> };
 const inFlight = new Map<string, Run>();
 
 function start(sb: SupabaseLike, userId: string): Promise<void> {
-  const run: Run = { promise: Promise.resolve() };
-  run.promise = reportOnce(sb, userId, (t) => (run.token = t)).finally(() => {
+  let noteToken: (t: string | null) => void = () => {};
+  const run: Run = { promise: Promise.resolve(), token: new Promise((resolve) => (noteToken = resolve)) };
+  run.promise = reportOnce(sb, userId, noteToken).finally(() => {
+    noteToken(null); // a run that ended without reading a session (flag off) is no sign-in's: never shared, never waited on
     if (inFlight.get(userId) === run) inFlight.delete(userId);
   });
   inFlight.set(userId, run);
@@ -40,11 +43,9 @@ function start(sb: SupabaseLike, userId: string): Promise<void> {
 export function reportNewDeviceFor(sb: SupabaseLike, userId: string): Promise<void> {
   const shared = inFlight.get(userId);
   if (!shared) return start(sb, userId);
-  if (shared.token === undefined) return shared.promise; // still reading the session: it will read the live one
-  const seen = shared;
   return (async () => {
-    const now = (await sb.auth.getSession()).data.session?.access_token ?? null;
-    if (seen.token !== null && seen.token === now) return seen.promise;
+    const [seen, now] = await Promise.all([shared.token, sb.auth.getSession().then((r) => r.data.session?.access_token ?? null)]);
+    if (seen !== null && seen === now) return shared.promise;
     return start(sb, userId);
   })().catch(() => {});
 }
