@@ -217,7 +217,8 @@ export interface TrackScan {
   readonly escapes: TrackEscape[];
 }
 
-const isWs = (c: string | undefined) => c === ' ' || c === '\t' || c === '\n' || c === '\r' || c === '\f' || c === '\v';
+/** Whitespace as `\s` reads it (Unicode spaces, U+FEFF, line separators too), so `track\u00a0(` is a call as before. */
+const isWs = (c: string | undefined) => c !== undefined && /\s/.test(c);
 const isIdChar = (c: string | undefined) => c !== undefined && /[\w$]/.test(c);
 /** The longest type argument list read after `track` (`track<T>(`); a bound keeps the scan linear. */
 const MAX_TYPE_ARGS = 200;
@@ -245,16 +246,19 @@ function stripComments(text: string): string {
  * `get().track(`), each also as `track!(`, an optional call `track?.(`, a spread `...track(` and with type arguments
  * `track<'x'>(`. A type
  * parameter list (`<E extends ...>`) and `function track` are declarations, not calls. `track.bind(`, `track.call(`,
- * `track.apply(` (each also after `?.`), `import { track as x }` and `const { track: x } =` hand the callable on; they are returned as escapes.
+ * `track.apply(` (each also after `?.`), `import { track as x }`, a cast `track as F` and `const { track: x } =` hand the callable on; they are returned as escapes.
  * The one way out is a receiver named in `otherReceivers` (an object whose own `track` method is not analytics, such as
  * `finalizing` in recorder.ts), so nothing is skipped by default.
  *
  * What it still cannot see: a plain alias (`const t = a.track`), a destructured parameter (`({ track: t }) =>`), a
- * call through a comma or a cast (`(0, a.track)(`, `(a.track as F)(`), a comment opener inside a string or a regex
- * literal, a call whose type arguments hold `extends` (a conditional type), a type argument list over 200 characters,
- * a name argument holding a comma or a closing parenthesis before the name ends, and a name built outside the call. A method signature with type parameters but no
- * `extends` (`track<T>(name: T)`) reads as a call. It is the standard's backstop; the typed `track` and the runtime
- * checks V11 to V13 stand in front of it.
+ * call through a comma (`(0, a.track)(`), a nested destructuring rename (`const { a: { track: t } } = x`), a template
+ * literal bracket call (`` a[`track`]( ``), `track['call'](`, `track` passed on as a value (`run(track)`), a comment
+ * opener inside a string or a regex literal, a block comment opener inside a line comment (it hides the code after it
+ * until the block closes), a call whose type arguments hold `extends` (a conditional type), a type argument list over
+ * 200 characters, a name argument holding a comma or a closing parenthesis before the name ends, and a name built
+ * outside the call. A cast `track as F` is reported as `V3.alias` (it fails closed). A method signature with type
+ * parameters but no `extends` (`track<T>(name: T)`) reads as a call. It is the standard's backstop; the typed `track`
+ * and the runtime checks V11 to V13 stand in front of it.
  */
 export function scanTrackCalls(text: string, otherReceivers: readonly string[] = []): TrackScan {
   const code = stripComments(text);
@@ -295,7 +299,7 @@ export function scanTrackCalls(text: string, otherReceivers: readonly string[] =
     if (receiver && otherReceivers.includes(receiver)) continue;
     let p = fwd(end);
     if (/^as\s/.test(code.slice(p, p + 3))) {
-      escapes.push({ check: 'V3.alias', form: 'a rename on import with as' });
+      escapes.push({ check: 'V3.alias', form: 'a rename or cast with as' });
       continue;
     }
     const before = code[back(at - 1)];
