@@ -71,11 +71,14 @@ function main(argv) {
   }
 
   const stepsDir = path.join(out, 'steps');
-  if (!fs.existsSync(stepsDir)) {
+  // One stat, not existsSync then statSync (BL-2319): a steps folder removed between the two calls made statSync throw
+  // ENOENT and the script die with a stack trace instead of the "no steps folder" line below.
+  const stepsStat = fs.statSync(stepsDir, { throwIfNoEntry: false });
+  if (stepsStat === undefined) {
     console.error(`build-index: no steps folder at ${stepsDir}. Run the flows first (npm run e2e:web:journey -w @scribe/mobile).`);
     return 1;
   }
-  if (!fs.statSync(stepsDir).isDirectory()) {
+  if (!stepsStat.isDirectory()) {
     console.error(`build-index: ${stepsDir} is not a folder. It should be the folder of step files the flows write; move the file away and run the flows (npm run e2e:web:journey -w @scribe/mobile).`);
     return 1;
   }

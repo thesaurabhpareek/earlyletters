@@ -279,8 +279,15 @@ describe('[journey record] headings and header come from the current data', () =
 
 // pack-journey.sh finds the record from its own place (four folders up, then docs/release/journey), so the test copies it
 // into a scratch tree of the same shape and packs fictional files there; the real record is never read or zipped.
-const hasZip = spawnSync('zip', ['-v']).status === 0 && spawnSync('unzip', ['-v']).status === 0;
-describe.skipIf(!hasZip)('[journey record] the packed zip', () => {
+// The test needs zip and unzip on PATH. A missing pair used to skip it with no line saying so, so a runner without them
+// passed it silently (BL-2319). Now a local run without them skips with the reason in the output, and a CI run fails:
+// the GitHub-hosted runners carry both (CI run 47323560669 on ubuntu-latest, 4 Dec 2026, ran this test, none skipped).
+const missingZipTools = ['zip', 'unzip'].filter((tool) => spawnSync(tool, ['-v']).status !== 0);
+const zipSkipReason = `${missingZipTools.join(' and ')} not found on PATH`;
+if (missingZipTools.length > 0 && !process.env.CI) {
+  console.warn(`[journey record] the packed zip test is skipped: ${zipSkipReason}. Install zip and unzip to run it.`);
+}
+describe('[journey record] the packed zip', () => {
   let root: string;
   beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), 'journey-pack-'));
@@ -300,7 +307,11 @@ describe.skipIf(!hasZip)('[journey record] the packed zip', () => {
   });
   afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-  it('leaves out INDEX.text-only.md (gitignored, never shared), dotfiles and *.html, and keeps the record (BL-466)', () => {
+  it('leaves out INDEX.text-only.md (gitignored, never shared), dotfiles and *.html, and keeps the record (BL-466)', (ctx) => {
+    if (missingZipTools.length > 0) {
+      if (process.env.CI) throw new Error(`${zipSkipReason}: CI runners are expected to have zip and unzip, so this fails rather than skips (BL-2319)`);
+      ctx.skip(zipSkipReason);
+    }
     const out = join(root, 'out.zip');
     const r = spawnSync('bash', [join(root, 'apps', 'mobile', 'e2e-web', 'support', 'pack-journey.sh'), out], { encoding: 'utf8' });
     expect(r.status, r.stderr).toBe(0);
