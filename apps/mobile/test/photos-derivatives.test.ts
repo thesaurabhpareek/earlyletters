@@ -64,8 +64,8 @@ describe('[NS-37] a copy\'s size comes from the long edge, keeps the aspect and 
 });
 
 /** A stand-in resizer: a clean JPEG of the asked size, with Exif planted unless `clean`. */
-const resizerOf = (make: (size: { width: number; height: number }) => Uint8Array | null): PhotoResizer & { asked: { width: number; height: number }[] } => {
-  const r = { asked: [] as { width: number; height: number }[], resize: async (_b: Uint8Array, size: { width: number; height: number }) => (r.asked.push(size), make(size)) };
+const resizerOf = (make: (size: { width: number; height: number }) => Uint8Array | null): PhotoResizer & { asked: { width: number; height: number }[]; from: string[] } => {
+  const r = { asked: [] as { width: number; height: number }[], from: [] as string[], resize: async (s: { mediaId: string }, size: { width: number; height: number }) => (r.from.push(s.mediaId), r.asked.push(size), make(size)) };
   return r;
 };
 function deps(over: Partial<PhotoDeps> = {}, excluded = true) {
@@ -93,6 +93,7 @@ describe('[BL-932] the resizer port in commitPhoto', () => {
     const r = await commitPhoto(d, input);
     expect(r.status).toBe('stored');
     expect(resizer.asked).toEqual([{ width: 512, height: 384 }, { width: 1280, height: 960 }]);
+    expect(resizer.from).toEqual([media, media]); // made from the stored copy of this picture, by its id (BL-932 slice 2a)
     expect([...files.disk.keys()].sort()).toEqual([`${media}-1280.jpg`, `${media}-512.jpg`, `${media}.jpg`]);
     for (const p of [`${media}-512.jpg`, `${media}-1280.jpg`]) expect([p, carriesMetadata(files.disk.get(p)!)]).toEqual([p, false]);
     expect(excludedPaths).toEqual([`${media}-512.jpg`, `${media}-1280.jpg`]);
@@ -111,6 +112,16 @@ describe('[BL-932] the resizer port in commitPhoto', () => {
       expect((await commitPhoto(d, input)).status).toBe('stored');
       expect([...files.disk.keys()]).toEqual([`${media}.jpg`]);
     }
+  });
+
+  it('[BL-932] a copy whose short side is a pixel off (ImageIO rounds it) is kept; one whose long side is off, or whose short side is two off or zero, is not', async () => {
+    const odd = { ...input, bytes: makeJpeg({ width: 3000, height: 2000 }) }; // 512 x 341.33 and 1280 x 853.33
+    const kept = async (dw: number, dh: number) => {
+      const { d, files } = deps({ resizer: resizerOf((s) => makeJpeg({ width: s.width + dw, height: s.height === 0 ? 0 : s.height + dh })) });
+      await commitPhoto(d, odd);
+      return files.disk.has(`${media}-512.jpg`) && files.disk.has(`${media}-1280.jpg`);
+    };
+    expect([await kept(0, 1), await kept(0, -1), await kept(1, 0), await kept(0, 2), await kept(0, -341)]).toEqual([true, true, false, false, false]);
   });
 
   it('[BL-932] without the exclusion port no copy is made at all, so none can reach the backup', async () => {
