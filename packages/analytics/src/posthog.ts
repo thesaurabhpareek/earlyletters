@@ -5,11 +5,12 @@
  * repo lives in `apps/mobile/src/lib/analytics/posthog-sdk.ts` (ADR 0008 lint
  * rule).
  *
- * Verified against the source of `posthog-react-native` and `@posthog/core`
- * at the versions in POSTHOG_SDK below (both MIT): option names, defaults, the
+ * Verified 3 Oct 2026 against the installed source of `posthog-react-native`
+ * 4.78.4 (MIT) and `@posthog/core` 1.55.3: option names, defaults, the
  * `before_send` event shape (`{uuid, event, properties, $set, $set_once,
  * timestamp}`), that `optOut()` does not clear the queue, and that `reset()`
- * keeps it. Re-verify when the SDK version changes (POSTHOG_SDK below).
+ * keeps it. The 20 Nov re-check at POSTHOG_SDK below covered only the items it
+ * lists. Re-verify when the SDK version changes.
  *
  * Lazy by design (TDD 01 3.11.1, A-NFR-002): the SDK is constructed only when
  * consent is granted, so before a yes no PostHog code runs and nothing can be
@@ -163,7 +164,7 @@ export function createLazyPostHogAdapter(opts: LazyPostHogAdapterOptions): LazyP
 }
 
 /**
- * Required constructor options, checked against the posthog-react-native version in POSTHOG_SDK.
+ * Required constructor options, checked against posthog-react-native 4.78.4.
  * CI (LEGAL-REQ-017) asserts these values. `buildPostHogOptions` spreads them
  * LAST so nothing can override them.
  */

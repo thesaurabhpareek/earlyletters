@@ -1,8 +1,9 @@
 /**
  * ER-A18 (BL-1253): crash capture is PostHog Error Tracking, one switch (crash.ts). No other crash vendor
  * is named in the analytics source, and the unused native plugin stays out of the app's dependencies
- * until FH-13 says yes. This grep test reads every file under packages/analytics/src (recursively) and
- * apps/mobile/package.json, and fails on any of the stale names below, case-insensitive.
+ * until FH-13 says yes. This grep test reads every file under packages/analytics/src and
+ * apps/mobile/src/lib/analytics (both recursively), apps/mobile/app.config.ts and apps/mobile/package.json,
+ * and fails on any of the stale names below, case-insensitive.
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
@@ -11,6 +12,8 @@ import { describe, expect, it } from 'vitest';
 const ROOT = resolve(__dirname, '../../..');
 const SRC = resolve(__dirname, '../src');
 const MOBILE_PACKAGE = resolve(ROOT, 'apps/mobile/package.json');
+const MOBILE_ANALYTICS = resolve(ROOT, 'apps/mobile/src/lib/analytics');
+const MOBILE_CONFIG = resolve(ROOT, 'apps/mobile/app.config.ts');
 const THIS_FILE = resolve(__filename);
 
 const STALE = ['sentry', 'glitchtip', '@posthog/react-native-plugin', 'react-native-plugin'] as const;
@@ -28,7 +31,7 @@ function staleHits(text: string): string[] {
 }
 
 function scannedFiles(): string[] {
-  return [...walk(SRC), MOBILE_PACKAGE].filter((f) => resolve(f) !== THIS_FILE);
+  return [...walk(SRC), ...walk(MOBILE_ANALYTICS), MOBILE_CONFIG, MOBILE_PACKAGE].filter((f) => resolve(f) !== THIS_FILE);
 }
 
 describe('[BL-1253] ER-A18 no stale vendor names in analytics or the app dependencies', () => {
@@ -40,7 +43,7 @@ describe('[BL-1253] ER-A18 no stale vendor names in analytics or the app depende
     expect(staleHits('PostHog Error Tracking, one switch')).toEqual([]);
   });
 
-  it('[BL-1253] ER-A18 the scanned set is the analytics source and the app package.json, not this test', () => {
+  it('[BL-1253] ER-A18 the scanned set is the analytics source, the app analytics folder, app.config.ts and package.json, not this test', () => {
     const files = scannedFiles();
     expect(files.length).toBeGreaterThan(1);
     expect(files).toContain(MOBILE_PACKAGE);
@@ -48,10 +51,12 @@ describe('[BL-1253] ER-A18 no stale vendor names in analytics or the app depende
     expect(files).toContain(join(SRC, 'crash.ts'));
     expect(files).toContain(join(SRC, 'index.ts'));
     expect(files.some((f) => f.startsWith(join(SRC, 'insights')))).toBe(true);
+    expect(files).toContain(join(MOBILE_ANALYTICS, 'index.ts'));
+    expect(files).toContain(MOBILE_CONFIG);
     expect(files).not.toContain(THIS_FILE);
   });
 
-  it('[BL-1253] ER-A18 no file under packages/analytics/src or apps/mobile/package.json names Sentry, GlitchTip or the native plugin', () => {
+  it('[BL-1253] ER-A18 no scanned file names Sentry, GlitchTip or the native plugin', () => {
     const hits = scannedFiles().flatMap((file) =>
       staleHits(readFileSync(file, 'utf8')).map((word) => `${relative(ROOT, file)}: ${word}`),
     );
