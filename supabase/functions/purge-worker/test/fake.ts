@@ -63,6 +63,13 @@ export class FakeWorld {
   /** Arguments of each subscription_retention_purge call; null while S06's migration is absent (404). */
   subscriptionRetentionCalls: string[] = [];
   subscriptionRetentionMissing = false;
+  /** BL-581: accounts the database would call due, and the audit rows written. Ids only, never an address. */
+  unconfirmedDueIds: string[] = [];
+  unconfirmedHeld = 0;
+  unconfirmedMissing = false;
+  unconfirmedRecords: unknown[][] = [];
+  /** Runs just before a one-id re-check answers, to model a link opened in between. */
+  beforeRecheck: (() => void) | null = null;
   finalized = new Map<string, Record<string, unknown>>();
   extraResidue: { table_schema: string; table_name: string; column_name: string }[] = [];
 
@@ -329,6 +336,16 @@ export class FakeWorld {
       case 'backup_svc_sweep':
         this.backupSweepCalls++;
         return { orphans: 1, stale_pending: 0, expired_requests: 0, old_requests: 0, old_notices: 0, old_log_rows: 0 };
+      case 'ops_unconfirmed_accounts_due': {
+        if (this.unconfirmedMissing) throw { status: 404, code: 'PGRST202' };
+        const only = a.p_only == null ? null : String(a.p_only);
+        if (only !== null) this.beforeRecheck?.();
+        const ids = this.unconfirmedDueIds.filter((id) => this.users.has(id) && (only === null || id === only));
+        return { ids: ids.slice(0, Number(a.p_limit)), held: only === null ? this.unconfirmedHeld : 0 };
+      }
+      case 'ops_unconfirmed_accounts_record':
+        this.unconfirmedRecords.push([a.p_found, a.p_deleted, a.p_held, a.p_failed, a.p_dry_run]);
+        return 1;
       case 'subscription_retention_purge':
         if (this.subscriptionRetentionMissing) throw { status: 404, code: 'PGRST202' };
         this.subscriptionRetentionCalls.push(String(a.p_now));

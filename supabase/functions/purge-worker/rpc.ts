@@ -151,6 +151,11 @@ export const db = (c: ServiceClient) => ({
     c.rpc<EscrowLogRow[]>('backup_svc_unwraps_between', { p_from: from, p_until: until, p_limit: limit }),
   /** S06's subscription_status migration (PR #178): deletes D-081 consent records 3 years after pseudonymisation. Returns the count. */
   subscriptionRetention: (now: string) => c.rpc<number>('subscription_retention_purge', { p_now: now }),
+  /** BL-581 (20261204120000): ids of never-confirmed email accounts with no data, and how many were kept. `only` re-checks one id. */
+  unconfirmedDue: (now: string, limit: number, only: string | null = null) =>
+    c.rpc<{ ids: string[]; held: number }>('ops_unconfirmed_accounts_due', { p_now: now, p_limit: limit, p_only: only }),
+  unconfirmedRecord: (found: number, deleted: number, held: number, failed: number, dryRun: boolean) =>
+    c.rpc<number>('ops_unconfirmed_accounts_record', { p_found: found, p_deleted: deleted, p_held: held, p_failed: failed, p_dry_run: dryRun }),
 });
 
 export type Db = ReturnType<typeof db>;

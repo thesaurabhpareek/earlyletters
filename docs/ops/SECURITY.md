@@ -36,6 +36,7 @@ Rules that never bend:
 | `ALERT_EMAIL` | purge-worker | Optional; default `hello@earlyletters.com`. Suggested: `security@earlyletters.com` once it exists (DOMAINS.md 7) | n/a |
 | `MAIL_FROM` | purge-worker | Optional; default `Early Letters <hello@earlyletters.com>` (built from `packages/brand`) | n/a |
 | `PURGE_WORKER_BUDGET_MS` | purge-worker | Optional; default 110000. Raise toward 380000 only on a paid plan (wall clock limit is an Assumption) | n/a |
+| `UNCONFIRMED_SWEEP` | purge-worker | Optional. Absent or anything but the exact word `delete`: the daily never-confirmed-account sweep (BL-581, CR-189) only counts and writes one audit row. `delete`: it also deletes through the Auth admin API. Set only after one dry-run read of the counts; a console step (FOUNDER_QUEUE) | n/a |
 
 The worker refuses to run (HTTP 500, alert in logs as `config`) until the four required values exist. Apple steps retry and raise an `apple_config` alert while a stored Apple token exists and the Apple values are missing.
 

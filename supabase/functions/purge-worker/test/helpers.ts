@@ -30,6 +30,7 @@ export function testConfig(over: Partial<WorkerConfig> = {}): WorkerConfig {
     apple: null,
     tokenKeks: { 1: KEK },
     budgetMs: 110_000,
+    unconfirmedSweep: 'dry',
     version: '1',
     ...over,
   };
