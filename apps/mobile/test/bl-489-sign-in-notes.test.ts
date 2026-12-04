@@ -111,7 +111,7 @@ describe('[BL-489 point 3] "still on this phone" and a hidden book: no line, the
     expect(holdsALetter()).toBe(true);
   });
 
-  it('the code step reads the new signal and no longer the active book', () => {
+  it('the code step reads the letter signal (a letter in the active book), not useChildren()', () => {
     expect(codeStep).toMatch(/const letterHere = useHoldsALetter\(\);/);
     expect(codeStep).not.toMatch(/useChildren\(\)/);
   });
