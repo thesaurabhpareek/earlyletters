@@ -18,12 +18,16 @@
 //   clauses, rules and views, policies, column defaults, check constraints, triggers), in every schema but
 //   SYSTEM_SCHEMAS, whatever its security kind and whoever may execute it: a definer function can reach a helper the
 //   caller cannot execute, and a trigger or a rule runs without any EXECUTE grant, so neither filter would be sound.
-//   Text is compared after sqlText(): comments removed, U& and E'' spellings decoded, identifiers unquoted, lower case.
+//   Each text is read by lex(), a small lexer for PostgreSQL and PL/pgSQL (strings with '' escapes, E'' strings with
+//   backslash escapes, dollar quotes with tags, "" identifiers, U& spellings, -- and nested /* */ comments), so no
+//   spelling (an apostrophe in an identifier, a comment, a string of another kind) can hide the text after it.
+//   Checks 3 to 6 match names over sqlText(), the text rendered back from the tokens: comments gone, identifiers
+//   bare and lower case, strings re-quoted with their content kept (and lexed again in their own right).
 //   3. No caller: nothing but the two functions themselves names either of them as a whole word. ALLOWED_CALLERS.
 //   4. No identity rewrite: nothing writes a request.jwt setting: text that names request.jwt and set_config anywhere
 //      (a call, or set_config passed to format() as a value), a SET (or function SET clause) of a request.jwt name, or
-//      a set_config call whose setting name is not a plain string literal (a name built at run time).
-//      ALLOWED_JWT_WRITERS.
+//      a set_config token that is not a call whose setting name is a plain string literal (a name passed in or built
+//      at run time, or set_config named without a call). ALLOWED_JWT_WRITERS.
 //   5. No other writer: nothing but the two functions names deletion_requests as a whole word together with a write
 //      verb (insert, update, delete, merge, truncate, copy) anywhere in its text, in or out of a string, so a statement
 //      built by format() from 'deletion_requests' counts; trigger definitions are skipped (the function a trigger runs
@@ -31,15 +35,22 @@
 //      anon can execute it.
 //   6. No caller of a service_role writer: those entries take a request or profile id from their caller, so nothing
 //      but those entries themselves names one of them. ALLOWED_WORKER_CALLERS.
-//   7. Every dynamic SQL site is listed: text that, with its strings blanked, holds EXECUTE (other than a trigger's
-//      EXECUTE FUNCTION or a GRANT's EXECUTE ON) or calls a function that runs query text (query_to_xml and the other
-//      xml exports, ts_stat, crosstab, dblink, a pg_cron schedule). Dynamic SQL can hide a call, a write and an
-//      identity rewrite at once, so each site is in DYNAMIC_SQL with why it cannot steer deletion and who may execute
-//      it.
+//   7. Every dynamic SQL site is listed, read from the tokens and failing closed: in a function or procedure body,
+//      every EXECUTE keyword (whatever follows it) and every DO statement; anywhere, a name (quoted or not) of a
+//      function known to run query text it is handed: core query_to_xml, query_to_xmlschema,
+//      query_to_xml_and_xmlschema, cursor_to_xml, cursor_to_xmlschema, ts_stat and ts_rewrite; extension crosstab*,
+//      dblink*, cron.schedule* and cron.alter_job. Dynamic SQL can hide a call, a write and an identity rewrite at
+//      once, so each site is in DYNAMIC_SQL with why it cannot steer deletion and who may execute it.
+//   8. No catalog invoker: no object made after initdb runs one of the two functions, a service_role writer,
+//      set_config or a function from check 7's list without naming it in a body: an operator, a cast, an aggregate,
+//      a type, a trigger, an event trigger, an operator class, a conversion, a language, a text search parser or
+//      template, a foreign data wrapper, a range, a transform, a planner support function, an access method, and
+//      through pg_depend views, rules, defaults, policies, index expressions and begin atomic bodies. ALLOWED_INVOKERS.
 // Each allowlist entry fails once it is no longer found (stale), except an entry marked pending for an open PR.
 // Planted objects, made and rolled back in one transaction before the real checks, show that each detector finds
-// what it looks for, that a comment naming a function is not a call, that a string or a trigger definition holding
-// EXECUTE is not dynamic SQL, and that an allowlist entry is accepted.
+// what it looks for, that a comment naming a function is not a call, that strings, comments and a trigger definition
+// holding EXECUTE are not dynamic SQL while an EXECUTE after each lexer trap is, and that an allowlist entry is
+// accepted.
 // Mutants this file was written to catch, each loaded as a scratch file after every real migration (PR body): X1 a
 // steerable cancel_account_deletion(p_profile uuid) in a second schema, granted and on the search_path; X1b the
 // same in a schema named authenticated (the catalog pin finds it in any schema; the resolution checks alone would
@@ -49,16 +60,18 @@
 // and reaches it through a helper; M8 a trigger function; M2 a U& spelling of the name; M9 an INSTEAD rule on a
 // view; M10 a function that cancels any request by id without calling either function; N1, N1b, O1 and N6 an update
 // built by format() from the table name; N8b a wrapper that calls purge_due; N7 and N10 a claim rewrite and a call
-// built at run time, through EXECUTE and through query_to_xml; O3 set_config passed to format() as a value.
+// built at run time, through EXECUTE and through query_to_xml; O3 set_config passed to format() as a value; P1, P1t
+// and E5 an EXECUTE hidden behind an apostrophe in a quoted identifier; P3 and E1c EXECUTE of a variable named
+// function; E2, E2j and E2t EXECUTE of a variable named "on"; E3 a DO block; P2, P2b and E4 ts_rewrite; E7 an
+// operator over purge_due.
 // What this file does not see: what a listed DYNAMIC_SQL site does at run time (an entry is keyed by signature, so a
-// later body change to it is seen only if its own text trips another sweep); a function outside the list in check 7
-// that runs query text it is handed (for example one an extension added later); a write that reaches
-// deletion_requests under another name (an updatable view, a table that inherits from it, a foreign key's ON DELETE
-// action); a function SET clause whose value holds -- or /* (the clauses are read as one text, so it hides the clauses
-// after it); a request.jwt setting made at role or database level (pg_db_role_setting is not read); a change to
-// either function's own body that reads the account from somewhere other than the session (Review B X3, request
-// headers); grants and policies on deletion_requests itself, or a writable view over it (access_matrix and grants.mjs
-// pin those).
+// later body change to it is seen only if its own text trips another sweep); a function missing from check 7's list,
+// core or extension, that runs query text it is handed; a write that reaches deletion_requests under another name
+// (an updatable view, a table that inherits from it, a foreign key's ON DELETE action); a function SET clause whose
+// value holds --, /* or a quote (the clauses are read as one text, so it hides the clauses after it); a request.jwt
+// setting made at role or database level (pg_db_role_setting is not read); a change to either function's own body
+// that reads the account from somewhere other than the session (Review B X3, request headers); grants and policies
+// on deletion_requests itself, or a writable view over it (access_matrix and grants.mjs pin those).
 // Fictional family "Asha" only (CLAUDE.md).
 import { createDb, users } from './harness.mjs';
 
@@ -111,8 +124,10 @@ const ALLOWED_WRITERS = [
 const WORKERS = ALLOWED_WRITERS.filter((a) => a.reach === 'service_role');
 const ALLOWED_WORKER_CALLERS = [];
 // Every dynamic SQL site: text the sweeps cannot read, because the statement, a table, a setting or a function name
-// is built at run time (EXECUTE, or a function that runs query text). Each one hides a call, a write and an identity
-// change at once, so each is listed with why it cannot steer deletion; a new one fails until it is read and listed.
+// is built at run time (EXECUTE or a DO statement in a body, or a function that runs query text). Each one hides a
+// call, a write and an identity change at once, so each is listed with why it cannot steer deletion; a new one fails
+// until it is read and listed. Every EXECUTE in a body counts, so a static GRANT EXECUTE or CREATE TRIGGER ... EXECUTE
+// FUNCTION run from a body would be listed here too; no body on develop holds one.
 // reach as in ALLOWED_WRITERS, plus 'none': neither authenticated nor anon may execute it (a trigger function, or one
 // only another function or service_role calls).
 const DYNAMIC_SQL = [
@@ -132,11 +147,19 @@ const DYNAMIC_SQL = [
     why: 'read-only select on storage.objects; format() picks one of three fixed owner conditions by which column exists; values bound by USING' },
 ];
 
+// Objects that run a guarded function (the two functions, a service_role writer, set_config or a function that runs
+// query text) through the catalog rather than by name in a body: { what, why }, with what as check 8 prints it
+// (pg_describe_object, then ' runs ', then the function). Empty on develop.
+const ALLOWED_INVOKERS = [];
+
 // ── SQL text ────────────────────────────────────────────────────────────
-// Comments removed (line and nested block), U&"..." and U&'...' (with UESCAPE) and E'...' decoded, identifiers
-// unquoted, every string written back as a plain single-quoted literal (dollar-quoted ones too, content kept, so
-// dynamic SQL in a string still counts), all lower case.
-const isIdent = (c) => c !== undefined && /[A-Za-z0-9_$\u0080-\uffff]/.test(c);
+// A small lexer for PostgreSQL and PL/pgSQL text, after the rules of Postgres's own scanner (scan.l) that decide where
+// a token ends: '...' strings with '' escapes; E'...' strings with backslash escapes; B'...', X'...' and N'...';
+// U&'...' strings and U&"..." identifiers with UESCAPE; dollar-quoted strings with or without a tag; "..." identifiers
+// with "" escapes; -- comments and nested /* */ comments (dropped); $1 parameters; words, numbers and one-character
+// operators. A quote inside an identifier, a comment or another kind of string cannot open or close a string, so no
+// spelling of a name can hide the text after it (Review A P1, Review B E5 on #2383). Words and quoted identifiers are
+// lower-cased; a quoted identifier is a qword, never the keyword it spells ("on" is not ON, "execute" not EXECUTE).
 const quoted = (s) => `'${s.replace(/'/g, "''")}'`;
 const readQuoted = (src, i, q) => {
   let s = '';
@@ -160,62 +183,86 @@ const unicodeEscapes = (s, esc) => {
   return out;
 };
 const E_ESCAPES = { b: '\b', f: '\f', n: '\n', r: '\r', t: '\t' };
-const sqlText = (src) => {
-  let out = '';
+const readE = (src, i) => {
+  let s = '';
+  while (i < src.length) {
+    const x = src[i];
+    if (x === "'" && src[i + 1] === "'") { s += "'"; i += 2; continue; }
+    if (x === "'") return [s, i + 1];
+    if (x !== '\\') { s += x; i++; continue; }
+    const m = /^(?:x([0-9a-fA-F]{1,2})|([0-7]{1,3})|u([0-9a-fA-F]{4})|U([0-9a-fA-F]{8}))/.exec(src.slice(i + 1, i + 10));
+    if (m) { s += String.fromCodePoint(parseInt(m[1] ?? m[2] ?? m[3] ?? m[4], m[2] ? 8 : 16)); i += 1 + m[0].length; continue; }
+    s += E_ESCAPES[src[i + 1]] ?? src[i + 1] ?? '';
+    i += 2;
+  }
+  return [s, i];
+};
+const WORD = /[A-Za-z_\u0080-\uffff][A-Za-z0-9_$\u0080-\uffff]*/y;
+const DOLLAR_TAG = /\$(?:[A-Za-z_\u0080-\uffff][A-Za-z0-9_\u0080-\uffff]*)?\$/y;
+const PARAM = /\$[0-9]+/y;
+const NUMBER = /[0-9][0-9A-Za-z_.]*/y;
+const UESCAPE = /\s*uescape\s*'([^'])'/iy;
+const at = (re, src, i) => { re.lastIndex = i; return re.exec(src); };
+const lex = (src) => {
+  const tokens = [];
+  const push = (type, value) => tokens.push({ type, value });
   let i = 0;
   while (i < src.length) {
-    const c = src[i], d = src[i + 1], free = !isIdent(src[i - 1]);
-    if (c === '-' && d === '-') { const j = src.indexOf('\n', i); i = j < 0 ? src.length : j; out += ' '; continue; }
+    const c = src[i], d = src[i + 1];
+    if (/\s/.test(c)) { i++; continue; }
+    if (c === '-' && d === '-') { const j = src.indexOf('\n', i); i = j < 0 ? src.length : j; continue; }
     if (c === '/' && d === '*') {
       let depth = 1;
       for (i += 2; i < src.length && depth;) {
         if (src[i] === '/' && src[i + 1] === '*') { depth++; i += 2; } else if (src[i] === '*' && src[i + 1] === '/') { depth--; i += 2; } else i++;
       }
-      out += ' ';
       continue;
     }
-    if (free && (c === 'u' || c === 'U') && d === '&' && (src[i + 2] === '"' || src[i + 2] === "'")) {
+    if ((c === 'u' || c === 'U') && d === '&' && (src[i + 2] === '"' || src[i + 2] === "'")) {
       const q = src[i + 2];
       let raw;
       [raw, i] = readQuoted(src, i + 3, q);
-      const esc = /^\s*uescape\s*'(.)'/i.exec(src.slice(i));
+      const esc = at(UESCAPE, src, i);
       if (esc) i += esc[0].length;
       const value = unicodeEscapes(raw, esc ? esc[1] : '\\');
-      out += q === '"' ? value : quoted(value);
+      if (q === '"') push('qword', value.toLowerCase()); else push('string', value);
       continue;
     }
-    if (free && (c === 'e' || c === 'E') && d === "'") {
-      let s = '';
-      for (i += 2; i < src.length;) {
-        const x = src[i];
-        if (x === "'" && src[i + 1] === "'") { s += "'"; i += 2; continue; }
-        if (x === "'") { i++; break; }
-        if (x !== '\\') { s += x; i++; continue; }
-        const rest = src.slice(i + 1);
-        const m = /^(?:x([0-9a-fA-F]{1,2})|([0-7]{1,3})|u([0-9a-fA-F]{4})|U([0-9a-fA-F]{8}))/.exec(rest);
-        if (m) { s += String.fromCodePoint(parseInt(m[1] ?? m[2] ?? m[3] ?? m[4], m[2] ? 8 : 16)); i += 1 + m[0].length; continue; }
-        s += E_ESCAPES[rest[0]] ?? rest[0] ?? '';
-        i += 2;
-      }
-      out += quoted(s);
-      continue;
-    }
-    if (c === "'") { let s; [s, i] = readQuoted(src, i + 1, "'"); out += quoted(s); continue; }
-    if (c === '"') { let s; [s, i] = readQuoted(src, i + 1, '"'); out += s; continue; }
-    if (c === '$' && free) {
-      const tag = /^\$(?:[A-Za-z_\u0080-\uffff][\w\u0080-\uffff]*)?\$/.exec(src.slice(i));
+    if ((c === 'e' || c === 'E') && d === "'") { let s; [s, i] = readE(src, i + 2); push('string', s); continue; }
+    if (/[bBxXnN]/.test(c) && d === "'") { let s; [s, i] = readQuoted(src, i + 2, "'"); push('string', s); continue; }
+    if (c === "'") { let s; [s, i] = readQuoted(src, i + 1, "'"); push('string', s); continue; }
+    if (c === '"') { let s; [s, i] = readQuoted(src, i + 1, '"'); push('qword', s.toLowerCase()); continue; }
+    if (c === '$') {
+      const tag = at(DOLLAR_TAG, src, i);
       if (tag) {
         const end = src.indexOf(tag[0], i + tag[0].length);
-        out += quoted(src.slice(i + tag[0].length, end < 0 ? src.length : end));
+        push('string', src.slice(i + tag[0].length, end < 0 ? src.length : end));
         i = end < 0 ? src.length : end + tag[0].length;
         continue;
       }
+      const param = at(PARAM, src, i);
+      if (param) { push('param', param[0]); i += param[0].length; continue; }
     }
-    out += c;
+    const word = at(WORD, src, i);
+    if (word) { push('word', word[0].toLowerCase()); i += word[0].length; continue; }
+    const number = at(NUMBER, src, i);
+    if (number) { push('number', number[0].toLowerCase()); i += number[0].length; continue; }
+    push('op', c);
     i++;
   }
-  return out.toLowerCase();
+  return tokens;
 };
+const isName = (t, value) => (t?.type === 'word' || t?.type === 'qword') && (value === undefined || t.value === value);
+const isKeyword = (t, value) => t?.type === 'word' && t.value === value;
+// The text the name sweeps read, rendered from the tokens: words and quoted identifiers bare (a quoted identifier's
+// characters other than letters, digits, _, $ and . become _), every string re-quoted with its content kept and lower
+// case, comments gone, one space between tokens. So a call, a SET or a table name is found whether it is written in
+// code or assembled from a string, and the quotes in this text always pair. Each string's content is also lexed as
+// SQL in its own right (three levels deep) and appended, so a U& or E'' spelling inside a string is decoded too.
+const render = (tokens) => tokens.map((t) => (t.type === 'string' ? quoted(t.value.toLowerCase())
+  : t.type === 'qword' ? t.value.replace(/[^a-z0-9_$.\u0080-\uffff]/g, '_') : t.value)).join(' ');
+const sqlText = (tokens, depth = 0) => [render(tokens),
+  ...(depth < 3 ? tokens.filter((t) => t.type === 'string').map((t) => sqlText(lex(t.value), depth + 1)) : [])].join('\n');
 
 // ── Detectors ────────────────────────────────────────────────────────────
 // Every function of this name in every schema (pg_catalog and information_schema included; neither has one).
@@ -224,74 +271,126 @@ const everyFunctionNamed = async (name) => (await sys(`select n.nspname::text as
     pg_get_function_identity_arguments(p.oid) as identity, pg_get_function_arguments(p.oid) as full
   from pg_proc p join pg_namespace n on n.oid = p.pronamespace where lower(p.proname) = $1 order by 1, 6`, [name])).rows;
 
-// Every place SQL text lives outside SYSTEM_SCHEMAS: { what, text, auth, anon }, where auth and anon say whether that
-// role may execute it (functions only). Plain bodies are in prosrc, SQL-standard bodies in prosqlbody.
+// Every place SQL text lives outside SYSTEM_SCHEMAS: { kind, what, tokens, text, auth, anon }, where auth and anon say
+// whether that role may execute it (functions only). Plain bodies are in prosrc, SQL-standard bodies in prosqlbody.
+// kind, not what, says which rows are triggers and bodies, since a schema may be named 'trigger x'.
 const corpus = async () => (await sys(`
-  select n.nspname || '.' || p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')' as what,
+  select 'function' as kind, n.nspname || '.' || p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')' as what,
       coalesce(p.prosrc, '') || ' ' || coalesce(pg_get_function_sqlbody(p.oid), '') as text,
       has_function_privilege('authenticated', p.oid, 'execute') as auth, has_function_privilege('anon', p.oid, 'execute') as anon
     from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname <> all($1)
   union all
-  select 'SET clause of ' || n.nspname || '.' || p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')',
+  select 'set', 'SET clause of ' || n.nspname || '.' || p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')',
       'set ' || array_to_string(p.proconfig, '; set '), null, null
     from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname <> all($1) and p.proconfig is not null
   union all
-  select 'rule ' || r.rulename || ' on ' || n.nspname || '.' || c.relname, pg_get_ruledef(r.oid), null, null
+  select 'rule', 'rule ' || r.rulename || ' on ' || n.nspname || '.' || c.relname, pg_get_ruledef(r.oid), null, null
     from pg_rewrite r join pg_class c on c.oid = r.ev_class join pg_namespace n on n.oid = c.relnamespace where n.nspname <> all($1)
   union all
-  select 'policy ' || pol.polname || ' on ' || n.nspname || '.' || c.relname,
+  select 'policy', 'policy ' || pol.polname || ' on ' || n.nspname || '.' || c.relname,
       coalesce(pg_get_expr(pol.polqual, pol.polrelid), '') || ' ' || coalesce(pg_get_expr(pol.polwithcheck, pol.polrelid), ''), null, null
     from pg_policy pol join pg_class c on c.oid = pol.polrelid join pg_namespace n on n.oid = c.relnamespace where n.nspname <> all($1)
   union all
-  select 'default of ' || n.nspname || '.' || c.relname || '.' || a.attname, pg_get_expr(d.adbin, d.adrelid), null, null
+  select 'default', 'default of ' || n.nspname || '.' || c.relname || '.' || a.attname, pg_get_expr(d.adbin, d.adrelid), null, null
     from pg_attrdef d join pg_class c on c.oid = d.adrelid join pg_namespace n on n.oid = c.relnamespace
     join pg_attribute a on a.attrelid = d.adrelid and a.attnum = d.adnum where n.nspname <> all($1)
   union all
-  select 'check ' || con.conname || ' in ' || n.nspname, pg_get_constraintdef(con.oid), null, null
+  select 'check', 'check ' || con.conname || ' in ' || n.nspname, pg_get_constraintdef(con.oid), null, null
     from pg_constraint con join pg_namespace n on n.oid = con.connamespace where con.contype = 'c' and n.nspname <> all($1)
   union all
-  select 'trigger ' || t.tgname || ' on ' || n.nspname || '.' || c.relname, pg_get_triggerdef(t.oid), null, null
+  select 'trigger', 'trigger ' || t.tgname || ' on ' || n.nspname || '.' || c.relname, pg_get_triggerdef(t.oid), null, null
     from pg_trigger t join pg_class c on c.oid = t.tgrelid join pg_namespace n on n.oid = c.relnamespace
     where not t.tgisinternal and n.nspname <> all($1)
-  order by 1`, [SYSTEM_SCHEMAS])).rows.map((r) => ({ ...r, text: sqlText(r.text ?? '') }));
+  order by 2`, [SYSTEM_SCHEMAS])).rows.map((r) => {
+  const tokens = lex(r.text ?? '');
+  return { ...r, tokens, text: sqlText(tokens) };
+});
 
 const NAMES = /\b(cancel|request)_account_deletion\b/;
 const JWT = /\brequest\s*\.\s*jwt/;
 const SET_JWT = /\bset\s+(?:local\s+|session\s+)?request\s*\.\s*jwt/;
 const SET_CONFIG_WORD = /\bset_config\b/;
-const SET_CONFIG = /\bset_config\s*\(\s*/g;
-const LITERAL_FIRST = /^'(?:[^']|'')*'(?:\s*::\s*[a-z_]+)?\s*,/;
 // A write is any text that names the table as a whole word and holds a write verb anywhere, in or out of a string,
 // so a statement assembled by format() ('update %I.%I ...', 'public', 'deletion_requests') counts too. A FOR UPDATE
 // row lock or an ON DELETE clause counts as well; nothing on develop that is not a writer has either beside the name.
 const DELETION_REQUESTS = /\bdeletion_requests\b/;
 const WRITE_VERB = /\b(?:insert|update|delete|merge|truncate|copy)\b/;
-// Dynamic SQL, read with every string blanked (a message or a literal holding these words is not a site): EXECUTE
-// other than a trigger's EXECUTE FUNCTION f(...) or a GRANT's EXECUTE ON, and every function that runs query text it
-// is handed (the xml exports, ts_stat, crosstab, dblink, a pg_cron schedule).
-const DYNAMIC = new RegExp('\\bexecute\\b(?!\\s+(?:on\\b|(?:function|procedure)\\s+[^\\s(]+\\s*\\())'
-  + '|\\b(?:query_to_xml(?:schema|_and_xmlschema)?|cursor_to_xml(?:schema)?|ts_stat|crosstab\\w*|dblink\\w*)\\s*\\('
-  + '|\\bcron\\s*\\.\\s*schedule\\w*\\s*\\(');
-const blankStrings = (text) => text.replace(/'(?:[^']|'')*'/g, "''");
+// Functions known to run query text they are handed, matched as names (quoted or not) wherever they appear: core
+// Postgres query_to_xml, query_to_xmlschema, query_to_xml_and_xmlschema, cursor_to_xml, cursor_to_xmlschema, ts_stat
+// and ts_rewrite (Review A P2, Review B E4); the tablefunc extension's crosstab*, dblink*, and pg_cron's cron.schedule*
+// and cron.alter_job. A function missing from this list, core or extension, is not seen.
+const RUNNERS = ['query_to_xml', 'query_to_xmlschema', 'query_to_xml_and_xmlschema', 'cursor_to_xml', 'cursor_to_xmlschema',
+  'ts_stat', 'ts_rewrite'];
+const RUNNER_PREFIXES = ['crosstab', 'dblink'];
+const CRON = ['schedule', 'schedule_in_database', 'alter_job'];
+const runsQueryText = (ts, k) => isName(ts[k]) && (RUNNERS.includes(ts[k].value)
+  || RUNNER_PREFIXES.some((p) => ts[k].value.startsWith(p))
+  || (CRON.includes(ts[k].value) && ((ts[k - 1]?.value === '.' && isName(ts[k - 2], 'cron')) || ts[k + 1]?.value === '(')));
+// Dynamic SQL fails closed: in a function or procedure body every EXECUTE keyword is a site, whatever follows it (a
+// variable named function, on or anything else, Review A P3 and Review B E1c, E2), and so is a DO statement (DO
+// followed by its code string or by LANGUAGE, Review B E3), since its code is a string no sweep reads. Elsewhere (a
+// trigger's EXECUTE FUNCTION, a rule, a policy) only the query-running functions above count.
+const dynamicIn = (r) => r.tokens.some((t, k, ts) => runsQueryText(ts, k)
+  || (r.kind === 'function' && (isKeyword(t, 'execute')
+    || (isKeyword(t, 'do') && (ts[k + 1]?.type === 'string' || isKeyword(ts[k + 1], 'language'))))));
+// set_config is safe only as set_config('<literal name>'[::type], ...); any other use (a name passed in, built at run
+// time, or set_config named without being called, as in an aggregate's SFUNC) counts.
+const literalNameCall = (ts, k) => ts[k + 1]?.value === '(' && ts[k + 2]?.type === 'string'
+  && (ts[k + 3]?.value === ',' || (ts[k + 3]?.value === ':' && ts[k + 4]?.value === ':' && isName(ts[k + 5]) && ts[k + 6]?.value === ','));
 const workerName = (w) => /\.([^.(]+)\(/.exec(w.what)[1];
 const WORKER_NAMES = new RegExp(`\\b(?:${WORKERS.map(workerName).join('|')})\\b`);
 
 const callsEither = (r) => !SELF.includes(r.what) && NAMES.test(r.text);
-const writesJwt = (r) => {
-  if (SET_JWT.test(r.text)) return true;
-  if (SET_CONFIG_WORD.test(r.text) && JWT.test(r.text)) return true;
-  return [...r.text.matchAll(SET_CONFIG)].some((m) => !LITERAL_FIRST.test(r.text.slice(m.index + m[0].length)));
-};
+const writesJwt = (r) => SET_JWT.test(r.text) || (SET_CONFIG_WORD.test(r.text) && JWT.test(r.text))
+  || r.tokens.some((t, k, ts) => isName(t, 'set_config') && !literalNameCall(ts, k));
 // Trigger definitions are skipped: one on deletion_requests names the table and its event (AFTER UPDATE), and it
 // runs a function, which is swept itself.
-const writesDeletionRequests = (r) => !SELF.includes(r.what) && !r.what.startsWith('trigger ')
+const writesDeletionRequests = (r) => !SELF.includes(r.what) && r.kind !== 'trigger'
   && DELETION_REQUESTS.test(r.text) && WRITE_VERB.test(r.text);
 const callsWorker = (r) => !WORKERS.some((w) => w.what === r.what) && WORKER_NAMES.test(r.text);
-const runsDynamicSql = (r) => DYNAMIC.test(blankStrings(r.text));
+
+// What runs a guarded function without naming it in any text the sweeps read: an operator, a cast, an aggregate, a
+// type's I/O or subscript, a trigger, an event trigger, an operator class support function, a conversion, a language
+// handler, a text search parser or template, a foreign data wrapper, a range, a transform, a planner support function,
+// an index access method, and through pg_depend everything else that records a dependency (views, rules, defaults,
+// policies, index expressions, begin atomic bodies). Review B E7: an operator over purge_due moved a request with no
+// body naming purge_due. Guarded: the two functions, the service_role writers, set_config (an aggregate with SFUNC
+// set_config and INITCOND 'request.jwt.claim.sub' rewrites the claim) and the query-running functions above. Only
+// objects made after initdb count (oid 16384 and up); a function is not its own invoker.
+const GUARDED = [...PINS.map((p) => p.name), ...WORKERS.map(workerName), 'set_config', ...RUNNERS];
+const invokers = async () => (await sys(`
+  with guarded as (
+    select p.oid from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where p.proname = any($1) or p.proname ~ '^(crosstab|dblink)' or (n.nspname = 'cron' and p.proname = any($2))),
+  uses (classid, objid, objsubid, fn) as (
+    select d.classid, d.objid, d.objsubid, d.refobjid from pg_depend d where d.refclassid = 'pg_proc'::regclass
+    union all select 'pg_operator'::regclass, o.oid, 0, f from pg_operator o, unnest(array[o.oprcode::oid, o.oprrest::oid, o.oprjoin::oid]) f
+    union all select 'pg_cast'::regclass, c.oid, 0, c.castfunc from pg_cast c
+    union all select 'pg_proc'::regclass, a.aggfnoid::oid, 0, f from pg_aggregate a, unnest(array[a.aggtransfn::oid, a.aggfinalfn::oid,
+      a.aggcombinefn::oid, a.aggserialfn::oid, a.aggdeserialfn::oid, a.aggmtransfn::oid, a.aggminvtransfn::oid, a.aggmfinalfn::oid]) f
+    union all select 'pg_proc'::regclass, p.oid, 0, p.prosupport::oid from pg_proc p
+    union all select 'pg_type'::regclass, t.oid, 0, f from pg_type t, unnest(array[t.typinput::oid, t.typoutput::oid, t.typreceive::oid,
+      t.typsend::oid, t.typmodin::oid, t.typmodout::oid, t.typanalyze::oid, t.typsubscript::oid]) f
+    union all select 'pg_type'::regclass, r.rngtypid, 0, f from pg_range r, unnest(array[r.rngcanonical::oid, r.rngsubdiff::oid]) f
+    union all select 'pg_trigger'::regclass, t.oid, 0, t.tgfoid from pg_trigger t
+    union all select 'pg_event_trigger'::regclass, e.oid, 0, e.evtfoid from pg_event_trigger e
+    union all select 'pg_amproc'::regclass, a.oid, 0, a.amproc from pg_amproc a
+    union all select 'pg_am'::regclass, a.oid, 0, a.amhandler from pg_am a
+    union all select 'pg_conversion'::regclass, c.oid, 0, c.conproc from pg_conversion c
+    union all select 'pg_language'::regclass, l.oid, 0, f from pg_language l, unnest(array[l.lanplcallfoid, l.laninline, l.lanvalidator]) f
+    union all select 'pg_ts_parser'::regclass, t.oid, 0, f from pg_ts_parser t, unnest(array[t.prsstart::oid, t.prstoken::oid,
+      t.prsend::oid, t.prsheadline::oid, t.prslextype::oid]) f
+    union all select 'pg_ts_template'::regclass, t.oid, 0, f from pg_ts_template t, unnest(array[t.tmplinit::oid, t.tmpllexize::oid]) f
+    union all select 'pg_foreign_data_wrapper'::regclass, w.oid, 0, f from pg_foreign_data_wrapper w, unnest(array[w.fdwhandler, w.fdwvalidator]) f
+    union all select 'pg_transform'::regclass, t.oid, 0, f from pg_transform t, unnest(array[t.trffromsql::oid, t.trftosql::oid]) f)
+  select distinct pg_describe_object(u.classid, u.objid, u.objsubid) || ' runs ' || u.fn::regprocedure::text as what
+  from uses u where u.fn in (select oid from guarded) and u.objid >= 16384 and not (u.classid = 'pg_proc'::regclass and u.objid = u.fn)
+  order by 1`, [GUARDED, CRON])).rows;
+
 const sweep = async () => {
   const rows = await corpus();
   return { callers: rows.filter(callsEither), jwt: rows.filter(writesJwt), writers: rows.filter(writesDeletionRequests),
-    workerCallers: rows.filter(callsWorker), dynamic: rows.filter(runsDynamicSql) };
+    workerCallers: rows.filter(callsWorker), dynamic: rows.filter(dynamicIn), invokers: await invokers() };
 };
 // What a sweep found that no entry lists, and the entries (pending ones aside) it no longer finds.
 const against = (found, allowed) => {
@@ -356,7 +455,37 @@ try {
       for each row execute function public.harness_not_dynamic();
     grant execute on function harness_steer.cancel_account_deletion(uuid), public.harness_cancel_for(uuid),
       public.harness_cancel_atomic(uuid), public.harness_undo(uuid), public.harness_undo_format(uuid),
-      public.harness_purge_for(), public.harness_xml() to authenticated;`);
+      public.harness_purge_for(), public.harness_xml() to authenticated;
+    create schema "trigger x";
+    create function "trigger x".harness_undo(p_request uuid) returns void language sql as $f$
+      update public.deletion_requests set status = 'cancelled' where id = p_request $f$;
+    create function public.harness_lex_ident_quote() returns void language plpgsql as $f$
+      declare "a'" int; begin execute 'select 1'; end $f$;
+    create function public.harness_lex_unicode_quote() returns void language plpgsql as $f$
+      begin perform 1 as U&"b\\0027"; execute 'select 1'; end $f$;
+    create function public.harness_lex_e_string() returns void language plpgsql as $f$
+      begin perform E'it\\'s'; execute 'select 1'; end $f$;
+    create function public.harness_lex_dollar() returns void language plpgsql as $f$
+      begin perform $q$it's$q$; execute 'select 1'; end $f$;
+    create function public.harness_lex_nested_comment() returns void language plpgsql as $f$
+      begin /* a /* b */ ' */ execute 'select 1'; end $f$;
+    create function public.harness_lex_function_var() returns void language plpgsql as $f$
+      declare function text := 'select 1'; begin execute function ||''; end $f$;
+    create function public.harness_lex_on_var() returns void language plpgsql as $f$
+      declare "on" text := 'select 1'; begin execute "on"; end $f$;
+    create function public.harness_lex_do() returns void language plpgsql as $f$
+      begin do $d$ begin perform 1; end $d$; end $f$;
+    create function public.harness_ts_rewrite() returns tsquery language sql as $f$
+      select ts_rewrite('a'::tsquery, 'select ''a''::tsquery, ''b''::tsquery') $f$;
+    create table public.harness_lex_t (x int primary key);
+    create function public.harness_lex_quiet() returns void language plpgsql as $f$
+      begin perform E'don\\'t execute', $q$ execute 'x' $q$, U&'execute \\0027 query_to_xml('; /* execute /* nested */ execute */
+        -- execute
+        insert into public.harness_lex_t values (1) on conflict do nothing; end $f$;
+    create operator public.#@#@# (leftarg = timestamptz, rightarg = integer, function = public.purge_due);
+    create aggregate public.harness_claim(text, boolean) (sfunc = pg_catalog.set_config, stype = text,
+      initcond = 'request.jwt.claim.sub');
+    create operator public.@#@#@ (leftarg = tsquery, rightarg = text, function = pg_catalog.ts_rewrite);`);
   const planted = await everyFunctionNamed('cancel_account_deletion');
   check('detector: a planted cancel_account_deletion(uuid) in a second schema is counted beside the public one',
     planted.length === unplanted + 1 && planted.some((r) => r.schema === 'harness_steer' && r.identity === 'p_profile uuid'));
@@ -375,16 +504,28 @@ try {
       'public.harness_set_format(p_profile uuid)', 'public.harness_set_statement()', 'SET clause of public.harness_set_clause()',
       'rule harness_steer_insert on public.harness_steer_view']));
   const writers = added(now.writers, base.writers);
-  check(`detector: planted deletion_requests writers are found: an update by id, a delete from only a quoted name in a CTE, an update built by format('%I.%I'); a trigger on the table is not one (found ${writers.join(', ')})`,
-    want(writers, ['public.harness_undo(p_request uuid)', 'public.harness_undo_cte(p_request uuid)', 'public.harness_undo_format(p_request uuid)'])
-    && writers.length === 3);
+  check(`detector: planted deletion_requests writers are found: an update by id, a delete from only a quoted name in a CTE, an update built by format('%I.%I'), one in a schema named 'trigger x'; a trigger on the table is not one (found ${writers.join(', ')})`,
+    want(writers, ['public.harness_undo(p_request uuid)', 'public.harness_undo_cte(p_request uuid)', 'public.harness_undo_format(p_request uuid)',
+      'trigger x.harness_undo(p_request uuid)']) && writers.length === 4);
   const workerCallers = added(now.workerCallers, base.workerCallers);
   check(`detector: a planted function that calls purge_due is found as a caller of a service_role writer (found ${workerCallers.join(', ')})`,
     JSON.stringify(workerCallers) === JSON.stringify(['public.harness_purge_for()']));
   const dynamic = added(now.dynamic, base.dynamic);
-  check(`detector: planted dynamic SQL sites are found: EXECUTE format(), query_to_xml; a string holding those words and a trigger's EXECUTE FUNCTION are not (found ${dynamic.join(', ')})`,
-    want(dynamic, ['public.harness_undo_format(p_request uuid)', 'public.harness_xml()', 'public.harness_set_format(p_profile uuid)'])
-    && dynamic.length === 3);
+  check(`detector: planted dynamic SQL sites are found: EXECUTE format(), query_to_xml, ts_rewrite, a DO block, EXECUTE of a variable named function or "on" (found ${dynamic.join(', ')})`,
+    want(dynamic, ['public.harness_undo_format(p_request uuid)', 'public.harness_xml()', 'public.harness_set_format(p_profile uuid)',
+      'public.harness_ts_rewrite()', 'public.harness_lex_do()', 'public.harness_lex_function_var()', 'public.harness_lex_on_var()']));
+  check(`lexer: an EXECUTE after an apostrophe in a quoted or U& identifier, an E'' string with \\', a dollar-quoted string holding ', and a nested comment holding ' is still found (found ${dynamic.join(', ')})`,
+    want(dynamic, ['public.harness_lex_ident_quote()', 'public.harness_lex_unicode_quote()', 'public.harness_lex_e_string()',
+      'public.harness_lex_dollar()', 'public.harness_lex_nested_comment()']));
+  check(`lexer: EXECUTE and query_to_xml inside E'', dollar-quoted and U& strings, nested and line comments, ON CONFLICT DO NOTHING, a string in a trigger function and a trigger's EXECUTE FUNCTION are not sites (found ${dynamic.join(', ')})`,
+    !dynamic.includes('public.harness_lex_quiet()') && !dynamic.includes('public.harness_not_dynamic()') && dynamic.length === 12
+    && !dynamic.some((w) => w.startsWith('trigger ')));
+  const invokers = added(now.invokers, base.invokers);
+  const invokes = (what, fn) => invokers.some((w) => w.startsWith(what) && w.includes(` runs ${fn}(`));
+  check(`detector: planted catalog invokers are found: an operator over purge_due, an aggregate with SFUNC set_config, an operator over ts_rewrite, a begin atomic body and a rule that call cancel_account_deletion (found ${invokers.join('; ')})`,
+    invokes('operator #@#@#(', 'purge_due') && invokes('function harness_claim(', 'set_config')
+    && invokes('operator @#@#@(', 'ts_rewrite') && invokes('function harness_cancel_atomic(', 'cancel_account_deletion')
+    && invokes('rule harness_steer_insert on view harness_steer_view', 'cancel_account_deletion') && invokers.length === 5);
   const listed = against(now.callers, [{ what: 'public.harness_cancel_for(p_profile uuid)' }, { what: 'public.harness_gone()' },
     { what: 'public.harness_soon()', pending: '#0' }]);
   check('detector: an allowlisted caller is accepted, an entry for a missing function is stale, a pending one is not',
@@ -448,7 +589,7 @@ for (const pin of PINS) {
 check('[BL-1162] then those calls changed nothing: Papa\'s request is still the only open one, and Mama has none',
   JSON.stringify(await openRequests()) === before);
 
-// ── 3, 4, 5. The sweeps ─────────────────────────────────────────────────
+// ── 3 to 7. The sweeps ──────────────────────────────────────────────────
 const found = await sweep();
 const outside = `outside ${SYSTEM_SCHEMAS.join(', ')}`;
 const callers = against(found.callers, ALLOWED_CALLERS);
@@ -476,12 +617,18 @@ check(`[BL-1162] nothing ${outside} calls a service_role writer (${WORKERS.map(w
 check(`allowlist: every ALLOWED_WORKER_CALLERS entry is still found (stale: ${workerCallers.stale.join(', ') || 'none'})`, workerCallers.stale.length === 0);
 
 const dynamic = against(found.dynamic, DYNAMIC_SQL);
-check(`[BL-1162] every dynamic SQL site ${outside} (EXECUTE, query_to_xml and the other functions that run query text) is listed in DYNAMIC_SQL with why it cannot steer deletion (found ${dynamic.unlisted.join(', ') || 'none'})`,
+check(`[BL-1162] every dynamic SQL site ${outside} (EXECUTE or DO in a body, or a function that runs query text) is listed in DYNAMIC_SQL with why it cannot steer deletion (found ${dynamic.unlisted.join(', ') || 'none'})`,
   dynamic.unlisted.length === 0);
 check(`allowlist: every DYNAMIC_SQL entry is still found (stale: ${dynamic.stale.join(', ') || 'none'})`, dynamic.stale.length === 0);
 const dynamicReach = DYNAMIC_SQL.flatMap((a) => found.dynamic.filter((r) => r.what === a.what)
   .filter((r) => r.anon || (a.reach !== 'authenticated' && r.auth)).map((r) => `${r.what} (${[r.auth && 'authenticated', r.anon && 'anon'].filter(Boolean).join(', ')})`));
 check(`[BL-1162] each DYNAMIC_SQL entry is executable only by whom it says: none by anon, only 'authenticated' entries by authenticated (found ${dynamicReach.join(', ') || 'none'})`,
   dynamicReach.length === 0);
+
+// ── 8. Nothing invokes a guarded function through the catalog ─────────────
+const invoked = against(found.invokers, ALLOWED_INVOKERS);
+check(`[BL-1162] no object made after initdb (operator, cast, aggregate, type, trigger, view, rule, default, policy, index or any other pg_depend entry) runs ${GUARDED.join(', ')} (found ${invoked.unlisted.join('; ') || 'none'})`,
+  invoked.unlisted.length === 0);
+check(`allowlist: every ALLOWED_INVOKERS entry is still found (stale: ${invoked.stale.join(', ') || 'none'})`, invoked.stale.length === 0);
 
 done();
