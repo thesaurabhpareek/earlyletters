@@ -73,35 +73,223 @@ export function parseBacklog(text) {
       section = line.replace(/^## /, "").trim();
       continue;
     }
-    const h = line.match(/^#### (BL-\d{3,4})\s+(.*)$/);
+    // (?=(\s+))\2 takes the whitespace atomically: /^#### (BL-\d{3,4})\s+(.*)$/ backtracked through a
+    // long run of it before a line end, which is quadratic (2.5 s for a 64 KB heading).
+    const h = line.match(/^#### (BL-\d{3,4})(?=(\s+))\2(.*)$/);
     if (h) {
       flush(i);
-      cur = { id: h[1], title: h[2].trim(), section, start: i, line: i + 1 };
+      cur = { id: h[1], title: h[3].trim(), section, start: i, line: i + 1 };
       continue;
     }
-    if (cur && /^- Status:/.test(line)) parseStatusLine(cur, line);
+    if (cur && /^- Status:/.test(line)) {
+      // The last Status line wins, as before; check.mjs fails a row with more than one.
+      cur.statusLines = (cur.statusLines ?? 0) + 1;
+      parseStatusLine(cur, line);
+    }
   }
   flush(lines.length);
   return tasks;
 }
 
+// The Status vocabulary: the "Status values" line in the header of docs/BACKLOG.md, which extends
+// the values ADR 0011 names (ready, blocked, needs-decision, in-review, done). "partly done" is the
+// one two-word value; "in-review" and "in-progress" are hyphenated, so "in review" is not a status.
+// check.mjs fails a row whose status starts with anything else (BL-2277).
+export const STATUS_VALUES = Object.freeze([
+  "proposed", "ready", "partly done", "blocked", "needs-founder", "needs-decision",
+  "in-progress", "in-review", "done", "superseded", "deferred",
+]);
+// Longest value first, so "partly done" is tried as a whole. The lookahead stops "done-ish" or
+// "readyx" from passing as "done" or "ready"; a space, comma, period or parenthesis may follow.
+const STATUS_VALUE_RE = new RegExp(
+  `^(${[...STATUS_VALUES].sort((a, b) => b.length - a.length).map((v) => v.replace(/ /g, "\\s+")).join("|")})(?![\\w-])`,
+  "i",
+);
+
+/** The listed Status value a status text starts with ("partly done", "blocked", ...), or undefined. */
+export function statusValue(statusText) {
+  const m = String(statusText ?? "").trim().match(STATUS_VALUE_RE);
+  return m ? m[1].toLowerCase().replace(/\s+/g, " ") : undefined;
+}
+
+// A Status line is "- Status: <value>. Mode: agent. Owner: qa. Depends on: BL-1. Size: S." Any
+// PR author can edit it, so it is parsed in time linear in its length (a regex that backtracks is
+// quadratic on a 64 KB run of "(" or whitespace), Mode and Owner are read only as their own fields,
+// and every "Depends on:" counts: text inside the Status value can neither stand in for a field
+// nor hide one (parseStatusLine).
+const STATUS_END_LABELS = ["Mode:", "Owner:", "Milestone:", "Depends on:", "Size:"];
+const SPACE = /\s/;
+const isSpace = (s, i) => i < s.length && SPACE.test(s[i]);
+// The characters "." never matches in a regex: \n, \r, U+2028 and U+2029.
+const isLineEnd = (s, i) => {
+  const c = s.charCodeAt(i);
+  return c === 10 || c === 13 || c === 0x2028 || c === 0x2029;
+};
+
 function parseStatusLine(task, line) {
   const body = line.replace(/^- /, "");
-  const status = body.match(/Status:\s*(.+?)\.\s+(?:Mode:|Owner:|Milestone:|Depends on:|Size:|$)/);
-  task.statusText = status ? status[1].trim() : (body.match(/Status:\s*([^.]*)/)?.[1] ?? "").trim();
+  // The value runs to the first "." followed by whitespace and a field label or the end of the
+  // line, as /Status:\s*(.+?)\.\s+(?:Mode:|Owner:|Milestone:|Depends on:|Size:|$)/ found it, and
+  // without one to the first "." (/Status:\s*([^.]*)/). `fields` is where the value ends.
+  const status = lazyMatch(body, "Status:", (e) => endsStatus(body, e));
+  const firstLabel = body.indexOf("Status:");
+  let fields;
+  if (status) {
+    task.statusText = body.slice(status[0], status[1]).trim();
+    // A line end (CR, U+2028, U+2029) in the first Status value makes the match fall through to a
+    // later "Status:". Fields are then read from the first "Status:", so the real fields before
+    // the later one still count; check.mjs fails the row (statusHidden).
+    fields = status[2] === firstLabel ? status[1] : firstLabel + "Status:".length;
+  } else {
+    const at = body.indexOf("Status:");
+    let start = at + "Status:".length;
+    while (at >= 0 && isSpace(body, start)) start++;
+    const dot = at < 0 ? -1 : body.indexOf(".", start);
+    fields = at < 0 ? body.length : dot < 0 ? body.length : dot;
+    task.statusText = (at < 0 ? "" : body.slice(start, fields)).trim();
+  }
+  // `status` stays the first word ("partly" for "partly done"): the dispatcher, brief and rank
+  // check compare it with single words. `statusValue` is the listed value, for check.mjs.
+  // check.mjs fails the row (statusHidden) when the line could be read two ways: a second
+  // "Status:" in any case, a CR, U+2028 or U+2029 anywhere but a trailing CR, or after the Status
+  // value any other control or format character but a tab (NEL, zero-width and bidi marks can
+  // hide or move a field). Inside the Status value check.mjs names such characters itself.
+  const plain = body.replace(/\r$/, "");
+  task.statusHidden =
+    (status !== undefined && status[2] !== firstLabel) ||
+    countOf(plain, /status:/gi) > 1 ||
+    /[\r\u2028\u2029]/.test(plain) ||
+    /(?!\t)[\p{Cc}\p{Cf}]/u.test(plain.slice(fields));
   task.status = task.statusText.split(/[\s(]/)[0].toLowerCase();
-  const mode = body.match(/Mode:\s*([a-z]+)/i);
-  task.mode = mode ? mode[1].toLowerCase() : undefined;
+  task.statusValue = statusValue(task.statusText);
+  // Mode counts only as a field after the Status value: a "." and whitespace, then "Mode:". A
+  // "Mode: agent" inside the Status is ignored, and a row runs only if every Mode field says agent,
+  // so a second Mode field cannot make it runnable either.
+  // The label is matched in any case, as /Mode:\s*(\w+)/i did, so "mode: manual" still counts.
+  const modes = fieldStarts(body, "Mode:", fields, true).map((at) => {
+    const m = /\s*([a-z]+)/iy;
+    m.lastIndex = at;
+    return m.exec(body)?.[1].toLowerCase();
+  });
+  task.mode = modes.length && modes.every((m) => m === "agent") ? "agent" : modes.find((m) => m !== "agent");
+  // Any other "mode:" on the line, in any case and wherever it sits (inside the Status, the
+  // Owner, after a comma, glued to a "."), that does not say agent also holds the row back, so
+  // text that is not a field can only make a row run later.
+  if (task.mode === "agent") {
+    for (const m of plain.matchAll(/mode:[ \t]*([a-z]*)/gi)) {
+      if (m[1].toLowerCase() !== "agent") {
+        task.mode = m[1].toLowerCase() || "unset";
+        break;
+      }
+    }
+  }
   // The owner list ends at a period followed by a space or the end of the
   // line, so a file name inside a parenthetical (`docs/web/TEAM.md`) does not
   // cut it short. Parentheticals go before the split, so a comma inside one
-  // ("web lane (E3, BR2 in ...)") does not create a second owner.
-  const owner = body.match(/Owner:\s*(.+?)\.(?:\s|$)/);
-  task.owners = owner ? owner[1].replace(/\s*\([^)]*\)/g, "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean) : [];
-  const dep = body.match(/Depends on:\s*([^.]+)\./);
-  task.dependsOn = dep ? [...dep[1].matchAll(BL_RE)].map((m) => m[0]) : [];
-  const paren = task.statusText.match(/\(([^)]*)\)/);
-  task.blockers = task.status === "blocked" && paren ? parseBlockers(paren[1]) : [];
+  // ("web lane (E3, BR2 in ...)") does not create a second owner. Only an Owner field after the
+  // Status value counts, as for Mode.
+  const ownerAt = new Set(fieldStarts(body, "Owner:", fields).map((at) => at - "Owner:".length));
+  const owner = lazyMatch(body, "Owner:", (e) => body[e] === "." && (e + 1 === body.length || isSpace(body, e + 1)), (p) => ownerAt.has(p));
+  task.owners = owner ? stripParens(body.slice(owner[0], owner[1])).split(",").map((s) => s.trim().toLowerCase()).filter(Boolean) : [];
+  // An "Owner:" that is not a field (inside the Status, say) routes the row to no agent, as the
+  // old regex did when it read that text, rather than to the field's owner.
+  if (countOf(body, /Owner:/g) !== ownerAt.size) task.owners = [];
+  // Every "Depends on:" on the line counts, each up to the next "." or the end of the line, so
+  // text in the Status can add a dependency but never hide the field's, and a missing "." after
+  // the field no longer drops it. On a line with one "Depends on:" followed by a "." this is the
+  // field /Depends on:\s*([^.]+)\./ read.
+  task.dependsOn = dependsOnIds(body);
+  // The first "(" with a ")" after it, up to that ")": what /\(([^)]*)\)/ matched.
+  const open = task.statusText.indexOf("(");
+  const close = open < 0 ? -1 : task.statusText.indexOf(")", open + 1);
+  task.blockers = task.status === "blocked" && close >= 0 ? parseBlockers(task.statusText.slice(open + 1, close)) : [];
+}
+
+/**
+ * The first match of /<label>\s*(.+?)<end>/ in `s`, as [start, end) of the capture and the
+ * label's position, where
+ * isEnd(e) says whether <end> matches at e and needs a non-space character there. Same result
+ * as the regex, in linear time: the regex is quadratic on a long run of whitespace after the
+ * label, or on many labels, with no <end> after them. Only labels at a position `at` accepts are
+ * tried.
+ */
+function lazyMatch(s, label, isEnd, at = () => true) {
+  let failedBefore = -1; // a try whose capture starts before this fails, as the last one did
+  for (let p = s.indexOf(label); p >= 0; p = s.indexOf(label, p + label.length)) {
+    if (!at(p)) continue;
+    const q = p + label.length;
+    let start = q;
+    while (isSpace(s, start)) start++;
+    if (start < failedBefore) continue;
+    // \s* takes all the whitespace; (.+?) then takes the fewest characters, none a line end.
+    let e = start + 1;
+    for (; e < s.length && !isLineEnd(s, e); e++) if (isEnd(e)) return [start, e, p];
+    // \s* gives back one whitespace character, which (.+?) takes, when <end> matches right after.
+    if (start > q && start < s.length && !isLineEnd(s, start - 1) && isEnd(start)) return [start - 1, start, p];
+    failedBefore = e;
+  }
+  return undefined;
+}
+
+// A "." followed by whitespace and a field label, or by whitespace to the end of the line.
+function endsStatus(s, e) {
+  if (s[e] !== ".") return false;
+  let i = e + 1;
+  while (isSpace(s, i)) i++;
+  return i > e + 1 && (i === s.length || STATUS_END_LABELS.some((l) => s.startsWith(l, i)));
+}
+
+/**
+ * Where the value of each `label` field after `from` starts: the label follows a "." and
+ * whitespace. With anyCase the label matches in any ASCII case.
+ */
+function fieldStarts(s, label, from, anyCase = false) {
+  const out = [];
+  const re = new RegExp(label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), anyCase ? "gi" : "g");
+  re.lastIndex = Math.max(0, from);
+  for (let m = re.exec(s); m; m = re.exec(s)) {
+    const p = m.index;
+    let j = p;
+    while (j > from && isSpace(s, j - 1)) j--;
+    if (j < p && j - 1 >= from && s[j - 1] === ".") out.push(p + label.length);
+  }
+  return out;
+}
+
+/** s.replace(/\s*\([^)]*\)/g, ""), in linear time: the regex is quadratic on a run of "(" or whitespace. */
+function countOf(s, re) {
+  let n = 0;
+  for (const _ of s.matchAll(re)) n++;
+  return n;
+}
+
+function stripParens(s) {
+  let out = "";
+  let i = 0;
+  for (;;) {
+    const open = s.indexOf("(", i);
+    const close = open < 0 ? -1 : s.indexOf(")", open + 1);
+    if (close < 0) break;
+    let ws = open;
+    while (ws > i && isSpace(s, ws - 1)) ws--;
+    out += s.slice(i, ws);
+    i = close + 1;
+  }
+  return out + s.slice(i);
+}
+
+/** The backlog ids after every "Depends on:" on the line, each up to the next "." or the end. */
+function dependsOnIds(s) {
+  const ids = [];
+  let end = -1; // the "." (or the end) the last range ran to; a label before it adds nothing new
+  for (let p = s.indexOf("Depends on:"); p >= 0; p = s.indexOf("Depends on:", p + 1)) {
+    const q = p + "Depends on:".length;
+    if (q <= end) continue;
+    const dot = s.indexOf(".", q);
+    end = dot < 0 ? s.length : dot;
+    for (const m of s.slice(q, end).matchAll(BL_RE)) ids.push(m[0]);
+  }
+  return ids;
 }
 
 /** Blockers count only when the parenthetical is nothing but backlog ids. */
