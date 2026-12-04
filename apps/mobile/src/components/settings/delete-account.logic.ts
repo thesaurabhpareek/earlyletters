@@ -9,6 +9,7 @@
  */
 import { accountDeletionCopy as c, familyCopy } from '@scribe/content';
 import type { DeletionFailure } from '@/lib/account-deletion/api';
+import type { SignInAgainOutcome } from '@/lib/account-deletion/step-up';
 import { confirmationMatches, expectedDeletionDate, localDay } from '@/lib/account-deletion/logic';
 
 export const HELD = {
@@ -112,6 +113,34 @@ export function loadFailureLine(error: DeletionFailure | null): string {
 /** Where the page goes once a cancel went through: back to Settings, not on to step 1 again (BL-492 point 2). */
 export function afterCancel(canGoBack: boolean): 'back' | 'settings' {
   return canGoBack ? 'back' : 'settings';
+}
+
+/**
+ * What the page holds between its two steps: which step the person asked for, the word typed on step 2, whether Delete
+ * was pressed on this visit (`tried`), and `switched`, set when step 2 was closed because the account changed under it.
+ */
+export type ConfirmPage = { wanted: 'review' | 'confirm'; typed: string; tried: boolean; switched: boolean };
+export const STEP_ONE: ConfirmPage = { wanted: 'review', typed: '', tried: false, switched: false };
+
+/**
+ * BL-362 review: step 2 belongs to the signed-in user it was opened for. When the hook's `session` changes (another
+ * account signed in, a sign-out), the page goes back to step 1 with the word cleared, so Delete is never left armed for
+ * an account that did not see step 1 or type the word. `switched` says so on step 1 when step 2 was open.
+ */
+export function afterAccountChange(p: ConfirmPage): ConfirmPage {
+  return { ...STEP_ONE, switched: p.switched || p.wanted === 'confirm' };
+}
+
+/** After Sign in on step 2: a request that went through leaves step 2; a sign-in in another account closes it, as above. */
+export function afterSignInAgain(p: ConfirmPage, outcome: SignInAgainOutcome): ConfirmPage {
+  if (outcome === 'requested') return STEP_ONE;
+  if (outcome === 'other_account') return { ...STEP_ONE, switched: true };
+  return p;
+}
+
+/** Step 1's line after step 2 was closed for another account: nothing was sent (no deletion line names the switch yet). */
+export function switchedLine(p: ConfirmPage): string | null {
+  return p.switched ? c.errors.failed : null;
 }
 
 /** "Delete account" is enabled only when the word is typed and no request is on its way. */

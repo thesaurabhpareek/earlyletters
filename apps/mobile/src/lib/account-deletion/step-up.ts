@@ -16,6 +16,13 @@ import type { AuthMethod } from '../auth/machine.logic';
 
 type SignInOutcome = { ok: true } | { ok: false; error: string };
 
+/**
+ * What the page's Sign in press came to (useAccountDeletion signInAgain): the one request went through; nothing was
+ * requested (a cancelled or failed sign-in, a second press while one runs, or a request that failed); or the sign-in
+ * ended in another account, or its session could not be read, so nothing was sent and step 2 closes.
+ */
+export type SignInAgainOutcome = 'requested' | 'not_requested' | 'other_account';
+
 /** The slice of the session provider's AuthApi this reads (optional here only so a partial stand-in reads as "none"). */
 export interface FreshSignInAuth {
   lastMethod?: AuthMethod | null;

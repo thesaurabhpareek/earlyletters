@@ -16,7 +16,7 @@ import {
 import { clearConsentCopy } from '@/lib/export/consent-copy';
 import { bookImpacts, impactLines, showSubscriptionNotice, type ServerStatus, type SyncBook } from './logic';
 import { recordCancelled, recordRequested, recordStatus } from './note-store';
-import { freshSignInFor } from './step-up';
+import { freshSignInFor, type SignInAgainOutcome } from './step-up';
 
 const flags: FlagStore = { get: getSetting, set: setSetting, remove: deleteSetting };
 const ids: AnalyticsIds = { ids: analyticsIdsForDeletion, forget: forgetAnalyticsIds, forgetSome: forgetAnalyticsIdsSome, holdsIds: analyticsHoldsIds };
@@ -166,25 +166,33 @@ export function useAccountDeletion() {
 
   // BL-362: the request answered `sign_in`, and the person pressed Sign in. The fresh sign-in runs here, in place (step-up.ts),
   // and only if it succeeds, as the person who pressed, is the request sent once more. A cancelled or failed sign-in sends
-  // nothing and says that nothing has changed. A sign-in that ended in another account sends nothing either, and draws
-  // no line: the page is that account's now. Never called on its own: only the person's press on Sign in starts it.
+  // nothing and says that nothing has changed. A sign-in that ended in another account (or whose session cannot be read)
+  // sends nothing either, and answers `other_account`: the page then closes step 2, because the word was typed for the
+  // account that pressed (delete-account.logic.ts afterSignInAgain). Never called on its own: only the person's press on
+  // Sign in starts it, and a second press while one runs starts nothing (one sheet, one request).
   const freshSignIn = freshSignInFor(auth);
-  const signInAgain = useCallback(async (): Promise<boolean> => {
-    if (!client || !freshSignIn) return false;
-    const who = userId;
-    setBusy(true);
-    setError(null);
-    const signedIn = await freshSignIn();
-    if (!signedIn.ok) {
-      setBusy(false);
-      setError('failed');
-      return false;
+  const signingIn = useRef(false);
+  const signInAgain = useCallback(async (): Promise<SignInAgainOutcome> => {
+    if (!client || !freshSignIn || signingIn.current) return 'not_requested';
+    signingIn.current = true;
+    try {
+      const who = userId;
+      setBusy(true);
+      setError(null);
+      const signedIn = await freshSignIn();
+      if (!signedIn.ok) {
+        setBusy(false);
+        setError('failed');
+        return 'not_requested';
+      }
+      if (!(await sessionUserIs(client, who))) {
+        setBusy(false);
+        return 'other_account';
+      }
+      return (await request(true)) ? 'requested' : 'not_requested';
+    } finally {
+      signingIn.current = false;
     }
-    if (!(await sessionUserIs(client, who))) {
-      setBusy(false);
-      return false;
-    }
-    return request(true);
   }, [client, freshSignIn, userId, request]);
 
   return {

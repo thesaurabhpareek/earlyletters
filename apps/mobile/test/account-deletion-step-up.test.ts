@@ -20,12 +20,15 @@ const stepUp = { data: null, error: { code: 'SCSTP', details: 'step_up_required'
 const signedOutAnswer = { data: null, error: { code: '28000', message: 'not signed in' }, status: 401 };
 const granted = { data: [SCHEDULED], error: null, status: 200 };
 
-/** A server that answers each request_account_deletion with the next answer in line, and records every call. */
-function fakeServer(answers: unknown[]) {
+/**
+ * A server that answers each request_account_deletion with the next answer in line, and records every call. `open` is
+ * what the status read finds (no open request unless given).
+ */
+function fakeServer(answers: unknown[], open: unknown[] = []) {
   const calls: string[] = [];
   const session = { user: ASHA as string | null };
   const status = () => ({
-    eq: () => ({ in: () => ({ order: () => ({ limit: () => Promise.resolve({ data: [], error: null }) }) }) }),
+    eq: () => ({ in: () => ({ order: () => ({ limit: () => Promise.resolve({ data: open, error: null }) }) }) }),
   });
   const client = {
     rpc: (fn: string) => {
@@ -53,8 +56,6 @@ vi.mock('@/lib/analytics', () => ({
   analyticsHoldsIds: () => Promise.resolve(false),
   forgetAnalyticsIds: () => Promise.resolve(),
   forgetAnalyticsIdsSome: () => Promise.resolve(),
-  // Read by the hook once #2307 lands (an answer for a session that ended); harmless before it.
-  stopAnalyticsForDeletion: () => Promise.resolve(),
   withdrawAnalytics: () => Promise.resolve(),
 }));
 vi.mock('@/lib/auth/machine.logic', () => ({ authUserId: (s: { userId?: string }) => s.userId ?? null }));
@@ -72,12 +73,14 @@ vi.mock('@/lib/store', () => ({
 }));
 vi.mock('../src/lib/account-deletion/note-store', () => ({ recordCancelled: vi.fn(), recordRequested: vi.fn(), recordStatus: vi.fn() }));
 
-import { failureLine } from '../src/components/settings/delete-account.logic';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterAccountChange, afterSignInAgain, canDelete, failureLine, STEP_ONE, switchedLine, type ConfirmPage } from '../src/components/settings/delete-account.logic';
 import { requestDeletion, type DeletionClient } from '../src/lib/account-deletion/api';
 import { freshSignInFor } from '../src/lib/account-deletion/step-up';
 import { useAccountDeletion } from '../src/lib/account-deletion/use-account-deletion';
+import { stepFor } from '../src/lib/account-deletion/logic';
 import { signInAgainFor } from '../src/lib/auth/sign-in-again.logic';
-import { BackupServerError, needsSignIn } from '../src/lib/backup/contract';
 import { accountDeletionCopy, familyCopy } from '@scribe/content';
 import { renderHook } from './helpers/mini-react';
 
@@ -125,12 +128,20 @@ describe('[BL-362] the request answers sign_in, and is never resent from api.ts'
     expect(s.requests()).toBe(1);
   });
 
-  it('is the backup rule itself: signInAgainFor and needsSignIn agree on every code the backup acts on', () => {
-    for (const [code, detail] of [['SCSTP', 'step_up_required'], ['28000', null], ['28000', 'session_ended'], ['SCRAT', null], ['XX000', null], ['P0002', 'entry']] as const) {
-      expect(signInAgainFor(code, detail)).toBe(needsSignIn(new BackupServerError(code, false, null, detail)));
-    }
-    expect(signInAgainFor('SCSTP', 'step_up_required')).toBe(true);
-    expect(signInAgainFor('SCRAT', null)).toBe(false);
+  it('the shared sign-in rule asks on exactly these refusals, and on no other', () => {
+    const asks = [['SCSTP', 'step_up_required'], ['SCSTP', null], ['28000', null], ['28000', 'session_ended'], ['reauth_required', null],
+      ['unauthorized', null], [null, 'reauth_required'], [null, 'unauthorized'], ['XX000', 'session_ended']] as const;
+    const not = [['SCRAT', null], ['XX000', null], ['P0002', 'entry'], ['PGRST301', null], ['42501', null], [null, null]] as const;
+    for (const [code, detail] of asks) expect(signInAgainFor(code, detail), `${code} ${detail}`).toBe(true);
+    for (const [code, detail] of not) expect(signInAgainFor(code, detail), `${code} ${detail}`).toBe(false);
+  });
+
+  it('an open request found after SCSTP is the request that went through, never a sign-in ask (the status check comes first)', async () => {
+    const s = fakeServer([stepUp], [{ id: 'req-asha', status: 'scheduled', scheduled_for: SCHEDULED.scheduled_for }]);
+    expect(await requestDeletion(s.client as unknown as DeletionClient, false)).toEqual({
+      ok: true, value: { requestId: 'req-asha', scheduledFor: SCHEDULED.scheduled_for },
+    });
+    expect(s.requests()).toBe(1);
   });
 
   it('the line asks for the sign-in; a cancelled one says that nothing has changed', () => {
@@ -171,7 +182,7 @@ describe('[BL-362] Delete account: SCSTP asks for a fresh sign-in, then one requ
     expect(run.result.current.signInHere).toBe(true);
     expect(sheet).not.toHaveBeenCalled();
 
-    expect(await run.result.current.signInAgain()).toBe(true);
+    expect(await run.result.current.signInAgain()).toBe('requested');
     expect(sheet).toHaveBeenCalledTimes(1);
     expect(order).toEqual(['request', 'sign_in', 'request']);
     expect(run.result.current.error).toBeNull();
@@ -186,7 +197,7 @@ describe('[BL-362] Delete account: SCSTP asks for a fresh sign-in, then one requ
     const run = renderHook(() => useAccountDeletion());
     await settled();
     await run.result.current.request();
-    expect(await run.result.current.signInAgain()).toBe(false);
+    expect(await run.result.current.signInAgain()).toBe('not_requested');
     await settled();
     expect(s.requests()).toBe(1);
     expect(run.result.current.error).toBe('failed');
@@ -202,7 +213,7 @@ describe('[BL-362] Delete account: SCSTP asks for a fresh sign-in, then one requ
     const run = renderHook(() => useAccountDeletion());
     await settled();
     await run.result.current.request();
-    expect(await run.result.current.signInAgain()).toBe(false);
+    expect(await run.result.current.signInAgain()).toBe('not_requested');
     await settled();
     expect(s.requests()).toBe(2);
     expect(sheet).toHaveBeenCalledTimes(1);
@@ -219,7 +230,7 @@ describe('[BL-362] Delete account: SCSTP asks for a fresh sign-in, then one requ
     await settled();
     await run.result.current.request();
     expect(run.result.current.error).toBe('sign_in');
-    expect(await run.result.current.signInAgain()).toBe(true);
+    expect(await run.result.current.signInAgain()).toBe('requested');
     expect(s.requests()).toBe(2);
     expect(sheet).toHaveBeenCalledTimes(1);
     run.unmount();
@@ -248,8 +259,22 @@ describe('[BL-362] Delete account: SCSTP asks for a fresh sign-in, then one requ
     const run = renderHook(() => useAccountDeletion());
     await settled();
     await run.result.current.request();
-    expect(await run.result.current.signInAgain()).toBe(false);
+    expect(await run.result.current.signInAgain()).toBe('other_account');
     expect(s.requests()).toBe(1);
+    run.unmount();
+  });
+
+  it('a double tap on Sign in starts one sheet and sends one request', async () => {
+    const s = fakeServer([stepUp, granted, granted]);
+    const sheet = appleSheet({ ok: true });
+    h.auth = signedInWithApple(s.client, sheet);
+    const run = renderHook(() => useAccountDeletion());
+    await settled();
+    await run.result.current.request();
+    const press = run.result.current.signInAgain;
+    expect((await Promise.all([press(), press()])).sort()).toEqual(['not_requested', 'requested']);
+    expect(sheet).toHaveBeenCalledTimes(1);
+    expect(s.requests()).toBe(2);
     run.unmount();
   });
 
@@ -261,9 +286,69 @@ describe('[BL-362] Delete account: SCSTP asks for a fresh sign-in, then one requ
     await settled();
     await run.result.current.request();
     expect(run.result.current.signInHere).toBe(false);
-    expect(await run.result.current.signInAgain()).toBe(false);
+    expect(await run.result.current.signInAgain()).toBe('not_requested');
     expect(sheet).not.toHaveBeenCalled();
     expect(s.requests()).toBe(1);
     run.unmount();
+  });
+});
+
+describe('[BL-362] step 2 belongs to the account it was opened for: another account finds no armed Delete', () => {
+  /** Step 2 as the person left it: the word typed, Delete pressed once (it answered sign_in). */
+  const armed: ConfirmPage = { wanted: 'confirm', typed: accountDeletionCopy.confirm.typeWord, tried: true, switched: false };
+
+  it('a fresh sign-in that ends in another account: step 1 shows, the word is cleared, Delete is not armed, and a line says why', async () => {
+    const s = fakeServer([stepUp, granted]);
+    const sheet = appleSheet({ ok: true }, () => (s.session.user = OTHER));
+    h.auth = signedInWithApple(s.client, sheet);
+    const run = renderHook(() => useAccountDeletion());
+    await settled();
+    await run.result.current.request();
+    expect(canDelete(armed.typed, run.result.current.busy)).toBe(true);
+    const page = afterSignInAgain(armed, await run.result.current.signInAgain());
+    expect(stepFor(run.result.current.status, page.wanted)).toBe('review');
+    expect(page.typed).toBe('');
+    expect(canDelete(page.typed, run.result.current.busy)).toBe(false);
+    expect(switchedLine(page)).toBe(accountDeletionCopy.errors.failed);
+    expect(s.requests()).toBe(1);
+    run.unmount();
+  });
+
+  it('the signed-in user changes while step 2 is open: the hook counts a new session, and the page goes back to step 1', async () => {
+    const s = fakeServer([stepUp, granted]);
+    const auth = signedInWithApple(s.client, appleSheet({ ok: true }));
+    h.auth = auth;
+    const run = renderHook(() => useAccountDeletion());
+    await settled();
+    const opened = run.result.current.session;
+    // The auth machine moves to another account (the in-place sheet, or any other sign-in): the page reads the new count.
+    h.auth = { ...auth, state: { status: 'ready', userId: OTHER } };
+    run.rerender();
+    await settled();
+    expect(run.result.current.session).not.toBe(opened);
+    const page = afterAccountChange(armed);
+    expect(page).toEqual({ ...STEP_ONE, switched: true });
+    expect(canDelete(page.typed, false)).toBe(false);
+    // Either order of the two news (the session change, the sign-in's answer) ends in the same page.
+    expect(afterSignInAgain(page, 'other_account')).toEqual(page);
+    expect(afterAccountChange(afterSignInAgain(armed, 'other_account'))).toEqual(page);
+    run.unmount();
+  });
+
+  it('on step 1 a session change draws no line; a cancelled sign-in keeps step 2 with its failure; a request leaves it', () => {
+    expect(afterAccountChange(STEP_ONE)).toEqual(STEP_ONE);
+    expect(switchedLine(STEP_ONE)).toBeNull();
+    expect(afterSignInAgain(armed, 'not_requested')).toBe(armed);
+    expect(afterSignInAgain(armed, 'requested')).toEqual(STEP_ONE);
+  });
+
+  it('the page wires it: the session check during render, the Sign in outcome, the line on step 1, and Sign in waits while busy', () => {
+    const page = readFileSync(join(__dirname, '..', 'src', 'app', 'settings', 'delete-account.tsx'), 'utf8');
+    expect(page).toMatch(/if \(pageSession !== d\.session\) \{\s*setPageSession\(d\.session\);\s*setP\(afterAccountChange\);\s*\}/);
+    expect(page).toMatch(/const outcome = await d\.signInAgain\(\);\s*setP\(\(q\) => afterSignInAgain\(q, outcome\)\);/);
+    const signIn = page.slice(page.indexOf("{tried && d.error === 'sign_in' ? ("), page.indexOf('testID="deleteAccount.confirm.signIn"'));
+    expect(signIn).toContain('disabled={d.busy}');
+    const review = page.slice(page.indexOf('const list = whatHappens('));
+    expect(review).toContain('<ErrorLine message={switchedLine(p)} />');
   });
 });
