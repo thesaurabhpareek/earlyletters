@@ -79,6 +79,8 @@ const SHIPPED: RegistryInput = {
   heldNames: Object.keys(HELD_EVENTS),
   sources: sources(),
   wrappers: { 'packages/analytics/src/trackers.ts': ['name'] },
+  // `finalizing.track(draftId, job)` holds a draft's save job open (lib/capture/finishing.ts); it is not analytics.
+  otherReceivers: { 'apps/mobile/src/lib/capture/recorder.ts': ['finalizing'] },
   planEventNames: planEventNames(),
   roster,
   // CR-186: analytics are off in every profile, so no build has sent a name yet.
@@ -217,29 +219,62 @@ describe('V2: a listed verb last, and click, measure and screen_view only on gen
 describe('V3: a name reaches track( only as a constant or a literal of a known event', () => {
   it('passes on the shipped sources, and the scan really reads the call sites', () => {
     expect(beyondRemainder('V3')).toEqual([]);
-    const calls = Object.values(SHIPPED.sources).flatMap(trackCallArgs);
-    expect(calls.length).toBeGreaterThanOrEqual(40);
+    const calls = Object.entries(SHIPPED.sources).flatMap(([path, text]) => trackCallArgs(text, SHIPPED.otherReceivers[path]));
+    expect(calls.length).toBeGreaterThanOrEqual(46);
     expect(calls).toContain('EV.perfMeasured');
     expect(calls).toContain("'capture:letter_save'");
   });
 
-  it('accepts EV, a registered or held literal, a ternary of two, a typed wrapper parameter, a comment and another object\'s track', () => {
+  it('reads the six a.track( call sites of observe.ts, and skips only the named finalizing receiver in recorder.ts', () => {
+    expect(trackCallArgs(SHIPPED.sources['packages/analytics/src/observe.ts']!)).toEqual([
+      "'onboarding:sign_in_fail'",
+      "'onboarding:sign_in_fail'",
+      "'onboarding:sign_in_complete'",
+      "'me:session_end'",
+      "'plus:plan_update'",
+      "'notifications:notification_open'",
+    ]);
+    const recorder = SHIPPED.sources['apps/mobile/src/lib/capture/recorder.ts']!;
+    expect(trackCallArgs(recorder)).toContain('draftId');
+    expect(trackCallArgs(recorder, ['finalizing'])).not.toContain('draftId');
+  });
+
+  it('fails when a template string is planted at one of observe.ts\'s own a.track( calls', () => {
+    const path = 'packages/analytics/src/observe.ts';
+    const text = SHIPPED.sources[path]!;
+    expect(text).toContain("a.track('me:session_end', { reason });");
+    const bad = text.replace("a.track('me:session_end', { reason });", 'a.track(`me:${reason}_end`, { reason });');
+    expect(planted('V3', { ...SHIPPED, sources: { ...SHIPPED.sources, [path]: bad } })).toEqual([`V3.call_site ${path}`]);
+  });
+
+  it('accepts EV, a registered or held literal on any receiver, a ternary of two, a typed wrapper parameter, a comment and a named other receiver', () => {
     const ok = [
       'analytics.track(EV.letterSaved, {});',
       "track('capture:letter_save', {});",
+      "a.track('capture:letter_save', {});",
+      "a?.track('capture:letter_save', {});",
+      'this.analytics.track(EV.letterSaved, {});',
       "track('capture:review_update', { action: 'play_back' });",
       "track(i.action === 'tapped' ? 'book:moments_card_open' : 'book:moments_card_view', {});",
       "// track(`capture:${kind}_save`) is how not to do it",
       '/* analytics.track(nameFromAsha) */',
       'finalizing.track(draftId, job);',
     ].join('\n');
-    expect(planted('V3', { ...SHIPPED, sources: { 'apps/mobile/src/asha.tsx': ok } })).toEqual([]);
+    const otherReceivers = { 'apps/mobile/src/asha.tsx': ['finalizing'] };
+    expect(planted('V3', { ...SHIPPED, otherReceivers, sources: { 'apps/mobile/src/asha.tsx': ok } })).toEqual([]);
     expect(planted('V3', { ...SHIPPED, sources: { 'packages/analytics/src/trackers.ts': 'analytics.track(name, props);' } })).toEqual([]);
   });
 
-  it('fails on a template string, a concatenation, a variable, an unknown literal, a wrapper parameter elsewhere and an unknown ternary branch', () => {
+  it('fails on a template string, a concatenation, a variable, an unknown literal, a wrapper parameter elsewhere and an unknown ternary branch, on any receiver', () => {
     for (const bad of [
       'track(`capture:${kind}_save`, {});',
+      'a.track(`capture:${kind}_save`, {});',
+      'a?.track(`capture:${kind}_save`, {});',
+      'analytics?.track(`capture:${kind}_save`, {});',
+      'this.analytics.track(nameFromAsha, {});',
+      'getAnalytics().track(`capture:${kind}_save`, {});',
+      'clients[0]?.track(`capture:${kind}_save`, {});',
+      'finalizing.track(draftId, job);',
       "analytics.track('capture:' + verb, {});",
       'track(eventFromAsha, {});',
       "track('capture:asha_letter_save', {});",
@@ -365,6 +400,30 @@ describe('V7: no banned whole token in a property name', () => {
     }
     expect(planted('V7', { ...SHIPPED, globalProps: { ...GLOBAL_PROPS, child_name: bool() } })).toEqual(['V7.banned_token (global).child_name']);
   });
+
+  // Written out from 00-event-standard.md section 10 (V7), not imported from the module, so dropping a token from the
+  // module's lists turns a case here red. The first test pins these lists to the standard's own text.
+  const ANYWHERE = 'name, email, text, transcript, query, title, caption, note, dob, birth, birthday, due, date, timestamp, phone, address, token, path, file, url, media';
+  const BEFORE_ID = 'letter, child, user, person, book, device, entry';
+
+  it('writes out the same two lists as the standard', () => {
+    const v7 = read('docs/analytics/instrumentation/00-event-standard.md').split('\n').find((l) => l.startsWith('| V7 |')) ?? '';
+    expect(v7).toContain(`Banned anywhere: \`${ANYWHERE}\``);
+    expect(v7).toContain(`Banned only when followed by \`id\` or \`ids\`: \`${BEFORE_ID}\``);
+  });
+
+  it('fails on each token banned anywhere, planted alone, as the whole name and as a middle token', () => {
+    for (const t of ANYWHERE.split(', ')) {
+      for (const p of [t, `asha_${t}_kind`]) expect(checks('V7', withProps({ [p]: bool() })), p).toEqual(['V7.banned_token']);
+    }
+  });
+
+  it('fails on each token banned before id, planted alone before id and ids, and passes it before any other token', () => {
+    for (const t of BEFORE_ID.split(', ')) {
+      for (const p of [`${t}_id`, `${t}_ids`, `asha_${t}_id`]) expect(checks('V7', withProps({ [p]: bool() })), p).toEqual(['V7.banned_token']);
+      expect(planted('V7', withProps({ [`${t}_kind`]: bool(), [`${t}_count_bucket`]: int(0, 3) })), t).toEqual([]);
+    }
+  });
 });
 
 describe('V8: registry, code and TRACKING_PLAN.md agree both ways', () => {
@@ -448,6 +507,13 @@ describe('V10: a deprecated row is not emitted, and a sent name never goes missi
     void _c;
     const callSite = { 'apps/mobile/src/asha.tsx': "track('capture:take_cancel', { mode: 'spoken' });" };
     expect(RULES.V10({ ...deprecated(), ev, sources: callSite }).map((f) => `${f.check} ${f.subject}`)).toEqual(['V10.deprecated_emitted apps/mobile/src/asha.tsx']);
+    for (const site of [
+      "track(ok ? 'capture:take_cancel' : 'capture:letter_save', {});",
+      "a.track(ok ? 'capture:letter_save' : 'capture:take_cancel', {});",
+      "a?.track(ok ? 'capture:letter_save' : more ? 'capture:take_start' : 'capture:take_cancel', {});",
+    ]) {
+      expect(RULES.V10({ ...deprecated(), ev, sources: { 'apps/mobile/src/asha.tsx': site } }).map((f) => `${f.check} ${f.subject}`), site).toEqual(['V10.deprecated_emitted apps/mobile/src/asha.tsx']);
+    }
     expect(planted('V10', { ...SHIPPED, shippedNames: ['letter_saved'] })).toEqual(['V10.shipped_name_missing letter_saved']);
   });
 });

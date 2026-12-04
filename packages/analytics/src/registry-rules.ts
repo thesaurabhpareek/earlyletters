@@ -110,6 +110,11 @@ export interface RegistryInput {
   readonly sources: Readonly<Record<string, string>>;
   /** Per file, the parameter names a typed wrapper passes through to `track(` (its type is the catalogue's keys). */
   readonly wrappers: Readonly<Record<string, readonly string[]>>;
+  /**
+   * Per file, the receivers whose own `.track(` method is not analytics (`finalizing` in recorder.ts). Every other
+   * `<expr>.track(` and `<expr>?.track(` is read, so a receiver is skipped only where it is named here.
+   */
+  readonly otherReceivers: Readonly<Record<string, readonly string[]>>;
   /** Event names the sendable tables of docs/analytics/TRACKING_PLAN.md list. */
   readonly planEventNames: readonly string[];
   /** Roles a row's `owner` may name (`agents/roster.json` handles). */
@@ -203,13 +208,27 @@ export function ruleV2(input: RegistryInput): RuleFailure[] {
   return out;
 }
 
-/** The first argument of every `track(` and `analytics.track(` call, comments removed. A method of another object is skipped. */
-export function trackCallArgs(text: string): string[] {
+/**
+ * The first argument of every `track(` call, comments removed: a bare `track(`, and any member call `<expr>.track(` or
+ * `<expr>?.track(` whatever the receiver (`analytics`, `a`, `this.analytics`, `get().track(`). The one way out is a receiver
+ * named in `otherReceivers` (an object whose own `track` method is not analytics, such as `finalizing` in recorder.ts),
+ * so nothing is skipped by default.
+ *
+ * What it still cannot see: a function renamed on import or by destructuring (`import { track as send }`,
+ * `const { track: t } = a`), a bracket call (`a['track'](`), `track.call(` or `track.apply(`, a comment opener inside a string,
+ * and a name argument holding a comma or a closing parenthesis before the name ends. It is the standard's backstop; the
+ * typed `track` and the runtime checks V11 to V13 stand in front of it.
+ */
+export function trackCallArgs(text: string, otherReceivers: readonly string[] = []): string[] {
   const code = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
   // No lookbehind: the barrel ships in the app bundle, so every pattern here stays within what any JS engine parses.
-  const re = /(?:^|[^.\w$])(?:analytics\.)?track\(\s*([^,)]*)/gm;
+  // Three ways in: a member call on a plain name (group 1 is that name), a member call on `)` or `]`, or a bare call.
+  const re = /(?:([\w$]+)\s*\??\.\s*|[)\]]\s*\??\.\s*|(?:^|[^.\w$]))track\s*\(\s*([^,)]*)/gm;
   const out: string[] = [];
-  for (let m = re.exec(code); m; m = re.exec(code)) out.push(m[1]!.trim());
+  for (let m = re.exec(code); m; m = re.exec(code)) {
+    if (m[1] !== undefined && otherReceivers.includes(m[1])) continue;
+    out.push(m[2]!.trim());
+  }
   return out;
 }
 
@@ -246,7 +265,7 @@ export function ruleV3(input: RegistryInput): RuleFailure[] {
     return `the name comes from "${arg.slice(0, 40)}", not an EV constant or a literal`;
   };
   for (const [path, text] of Object.entries(input.sources)) {
-    for (const arg of trackCallArgs(text)) {
+    for (const arg of trackCallArgs(text, input.otherReceivers[path])) {
       const why = allowed(arg, path);
       if (why) out.push(fail('V3', 'V3.call_site', path, why));
     }
@@ -423,15 +442,22 @@ export function ruleV9(input: RegistryInput): RuleFailure[] {
   return out;
 }
 
-/** V10: a deprecated row is not emitted (no EV constant, no literal at a call site); a name a build sent never goes missing. */
+/** Every quoted name an argument can send: the literal itself, or each literal branch of a ternary (nested too). */
+function literalNames(arg: string): string[] {
+  const branches = ternaryBranches(arg);
+  if (branches) return branches.flatMap(literalNames);
+  const lit = LITERAL.exec(arg);
+  return lit ? [lit[2]!] : [];
+}
+
+/** V10: a deprecated row is not emitted (no EV constant, no literal at a call site, either branch of a ternary); a name a build sent never goes missing. */
 export function ruleV10(input: RegistryInput): RuleFailure[] {
   const out: RuleFailure[] = [];
   const deprecated = new Set(Object.entries(input.registry).filter(([, r]) => r.status === 'deprecated').map(([n]) => n));
   for (const [k, n] of Object.entries(input.ev)) if (deprecated.has(n)) out.push(fail('V10', 'V10.deprecated_emitted', n, `deprecated, still EV.${k}`));
   for (const [path, text] of Object.entries(input.sources)) {
-    for (const arg of trackCallArgs(text)) {
-      const lit = LITERAL.exec(arg);
-      if (lit && deprecated.has(lit[2]!)) out.push(fail('V10', 'V10.deprecated_emitted', path, `emits the deprecated "${lit[2]}"`));
+    for (const arg of trackCallArgs(text, input.otherReceivers[path])) {
+      for (const name of literalNames(arg)) if (deprecated.has(name)) out.push(fail('V10', 'V10.deprecated_emitted', path, `emits the deprecated "${name}"`));
     }
   }
   for (const n of input.shippedNames) if (!own(input.registry, n)) out.push(fail('V10', 'V10.shipped_name_missing', n, 'a sent name was removed without a deprecated row (a rename is a new row)'));
