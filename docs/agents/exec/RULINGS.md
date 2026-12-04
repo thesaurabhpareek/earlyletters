@@ -3035,20 +3035,7 @@ The entries in this batch (three stacked PRs) record each role's own ruling on t
 - Door: two-way. Way back: n/a.
 - Founder-only: no. Signed: Chief Product Officer (Claude role)
 
-### CDesO-68 BL-2159: a joiner who closes the joined sheet before the book arrives sees the welcome's join wait, not "Opening your book" (27 Nov 2026, recorded 4 Dec 2026, CDesO via Karma's session, stream 12; Claude role)
-- Verdict: RULED. Owner: Chief Design Officer; consulted: CPO, CPrivO. No new words.
-- Question: since PRs #2078 and #2195, Close before the book arrives on a signed-in phone that just joined shows the new-phone route's "Opening your book." / "Your letters are coming across."; BL-2159 and J21, J21i and J21j expect the welcome's join wait ("{child}'s book is on its way to this phone."). Which screen does the joiner see?
-- Tier and type: T1 (layout and state inside a shipped scope); clear.
-- Options considered: the welcome's join wait (chosen); keep the new-phone opening screens and rewrite the three flows; a new screen for this case.
-- Ruling: once a join happened on this phone and the book is not here yet, the route shows first run's welcome with the join wait (`join-wait.logic.ts`, unchanged: quiet for 30 s with "Begin the book" hidden, then "has not reached this phone yet" with Try again and "Begin the book"). A phone that signs in with no join keeps the new-phone screens as they are. Built by the mobile owner from #2195's `joinedHere` and `joinHandsOver`. Done when J21, J21i and J21j pass without markers, J21g and J21h stay green, and a hook or route test fails on develop and passes.
-- Why: the join wait is the screen designed for this moment (EXPERIENCE_PASS S59, critics' pass S2, CPO-18) and repeats the joined sheet's line (`family.en.ts` `accept.joinedWaiting`); BL-2159's own Problem line names it; "Your letters are coming across." (`auth.en.ts` `newPhone.loadingBody`) is untrue for a joiner whose book holds only the other parent's letters. PR #2195 and #2172 record that this screen choice was left open.
-- Debate (self-challenged only): "'Begin the book' returns after 30 s, so a joiner could start a second book; the opening screen offers no such button." Answer: that is the reviewed no-dead-end design (critics' pass S2, CPO-18), and the line says the book has not reached the phone yet; the new-phone slow state has its own ways out. "The join door is alpha-only (D-162), so this is not worth it." Answer: BL-2159's Done when needs it, and the change reuses existing pieces.
-- Not verified: not run in a browser or on a phone; that the welcome step is reachable on the signed-in no-book route for this case was read from PR #2195's description, not traced.
-- Door: two-way. Way back: revert the route change.
-- Revisit when: BL-886 puts the join door into a store build (CPO-18 asks CDesO to check later steps then).
-- Founder-only: no. Signed: Chief Design Officer (Claude role); consulted: CPO, CPrivO (Claude roles)
-
-### CDesO-69 BL-2008: the J02 screen row is BL-2283 (27 Nov 2026, recorded 4 Dec 2026, CDesO via Karma's session, stream 12; Claude role)
+### CDesO-68 BL-2008: the J02 screen row is BL-2283 (27 Nov 2026, recorded 4 Dec 2026, CDesO via Karma's session, stream 12; Claude role)
 - Verdict: NOT A QUESTION. BL-2283 already covers it. Owner: Chief Design Officer for the question asked; the age gate itself is CLO, CCO and CPrivO (BL-2008's Gate).
 - Ruling: BL-2008's J02 screen row is BL-2283 (PR #2228); NOT A QUESTION; its exec read waits for a proposed fix. No ruling. Two housekeeping notes: once #2228 merges, the J02 marker and comment name BL-2283 (BL-2008's own "left" item); BL-2283's exec read happens when its PR proposes a fix, and nothing is proposed yet.
 - Why: BL-2008 on `docs/backlog-followups-27nov` (PR #2228) says "the screen row is BL-2283; left: the J02 marker comment names BL-2283". BL-2283 ("Age gate: 'I answered by mistake' does not leave the stop screen (screen row for BL-2008)") is filed there: proposed, Mode pair, owner mobile engineer and legal; its Gate is the exec-team read against BL-561 and BL-426 before any screen or logic change. On develop the J02 marker still reads "Known failure BL-2008: ... needs a screen row" (`j02-under-18.flow.ts` line 34), and BL-2283 is not on develop until #2228 merges.
