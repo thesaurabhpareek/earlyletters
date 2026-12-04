@@ -118,11 +118,17 @@ const adrNumber = (filename) => {
  * Ids a PR adds, from its REST "files" list ({filename, status, patch, previous_filename}).
  * An id counts as added when an added line defines it and no removed line in the
  * same file did (so editing an existing decision row is not "adding" it).
+ *
+ * GitHub sends no `patch` for a large file (#2228's 2.2 MB docs/BACKLOG.md), which once hid the BL-2251 to BL-2258
+ * clash. `readWhole(file)`, when given, returns {head, base}: the file's full text at the PR head and at its merge
+ * base with develop, or null when either cannot be read. The ids defined at head and not at base are then added, and
+ * the file is listed in `whole`. Without a reader, or when it returns null, the file stays `unchecked`.
  */
-export function addedIds(files) {
+export function addedIds(files, readWhole) {
   const ids = Object.fromEntries(KINDS.map((k) => [k, new Set()]));
   const unchecked = [];
   const unknown = [];
+  const whole = [];
   for (const f of files ?? []) {
     const n = adrNumber(f.filename);
     if (n !== null && f.status !== "removed" && (f.status === "added" || f.status === "copied" || (f.status === "renamed" && adrNumber(f.previous_filename) !== n))) {
@@ -131,7 +137,21 @@ export function addedIds(files) {
     const kinds = FILE_KINDS.filter((k) => RULES[k].file(f.filename));
     if (!kinds.length) continue;
     if (typeof f.patch !== "string") {
-      unchecked.push(f.filename);
+      const texts = f.status !== "removed" && readWhole ? readWhole(f) : null;
+      if (!texts || typeof texts.head !== "string" || typeof texts.base !== "string") {
+        unchecked.push(f.filename);
+        continue;
+      }
+      const head = texts.head.split("\n");
+      const base = texts.base.split("\n");
+      // The base copy may sit at the old path of a renamed file; its ids are read under the new path's rules.
+      for (const k of kinds) {
+        const before = definedIds(k, f.filename, base);
+        for (const id of definedIds(k, f.filename, head)) if (!before.has(id)) ids[k].add(id);
+      }
+      const knownBefore = unknownExecPrefixes(f.filename, base);
+      for (const prefix of unknownExecPrefixes(f.filename, head)) if (!knownBefore.has(prefix)) unknown.push({ file: f.filename, prefix });
+      whole.push(f.filename);
       continue;
     }
     const lines = f.patch.split("\n");
@@ -143,7 +163,7 @@ export function addedIds(files) {
     }
     for (const prefix of unknownExecPrefixes(f.filename, plus)) unknown.push({ file: f.filename, prefix });
   }
-  return { ids, unchecked, unknown };
+  return { ids, unchecked, unknown, whole };
 }
 
 /** Ids already on develop. `files` maps repo path to full text; `adrFiles` lists docs/adr file names. */
@@ -160,17 +180,19 @@ export function developIds(files, adrFiles = []) {
 }
 
 /**
- * prs: [{number, title, files, parent?}]. Returns {added, collisions, unchecked, unknown}.
+ * prs: [{number, title, files, parent?}]. Returns {added, collisions, unchecked, unknown, whole}.
  * A collision is {kind, id, prs: [numbers], onDevelop: bool}: either two or more
  * open PRs add the id, or one does and develop already has it.
+ * readWhole(pr, file), optional, reads a file GitHub sent no patch for (see addedIds); `whole` lists those read.
  */
-export function findCollisions({ develop, prs }) {
+export function findCollisions({ develop, prs, readWhole }) {
   const added = [];
   const unchecked = [];
   const unknown = [];
+  const whole = [];
   const byId = new Map();
   const list = [...(prs ?? [])].sort((a, b) => a.number - b.number);
-  const scanned = new Map(list.map((pr) => [pr.number, addedIds(pr.files)]));
+  const scanned = new Map(list.map((pr) => [pr.number, addedIds(pr.files, readWhole ? (f) => readWhole(pr, f) : undefined)]));
   const byNumber = new Map(list.map((pr) => [pr.number, pr]));
   // A stacked PR (one with `parent`) is compared with develop, so its diff also holds
   // what its parent PRs add. Ids an ancestor adds belong to the ancestor alone.
@@ -186,6 +208,7 @@ export function findCollisions({ develop, prs }) {
     const r = scanned.get(pr.number);
     for (const f of r.unchecked) unchecked.push({ pr: pr.number, file: f });
     for (const u of r.unknown) unknown.push({ pr: pr.number, ...u });
+    for (const f of r.whole) whole.push({ pr: pr.number, file: f });
     const flat = [];
     for (const k of KINDS) {
       for (const id of [...r.ids[k]].sort((a, b) => a - b)) {
@@ -204,7 +227,7 @@ export function findCollisions({ develop, prs }) {
     if (who.length > 1 || onDevelop) collisions.push({ kind, id: pad(kind, n), prs: who.sort((a, b) => a - b), onDevelop });
   }
   collisions.sort((a, b) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind) || a.id.localeCompare(b.id, "en", { numeric: true }));
-  return { added, collisions, unchecked, unknown };
+  return { added, collisions, unchecked, unknown, whole };
 }
 
 /**
@@ -232,6 +255,20 @@ export function selectPrs(prs, base = "develop") {
 /** True when `path` is where D, APPLY or BL ids are defined (next-id counts only these). */
 export const definesIds = (path) => ["D", "APPLY", "BL"].some((k) => RULES[k].file(path));
 
+/**
+ * The text next-id counts for one file of an open PR: the lines its patch adds or, when GitHub sent no patch, the
+ * file's full text at the PR head from `readWhole(file)` (see addedIds). A removed file adds nothing. When the read
+ * fails, `onUnread(file)` is called (next-id warns) and nothing is counted for the file.
+ */
+export function addedTextOf(f, readWhole, onUnread = () => {}) {
+  if (typeof f.patch === "string") return f.patch.split("\n").filter((l) => l.startsWith("+")).map((l) => l.slice(1)).join("\n");
+  if (f.status === "removed") return "";
+  const texts = readWhole ? readWhole(f) : null;
+  if (texts && typeof texts.head === "string") return texts.head;
+  onUnread(f);
+  return "";
+}
+
 /** Next free CR or exec ruling id ("CR-246", "CPrivO-62"), from texts of the file that defines it: develop's copy and lines open PRs add to it. */
 export function nextRulingId(kind, texts) {
   if (kind !== "CR" && !EXEC_KINDS.includes(kind)) throw new Error(`nextRulingId: ${kind} is not CR or an exec kind`);
@@ -248,7 +285,7 @@ export function nextApplyFile(texts) {
   return String(max + 1);
 }
 
-export function report({ added, collisions, unchecked, unknown = [] }) {
+export function report({ added, collisions, unchecked, unknown = [], whole = [] }) {
   const out = [];
   const label = { D: "decision", ADR: "ADR", APPLY: "APPLY.md File", BL: "backlog", CR: "CTO ruling", S1: "device row", ...Object.fromEntries(EXEC_KINDS.map((k) => [k, "exec ruling"])) };
   if (!collisions.length) out.push("No id collisions between open PRs or with develop.");
@@ -260,6 +297,7 @@ export function report({ added, collisions, unchecked, unknown = [] }) {
     out.push(`COLLISION ${label[c.kind]} ${c.id}: ${parts.join(" ")}. Renumber all but the first to merge (next free: node scripts/agents/next-id.mjs).`);
   }
   for (const u of unchecked) out.push(`unchecked: #${u.pr} ${u.file} (GitHub sent no patch, usually because the diff is too large)`);
+  for (const w of whole) out.push(`read whole at head: #${w.pr} ${w.file} (GitHub sent no patch, so its ids were read from the file at the PR head against its merge base with develop)`);
   for (const u of unknown) out.push(`unknown: #${u.pr} ${u.file} heads a ruling ${u.prefix}-n, but ${u.prefix} is not in EXEC_KINDS of scripts/agents/id-collisions.mjs, so its ids are not checked`);
   if (added.length) out.push("", "Ids added by open PRs:");
   for (const a of added) out.push(`  #${a.pr} ${a.ids.join(" ")}`);
@@ -274,6 +312,46 @@ function git(root, args) {
   } catch {
     return null;
   }
+}
+
+/** Output of `gh api` with argument list `args` (never a shell string), or null when the call fails. */
+function ghText(args) {
+  try {
+    return execFileSync("gh", ["api", ...args], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] });
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The live reader for a file GitHub sent no patch for: returns (headSha, file) => {head, base} | null, the file's full
+ * text at the PR head and at the merge base of develop and that head (a renamed or copied file is read at its
+ * previous_filename there, an added one is empty there). The raw media type is used because the JSON contents API
+ * stops at 1 MB. Any failed fetch gives null, which the callers report; it never counts as "no ids added".
+ * `fetchText(args)` is injectable so tests stay offline.
+ */
+export function wholeFileReader(repo, fetchText = ghText) {
+  const bases = new Map();
+  const mergeBase = (sha) => {
+    if (!bases.has(sha)) {
+      const out = fetchText([`repos/${repo}/compare/develop...${sha}?per_page=1`, "--jq", ".merge_base_commit.sha"]);
+      const base = out === null ? "" : out.trim();
+      bases.set(sha, /^[0-9a-f]{40}$/.test(base) ? base : null);
+    }
+    return bases.get(sha);
+  };
+  const contents = (path, ref) =>
+    fetchText(["-H", "Accept: application/vnd.github.raw", `repos/${repo}/contents/${path.split("/").map(encodeURIComponent).join("/")}?ref=${ref}`]);
+  return (headSha, f) => {
+    if (!headSha || !f?.filename) return null;
+    const base = mergeBase(headSha);
+    if (!base) return null;
+    const head = contents(f.filename, headSha);
+    if (head === null) return null;
+    const before = f.status === "added" ? "" : contents(f.previous_filename ?? f.filename, base);
+    if (before === null) return null;
+    return { head, base: before };
+  };
 }
 
 /** Develop's files at `ref`; falls back to the working tree when the ref is missing. */
@@ -308,12 +386,15 @@ async function main(argv) {
   const json = argv.includes("--json");
   let develop;
   let prs;
+  let readWhole;
   const fixture = arg("--fixture");
   if (argv.includes("--fixture") && !fixture) throw new Error("--fixture needs a file");
   if (fixture) {
     const fx = JSON.parse(readFileSync(fixture, "utf8"));
     develop = developIds(fx.develop?.files, fx.develop?.adrFiles);
     prs = argv.includes("--all-bases") || !(fx.prs ?? []).some((p) => p.base) ? fx.prs ?? [] : selectPrs(fx.prs);
+    // A fixture PR may carry `whole: {path: {head, base}}` for a file listed without a patch.
+    readWhole = (pr, f) => pr.whole?.[f.filename] ?? null;
   } else {
     const { ROOT, loadRoster, repoSlug, gh, ghAll } = await import("./lib.mjs");
     const repo = repoSlug(loadRoster());
@@ -321,9 +402,12 @@ async function main(argv) {
     develop = developIds(d.files, d.adrFiles);
     const open = ghAll(`/repos/${repo}/pulls?state=open`);
     const parentOf = (pr) => open.find((o) => o.head?.ref === pr.base?.ref && o.number !== pr.number)?.number;
+    const live = wholeFileReader(repo);
+    readWhole = (pr, f) => live(pr.headSha, f);
     prs = (argv.includes("--all-bases") ? open : selectPrs(open)).map((pr) => ({
       number: pr.number,
       title: pr.title,
+      headSha: pr.head?.sha,
       parent: pr.base.ref === "develop" ? undefined : parentOf(pr),
       // A stacked PR's own diff is against a branch that may be far behind develop
       // (#167 lists 1,094 files), so compare its head with develop instead.
@@ -333,7 +417,7 @@ async function main(argv) {
           : gh(`/repos/${repo}/compare/develop...${pr.head.sha}`)?.files ?? [],
     }));
   }
-  const result = findCollisions({ develop, prs });
+  const result = findCollisions({ develop, prs, readWhole });
   const prArg = arg("--pr");
   if (argv.includes("--pr")) {
     const n = Number(prArg);

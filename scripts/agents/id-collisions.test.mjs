@@ -6,7 +6,8 @@ import { readFileSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { addedIds, definedIds, developIds, findCollisions, nextApplyFile, selectPrs, definesIds, report, EXEC_KINDS, KINDS, nextRulingId, unknownExecPrefixes } from "./id-collisions.mjs";
+import { addedIds, definedIds, developIds, findCollisions, nextApplyFile, selectPrs, definesIds, report, EXEC_KINDS, KINDS, nextRulingId, unknownExecPrefixes, wholeFileReader, addedTextOf } from "./id-collisions.mjs";
+import { nextIds } from "./hardening.mjs";
 
 const here = (f) => fileURLToPath(new URL(f, import.meta.url));
 const SCRIPT = here("./id-collisions.mjs");
@@ -348,4 +349,129 @@ test("a joint heading defines every id in its leading list (#2281: CDesO-66 / CP
   assert.equal(definedIds("CPrivO", EXEC, ["### CDesO-66 note: see CPrivO-64 / CPO-1"]).size, 0);
   assert.equal(definedIds("CPrivO", EXEC, ["### CDesO-66 / CPrivO-064 x"]).size, 0);
   assert.equal(definedIds("CPrivO", EXEC, ["### CDesO-66 / CPrivO-64-a x"]).size, 0);
+});
+
+// GitHub sends no patch for a large file: #2228 changes docs/BACKLOG.md (about 2.2 MB) and its files list has
+// "patch": null, so its BL-2251 to BL-2258 were never read and the clash with another open PR was missed.
+const BACKLOG = "docs/BACKLOG.md";
+const BASE_BACKLOG = ["# Backlog", "", "#### BL-2249 Older task [High]", "Depends on BL-2100.", "#### BL-2250 Asha's reminder copy [Low]", ""].join("\n");
+const blHeads = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => `#### BL-${from + i} Follow-up ${i + 1} [Medium]`).join("\n");
+const HEAD_BACKLOG = `${BASE_BACKLOG}\n${blHeads(2251, 2258)}\n`;
+const noPatch = { filename: BACKLOG, status: "modified", patch: null, changes: 513 };
+
+test("#2228: a BACKLOG.md with no patch is read whole at the head, and its BL-2251 clashes with another PR's", () => {
+  const prs = [
+    { number: 2228, title: "docs: backlog follow-ups", files: [noPatch] },
+    { number: 2300, title: "docs: one more task", files: [{ filename: BACKLOG, status: "modified", patch: "@@ -1 +1,2 @@\n+#### BL-2251 Another task [High]" }] },
+  ];
+  const develop = developIds({ [BACKLOG]: BASE_BACKLOG }, []);
+  // Before: no reader, so the file is only listed as unchecked and the clash is missed.
+  const before = findCollisions({ develop, prs });
+  assert.deepEqual(before.collisions, []);
+  assert.deepEqual(before.unchecked, [{ pr: 2228, file: BACKLOG }]);
+  // After: the reader gives the file at the PR head and at its merge base.
+  const asked = [];
+  const readWhole = (pr, f) => (asked.push([pr.number, f.filename]), pr.number === 2228 ? { head: HEAD_BACKLOG, base: BASE_BACKLOG } : null);
+  const r = findCollisions({ develop, prs, readWhole });
+  assert.deepEqual(asked, [[2228, BACKLOG]]);
+  assert.deepEqual(r.collisions, [{ kind: "BL", id: "BL-2251", prs: [2228, 2300], onDevelop: false }]);
+  assert.deepEqual(r.unchecked, []);
+  assert.deepEqual(r.whole, [{ pr: 2228, file: BACKLOG }]);
+  assert.deepEqual(r.added[0].ids, ["BL-2251", "BL-2252", "BL-2253", "BL-2254", "BL-2255", "BL-2256", "BL-2257", "BL-2258"]);
+  const text = report(r);
+  assert.match(text, /COLLISION backlog BL-2251: added by #2228, #2300\./);
+  assert.match(text, /read whole at head: #2228 docs\/BACKLOG\.md/);
+  assert.doesNotMatch(text, /unchecked:/);
+});
+
+test("read whole: an id defined at the merge base and edited at the head is not added; an added file has an empty base", () => {
+  const head = BASE_BACKLOG.replace("#### BL-2250 Asha's reminder copy [Low]", "#### BL-2250 Asha's reminder copy, reworded [High]") + "#### BL-2259 New [Low]\n";
+  const r = addedIds([noPatch], () => ({ head, base: BASE_BACKLOG }));
+  assert.deepEqual([...r.ids.BL], [2259]);
+  assert.deepEqual(r.unchecked, []);
+  assert.deepEqual(r.whole, [BACKLOG]);
+  // A new exec seat inside a file read whole is reported too, but only when the head brings it.
+  const exec = addedIds([{ filename: EXEC, status: "modified" }], () => ({ head: "### CTO-1 New seat\n### CPO-9 x\n", base: "" }));
+  assert.deepEqual([...exec.ids.CPO], [9]);
+  assert.deepEqual(exec.unknown, [{ file: EXEC, prefix: "CTO" }]);
+});
+
+test("read whole: a failed fetch keeps the file unchecked and adds nothing; a removed file is never fetched", () => {
+  let calls = 0;
+  const failing = () => (calls++, null);
+  const r = addedIds([noPatch, { filename: "docs/backlog/old.md", status: "removed" }], failing);
+  assert.equal(calls, 1);
+  assert.deepEqual([...r.ids.BL], []);
+  assert.deepEqual(r.unchecked, [BACKLOG, "docs/backlog/old.md"]);
+  assert.deepEqual(r.whole, []);
+  // Half a read (no base) is a failure too, never a pass.
+  assert.deepEqual(addedIds([noPatch], () => ({ head: HEAD_BACKLOG, base: null })).unchecked, [BACKLOG]);
+  const c = findCollisions({ develop: developIds({}, []), prs: [{ number: 2228, files: [noPatch] }], readWhole: failing });
+  assert.deepEqual(c.unchecked, [{ pr: 2228, file: BACKLOG }]);
+  assert.match(report(c), /unchecked: #2228 docs\/BACKLOG\.md \(GitHub sent no patch/);
+});
+
+test("the live reader asks gh for the merge base and the raw file, as argument arrays, and fails closed", () => {
+  const HEAD = "a".repeat(40);
+  const BASE = "b".repeat(40);
+  const files = { [`${HEAD}:${BACKLOG}`]: HEAD_BACKLOG, [`${BASE}:${BACKLOG}`]: BASE_BACKLOG, [`${BASE}:docs/backlog/old name.md`]: "#### BL-2001 x\n" };
+  const calls = [];
+  const fetchText = (args) => {
+    calls.push(args);
+    assert.ok(Array.isArray(args));
+    if (args[0].includes("/compare/")) return `${BASE}\n`;
+    assert.deepEqual(args.slice(0, 2), ["-H", "Accept: application/vnd.github.raw"]);
+    const m = /^repos\/o\/r\/contents\/(.+)\?ref=([0-9a-f]{40})$/.exec(args[2]);
+    return files[`${m[2]}:${decodeURIComponent(m[1])}`] ?? null;
+  };
+  const read = wholeFileReader("o/r", fetchText);
+  assert.deepEqual(read(HEAD, noPatch), { head: HEAD_BACKLOG, base: BASE_BACKLOG });
+  assert.deepEqual(calls[0], [`repos/o/r/compare/develop...${HEAD}?per_page=1`, "--jq", ".merge_base_commit.sha"]);
+  assert.equal(calls[2][2], `repos/o/r/contents/docs/BACKLOG.md?ref=${BASE}`);
+  // The merge base is fetched once per head.
+  read(HEAD, noPatch);
+  assert.equal(calls.filter((a) => a[0].includes("/compare/")).length, 1);
+  // A renamed file is read at its old path at the base; an added one has an empty base.
+  files[`${HEAD}:docs/backlog/new.md`] = "#### BL-2001 x\n#### BL-2002 y\n";
+  assert.deepEqual(read(HEAD, { filename: "docs/backlog/new.md", status: "renamed", previous_filename: "docs/backlog/old name.md" }), { head: files[`${HEAD}:docs/backlog/new.md`], base: "#### BL-2001 x\n" });
+  assert.ok(calls.some((a) => a[2] === `repos/o/r/contents/docs/backlog/old%20name.md?ref=${BASE}`));
+  assert.deepEqual(read(HEAD, { filename: "docs/backlog/new.md", status: "added" }), { head: files[`${HEAD}:docs/backlog/new.md`], base: "" });
+  // Any failure is null: the head file is missing, the base file is missing, or the merge base cannot be read.
+  assert.equal(read(HEAD, { filename: "docs/DECISIONS.md", status: "modified" }), null);
+  assert.equal(read(HEAD, { filename: "docs/backlog/new.md", status: "modified" }), null);
+  assert.equal(wholeFileReader("o/r", () => null)(HEAD, noPatch), null);
+  assert.equal(wholeFileReader("o/r", () => "not a sha\n")(HEAD, noPatch), null);
+  assert.equal(read(undefined, noPatch), null);
+});
+
+test("next-id counts ids read whole at a PR head, and a file it cannot read is named, not silently skipped", () => {
+  assert.equal(nextIds([BASE_BACKLOG]).BL, "BL-2251");
+  // Today's path: no patch, so nothing is counted and next-id would hand out BL-2251 again.
+  assert.equal(addedTextOf(noPatch, undefined), "");
+  const counted = addedTextOf(noPatch, () => ({ head: HEAD_BACKLOG, base: BASE_BACKLOG }));
+  assert.equal(nextIds([BASE_BACKLOG, counted]).BL, "BL-2259");
+  // A patch still counts only its added lines.
+  assert.equal(addedTextOf({ filename: BACKLOG, patch: "-#### BL-2300 gone\n+#### BL-2260 x" }, () => assert.fail("a patch is enough")), "#### BL-2260 x");
+  const unread = [];
+  assert.equal(addedTextOf(noPatch, () => null, (f) => unread.push(f.filename)), "");
+  assert.deepEqual(unread, [BACKLOG]);
+  assert.equal(addedTextOf({ filename: BACKLOG, status: "removed" }, () => assert.fail("a removed file is not fetched")), "");
+  assert.equal(nextRulingId("CR", ["### CR-47 x\n", addedTextOf({ filename: RULINGS, status: "modified" }, () => ({ head: "### CR-47 x\n### CR-260 y\n", base: "### CR-47 x\n" }))]), "CR-261");
+});
+
+test("reading a 2.2 MB BACKLOG.md whole stays fast", () => {
+  const lines = [];
+  for (let i = 1, size = 0; size < 2.3e6 && i < 9000; i++) {
+    const block = [`#### BL-${i} Task ${i} for the Asha family's book [Medium]`, "", `Depends on BL-${Math.max(1, i - 1)} and D-101. ${"Plain words about the task. ".repeat(8)}`, "| a | b |", ""];
+    lines.push(...block);
+    size += block.join("\n").length + 1;
+  }
+  const base = lines.join("\n");
+  const head = `${base}\n${blHeads(9001, 9008)}\n`;
+  assert.ok(base.length > 2.2e6);
+  const t0 = performance.now();
+  const r = addedIds([noPatch], () => ({ head, base }));
+  const ms = performance.now() - t0;
+  assert.deepEqual([...r.ids.BL], [9001, 9002, 9003, 9004, 9005, 9006, 9007, 9008]);
+  assert.ok(ms < 2000, `took ${ms.toFixed(0)} ms`);
 });
