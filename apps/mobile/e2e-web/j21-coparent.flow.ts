@@ -94,11 +94,13 @@ test('[J21] invitee: "I was invited", a generic landing before sign-in, then ask
   await btn(app, 'Close').click();
   await expect(app.getByRole('heading', { name: authCopy.newPhone.slowTitle })).toBeVisible({ timeout: 15_000 });
   await expect(app.getByTestId('newPhone.tryAgain')).toBeVisible();
+  await expect(app.getByTestId('newPhone.tryAnother')).toBeVisible();
   await expect(btn(app, 'Begin the book')).toHaveCount(0);
-  await expect(app.getByRole('heading', { name: 'No book here yet' })).toHaveCount(0);
+  await expect(app.getByRole('heading', { name: authCopy.consent.noBook.title })).toHaveCount(0);
+  await expect(app.getByTestId('newPhone.startBook')).toHaveCount(0);
   // J21g takes ids 6 and 7 (the P8b critics cite them), so this step takes the next free id.
   const stepClosed = journey(record, 'J21', 'co-parent-sharing', 8, 'J21-05');
-  await stepClosed('unhappy', 'Closed before the book came, sync held', 'The joined sheet closes onto the wait a signed-in phone with no book shows while its account\'s book comes down (NX-36-S17). The account was asked again after the join (BL-2159), so this is never "No book here yet", and there is no child step and no "Begin the book": no second book. Here sync cannot bring the book, so there is no dead end: the screen says the book is taking a while and offers Try again (a new question and a sync) and Try another way. While sync runs it is "Opening your book" for up to 10 s (J21i, J21j); once the book is here, the route hands over to the Book (J21h).');
+  await stepClosed('unhappy', 'Closed before the book came, sync held', 'The joined sheet closes onto the wait a signed-in phone with no book shows while its account\'s book comes down (NX-36-S17). The account was asked again after the join (BL-2159), so this is never "No book here yet", and there is no child step and no "Begin the book": no second book. Here sync cannot bring the book, so there is no dead end: the screen says the book is taking a while and offers Try again (a new question and a sync) and Try another way. While sync runs it is "Opening your book" for up to 10 s (J21i, J21j); a Try again that finds the book hands over to the Book (J21j).');
 });
 
 /** Asha's book as sync_pull sends it to the joined parent (Papa). */
@@ -157,18 +159,22 @@ async function joinWhileSyncRuns(app: Page, server: { hasBook: boolean }) {
   return m;
 }
 
-test('[J21i] invitee: Close before the book arrives while sync runs: "Opening your book", with no "Begin the book" and no "No book here yet"', async ({ app }) => {
+test('[J21i] invitee: Close before the book arrives while sync runs: "Opening your book", with no "Begin the book" and no "No book here yet"', async ({ app, record }) => {
   await joinWhileSyncRuns(app, { hasBook: false });
   await btn(app, 'Close').click();
   await expect(app.getByRole('heading', { name: authCopy.newPhone.loading })).toBeVisible();
   // The account has said it holds the joined book, so the screen may say the letters are coming.
   await expect(app.getByText(authCopy.newPhone.loadingBody)).toBeVisible();
   await expect(btn(app, 'Begin the book')).toHaveCount(0);
-  await expect(app.getByRole('heading', { name: 'No book here yet' })).toHaveCount(0);
+  await expect(app.getByRole('heading', { name: authCopy.consent.noBook.title })).toHaveCount(0);
+  await expect(app.getByTestId('newPhone.startBook')).toHaveCount(0);
   await expect(app.getByTestId('newPhone.tryAgain')).toHaveCount(0);
+  // BL-481 group 1 (CR-171): the joiner's wait gets its own step. J21-50 on, clear of J21k's 40s.
+  const step = journey(record, 'J21', 'co-parent-sharing', 50, 'J21-05');
+  await step('happy', 'Closed before the book came, sync running', 'The joined sheet closes onto the signed-in phone\'s own wait for its account\'s book (NX-36-S17 state A). The account was asked again after the join (BL-2159), so it knows the book is there and says the letters are coming. No "No book here yet", no "Start a book", no "Begin the book" and no Try again: no second book. It lasts up to 10 s while sync brings the book (J21j covers the slow screen and the hand-over).');
 });
 
-test('[J21j] invitee: the wait for a joined book runs out at 10 s ("taking a while", Try again), and a Try again that finds the book hands over to the Book', async ({ app }) => {
+test('[J21j] invitee: the wait for a joined book runs out at 10 s ("taking a while", Try again), and a Try again that finds the book hands over to the Book', async ({ app, record }) => {
   // The page's clock is ours, so 10 s pass in a moment (NX-36-S17 D5; lib/first-run/new-phone.logic.ts OPENING_WAIT_MS).
   await app.clock.install();
   const server = { hasBook: false };
@@ -186,14 +192,20 @@ test('[J21j] invitee: the wait for a joined book runs out at 10 s ("taking a whi
   await app.clock.fastForward(11_000);
   await expect(slow).toBeVisible();
   await expect(retry).toBeVisible();
+  await expect(app.getByTestId('newPhone.tryAnother')).toBeVisible();
   await expect(btn(app, 'Begin the book')).toHaveCount(0);
-  await expect(app.getByRole('heading', { name: 'No book here yet' })).toHaveCount(0);
+  await expect(app.getByRole('heading', { name: authCopy.consent.noBook.title })).toHaveCount(0);
+  await expect(app.getByTestId('newPhone.startBook')).toHaveCount(0);
+  // BL-481 group 1 (CR-171): recorded after the checks, so the screenshot matches the words.
+  const step = journey(record, 'J21', 'co-parent-sharing', 52, 'J21-50');
+  await step('unhappy', 'The joined book is taking a while', 'Ten seconds from the join and the book has not come (NX-36-S17 state C, D5). The screen says so and offers Try again (a new question and a sync) and Try another way. Still no "No book here yet", no "Start a book" and no "Begin the book".');
 
   // The book is on the server now: Try again asks again and nudges the pull, the book lands, and the route hands over to the Book.
   server.hasBook = true;
   await retry.click();
   await expect(app).toHaveURL(/\/book/, { timeout: 15_000 });
   await expect(app.getByText(`${CHILD}'s book`).first()).toBeVisible();
+  await step('happy', 'The joined book, here after Try again', 'Try again asked the account again and nudged the pull; the book came down, and the route handed over to the Book under the child\'s name. Nothing was typed and no second book was made.');
 });
 
 test('[J21e] invitee: a typed code is not read, and the link still works', async ({ app }) => {
