@@ -1764,3 +1764,22 @@ Way back: revert the commit.
 - Door: two-way.
 - Way back: revert the PR.
 - Revisit when: a web build ships to users. Karma
+
+### CR-246 The release path after the audit of 4 Dec 2026: what is ready, what is ruled, what stays physical (4 Dec 2026, Karma; Claude role, no counsel)
+- Verdict: RULED. Founder-only: only the physical acts in `docs/release/FOUNDER_QUEUE.md`. Signed: Karma.
+- Question: a read-only audit (`/tmp/release-audit-2026-12-04.md`, develop at `aed600228`) found the store build cannot be submitted today and listed thirteen gaps. Which are ruled, and which rows go to agents now?
+- Ruling:
+  1. Ready for agents today: BL-1446 (words approved, CDesO-17 and CPO-85), BL-1945 (wire shape known), BL-551 (Done-when added in the row), BL-1993 (the read is on record, CLO-29, CCO-23, CR-190, CR-192). BL-559's first-sign-in half is built and its status says partly done; the signed-in Erase everything half (F17-REQ-026) is not built.
+  2. The 0.9.0 test texts never go to production (CR-191); G7 and queue row 6 are superseded in the queue. Only 1.0.0 rows, each file read by the exec team, with SQL built from the published bytes.
+  3. The cut is stale (about 689 commits and three migrations missing from `main`, counts from the audit, not checked in the repo). A second release PR from `develop` into `main` (merge commit) comes after BL-551, BL-1945 and BL-1446 merge, then `release/1.0` is rebuilt from `main`. Karma does the GitHub writes under CR-176 item 5. BL-958 leaves BL-1871's dependencies (its remainder is not a cut item).
+  4. D-158 against D-170 item 4 and CR-214: this is read as all gates close before Submit; the App Store version is set to manual release so approval alone cannot turn sign-up on. A reading, not a change of D-158; the founder can say otherwise.
+  5. BL-977 remainder: the D7 server purge of a let-go held draft gates 1.0 (CLO-29: a held draft can reach the server); the card's `sync` report does not. BL-1871 keeps BL-977 in its dependencies until the purge half is done; the report half is split out when product next edits the row.
+  6. D-170 item 4 (the founder's words) lists PostHog and BL-1886 as missing before public sign-up. Production analytics stays off (CR-186, CR-188), so this is read as gating the day analytics turns on, not sign-up (CR-189). A reading, not a change of D-170; the founder can say otherwise.
+  7. CR-189's store-cut gates (8-digit codes, the 24-hour half of BL-581, BL-587) become queue rows or product follow-ups. BL-583, the 24-hour half of BL-581 and BL-587 still gate the cut, as CR-189 says. The codes and the geo load are added to the founder queue now; product rewrites the stale `deferred` statuses of BL-581, BL-587 and BL-577 in the next backlog sync.
+  8. Policy numbers are the published 1.0.0 numbers (`docs/legal/POLICY_VERSIONING.md` 2.4). PR #1782 (3.1.0, 4.2.0, 2.3.0) is not merged as it stands; a legal agent reconciles or closes it with the exec read recorded.
+  9. The mailbox and legal name (BL-367) get a queue row; the 1.0 build ships without the two-parent surface, which stays closed by the FR-POL-04 test until the safety-removal runbook is approved (consistent with D-126 and D-161).
+- Why: the audit read the repo, the rulings and the REST API; each ruling follows a ruling already on record (CR-186, 187, 188, 189, 190, 191, 192, 214; CLO-29; CCO-23; D-161; D-168; D-170).
+- Not verified: the audit file is a session scratch file, not in the repo; everything hosted or external (Environments and reviewers, applied migrations, Apple, DNS, Resend, Expo, `release:ready`, preflight, any `npm test` result). The audit ran no build or test.
+- Door: two-way for statuses and the manual-release setting; one-way for published policy rows and the public address.
+- Revisit when: the second release PR is ready, the founder replies on D-158, or the hosted state is read.
+Karma
