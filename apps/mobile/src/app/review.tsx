@@ -130,7 +130,7 @@ import { billingCopy } from '@scribe/content';
 import { childIndexOf, fromReminderWithin2h, promptKindOf, track, trackLetterSaved, trackMachineEditsRejected, wordCountOf } from '@/lib/analytics/track';
 import { setAudioMode } from '@/lib/audio-mode';
 import { consumeKeep, peekKeep } from '@/lib/capture/keep-intent';
-import { mountReview, restoreApplied, reviewWriter, withoutPutBack, wordsBase } from '@/lib/capture/review-persist.logic';
+import { TYPED_WRITE_DEBOUNCE_MS, mountReview, restoreApplied, reviewWriter, withoutPutBack, wordsBase } from '@/lib/capture/review-persist.logic';
 import { ensureAudioHash, finishingTake, isFinishing } from '@/lib/capture/recorder';
 import { brand } from '@scribe/brand';
 import { copy, fill, pendingCopy, plural } from '@/lib/copy';
@@ -283,7 +283,8 @@ export default function Review() {
   // How many fixes the machine proposed for this letter (the view control and the zero wordings read it).
   const [proposed, setProposed] = useState(0);
   const [editing, setEditing] = useState(false);
-  // Close found words on screen that could not be written to the draft (BL-377): Review stays, and says so.
+  // Close found words, put-backs or the view on screen that could not be written to the draft (BL-377, BL-2374): Review
+  // stays, and says so.
   const [notSaved, setNotSaved] = useState(false);
   const [userText, setUserText] = useState<string | null>(mounted.userText);
   const [wordsArrived, setWordsArrived] = useState(false);
@@ -333,12 +334,15 @@ export default function Review() {
   // at most 300 ms after the first change, however long the editing goes on (F04-REQ-011, F06-REQ-036), and at once
   // when the app leaves the foreground, at Done and at Close.
   // Sample words (development builds) are never saved, so nothing is stored for them either.
+  // A write that threw keeps what it carried (words, put-backs, the view) waiting for the next change, Done or Close
+  // (BL-377, BL-2374). The last argument runs only when a later write leaves nothing waiting after such a throw: a "Not
+  // saved yet" from an earlier Close goes then, as Write's goes at its next good save. Ordinary saving never calls it.
   const persist = useRef({ base: wordsBase(raw), on: !!draftId && !later && !isSample });
   persist.current = { base: wordsBase(raw), on: !!draftId && !later && !isSample };
   const [writer] = useState(() =>
     reviewWriter((patch) => {
       if (draftId && persist.current.on) setDraftReview(draftId, persist.current.base, patch);
-    }),
+    }, TYPED_WRITE_DEBOUNCE_MS, undefined, () => setNotSaved(false)),
   );
   useEffect(() => {
     const sub = AppState.addEventListener('change', (s) => {
@@ -360,10 +364,11 @@ export default function Review() {
   useEffect(() => {
     if (!editing && writer.flush()) setNotSaved(false);
   }, [editing, writer]);
-  // Close (and Android's back, which is Close) writes the person's words first and leaves only once nothing waits. Words
-  // that could not be written keep Review open and "Not saved yet" says so, as on Write (BL-377): the next Close, Done
-  // or change writes them again. Every edit is on the draft within 300 ms, so in every other case Close just leaves.
-  // Held (true) when the words on screen are still not on the draft after writing them now.
+  // Close (and Android's back, which is Close) writes the person's words, put-backs and view first and leaves only once
+  // nothing waits. What could not be written keeps Review open and "Not saved yet" says so, as on Write (BL-377,
+  // BL-2374): a lost put-back would bring the machine's fix back over the person's choice on reopen. The next Close,
+  // Done or change writes it again. Every change is on the draft within 300 ms, so in every other case Close just leaves.
+  // Held (true) when what is on screen is still not on the draft after writing it now.
   const holdUnsaved = useCallback(() => {
     if (writer.flush()) return false;
     setNotSaved(true);
@@ -1074,7 +1079,7 @@ export default function Review() {
           ) : null
         }
       />
-      {/* Close found the person's words not yet on this phone (BL-377): Review stayed, and says so in Write's words. */}
+      {/* Close found the person's choices not yet on this phone (BL-377, BL-2374): Review stayed, and says so in Write's words. */}
       {notSaved ? (
         <View className="flex-row items-center gap-1.5 px-5 pb-1" accessibilityLiveRegion="polite" testID="review.notSaved">
           <WarningCircleIcon size={14} color={c.textMuted} weight="bold" />
