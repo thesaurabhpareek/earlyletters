@@ -8,13 +8,12 @@
  * - the budget cap (60 in total, plan notices first) holds whatever the gap;
  * - a new letter restarts the count from day 0, with the cadence on days 1 to 7 and one a week after.
  * The planner is read only here. The last three cases pin the BL-428 row's remainder: the true horizon (day 35 from the
- * anchor, not 3 weeks from now), that an app open alone restarts nothing, and the line on the Reminders page that says so.
+ * anchor, not 3 weeks from now), that an app open alone restarts nothing, and the line under the Reminders switch that says so.
  * Fixtures: the fictional family Asha, with Avi.
  */
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { reminderCopy } from '@scribe/content';
 import { describe, expect, it } from 'vitest';
+import { switchFooter } from '../src/components/settings/reminders.logic';
 import { budgetedSlots, PLAN_MAX, TOTAL_MAX } from '../src/lib/reminders/budget';
 import { BACKOFF_LAST_DAY, DEFAULT_PREFS, planReminders, type PlanInput, type PlannedNotification, type PlannerChild, type ReminderPrefs } from '../src/lib/reminders/planner';
 import { addDays, dayNumber, isoDate, parseIsoDate, zonedToEpoch } from '../src/lib/reminders/tz';
@@ -178,17 +177,17 @@ describe('[BL-428] a long absence: the plan made on return', () => {
     expect(plan({ anchorAt: NOW, lastSaveAt: at(day(TODAY, -36), 19) }).some((n) => n.kind === 'evening')).toBe(true);
   });
 
-  it('BL-428: the Reminders page states the absence behaviour, in words that match the planner', () => {
+  it('BL-428: the Reminders page states the absence behaviour, without counting the gap (CDesO-29)', () => {
     const line = reminderCopy.settings.absenceHelp;
-    // "5 weeks" is day 35; the line names a new letter as the restart and promises no catch-up.
-    expect(BACKOFF_LAST_DAY).toBe(35);
-    expect(line).toContain(`${BACKOFF_LAST_DAY / 7} weeks`);
-    expect(line).toMatch(/new letter/);
-    expect(line).toMatch(/next letter starts them again/);
+    // The ruled words: the back-off is said, but no number of days or weeks (WRITING-GUIDE section 6, WORDS.md section 4).
+    expect(line).toBe('Reminders ease off by themselves after a few weeks, and start again when you save a letter.');
+    expect(line).not.toMatch(/\d/);
     expect(line).not.toMatch(/\bopen/i); // an app open alone does not restart them, so the line must not say it does
-    // Source check (not a render): the page draws it as the footer of the "How often" section, shown while reminders
-    // are on. It does not prove the footer on a phone.
-    const page = readFileSync(join(__dirname, '../src/app/settings/reminders.tsx'), 'utf8');
-    expect(page).toMatch(/<ListSection title=\{s\.howOftenTitle\} footer=\{s\.absenceHelp\}>/);
+    // "A few weeks" is the planner's day 35, and saving a letter moves the anchor (the restart case above).
+    expect(BACKOFF_LAST_DAY).toBe(35);
+    // Drawn in the on-state footer under the switch, after "Changes save as you go."; not shown while the switch is off.
+    expect(switchFooter(true)).toBe(`${reminderCopy.settings.savesAsYouGo} ${line}`);
+    expect(switchFooter(false)).not.toContain(line);
   });
+
 });

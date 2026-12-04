@@ -261,8 +261,7 @@ export default function Reminders() {
             )}
           </View>
 
-          {/* BL-428: the long-absence back-off, stated once under the cadence (planner.ts BACKOFF_LAST_DAY). */}
-          <ListSection title={s.howOftenTitle} footer={s.absenceHelp}>
+          <ListSection title={s.howOftenTitle}>
             <ChoiceGroup label={s.howOftenTitle} layout="list" options={cadenceOptions} value={cadence} onChange={(v) => update({ cadence: v })} />
           </ListSection>
 

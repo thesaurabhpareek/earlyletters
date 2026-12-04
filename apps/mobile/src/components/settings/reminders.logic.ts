@@ -92,11 +92,12 @@ export function weekdayOfIso(date: string): number {
  * The footer under the switch. Off: the explanation, as wireframed (reminders-settings.md 4, OFF): what a reminder is
  * (`settings.reminders.help`), then the two reassurance lines. It is drawn whenever the switch is off, before any tap,
  * so the iOS alert that follows a tap is never the first word (CCO-10; LEGAL-REQ-007 "after an in-app explanation").
- * On: "Changes save as you go." (iOS settings save on change; there is no Save button).
+ * On: "Changes save as you go." (iOS settings save on change; there is no Save button), then the long-absence line
+ * (BL-428, CDesO-29: muted, below it, in the same footer).
  */
 export function switchFooter(on: boolean): string {
   const p = reminderCopy.priming;
-  return on ? reminderCopy.settings.savesAsYouGo : `${en.settings.reminders.help} ${p.quietLine} ${p.privacyLine}`;
+  return on ? `${reminderCopy.settings.savesAsYouGo} ${reminderCopy.settings.absenceHelp}` : `${en.settings.reminders.help} ${p.quietLine} ${p.privacyLine}`;
 }
 
 /**

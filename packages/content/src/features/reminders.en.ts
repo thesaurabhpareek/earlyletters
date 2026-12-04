@@ -65,10 +65,10 @@ export const reminderCopy = {
     // "Message", never "note", for what the app sends (BRAND.md glossary).
     monthNotesLabel: 'Month and birthday messages',
     monthNotesHelp: 'A short message on the day a new month begins in each book, and on birthdays.',
-    // PROPOSED words (BL-428), pending the CPO word approval: the long-absence back-off stated on the page (NS-13 section
-    // 3a). Evening, month and birthday messages stop after day 35 from the newest letter or from turning reminders on;
-    // opening the app alone does not restart them. "5 weeks" is BACKOFF_LAST_DAY (35) in planner.ts, pinned by a test.
-    absenceHelp: 'After 5 weeks with no new letter, these reminders stop. Your next letter starts them again.',
+    // PROPOSED words, held for the content owner's word approval (BL-428; ruling CDesO-29, as written there). The
+    // long-absence back-off (NS-13 section 3a, planner.ts BACKOFF_LAST_DAY) stated without counting the gap: no number
+    // of days or weeks (WRITING-GUIDE section 6; WORDS.md section 4). Drawn after savesAsYouGo in the on-state footer.
+    absenceHelp: 'Reminders ease off by themselves after a few weeks, and start again when you save a letter.',
     namesHelpOff: 'Notifications leave child names off the lock screen.',
     namesHelpOn: 'Notifications can show names on the lock screen.',
     deniedTitle: 'Notifications are off',
