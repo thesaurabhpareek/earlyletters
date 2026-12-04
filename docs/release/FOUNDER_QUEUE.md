@@ -12,7 +12,7 @@
 > - After the build that carries 8-digit codes ships: in the Supabase dashboard, Authentication, set Email OTP length to 8, on staging and on production the same day.
 > - After the build that carries 8-digit codes ships: in the Supabase dashboard, Authentication, set token verifications to 15 per 5 minutes, on staging and on production the same day.
 > - Read both Authentication settings back in the Supabase dashboard and tell Karma the numbers. Karma dates them in `docs/ops/AUTH_SETUP.md` section 2, which unblocks the HOLD PR for `config.toml` (CR-189 condition 3).
-> - After File 53 (the unconfirmed-account sweep) is applied and `purge-worker` is redeployed: read one daily run's `unconfirmed_sweep` counts (found, held) and tell Karma.
+> - After the migration `20261204120000_ops_unconfirmed_accounts.sql` (the unconfirmed-account sweep) is applied and `purge-worker` is redeployed: read one daily run's `unconfirmed_sweep` counts (found, held) and tell Karma.
 > - After Karma has seen those counts: set the function secret `UNCONFIRMED_SWEEP` to `delete` in the Supabase dashboard. This gates the store cut (CR-189).
 > - Apply the BL-525 migration (PR #1638) to the hosted project through the CI tag run (D-041).
 > - Click Review deployments and Approve on the staging deployment in the Environment (GitHub, Actions, Deploy database run), after the staging read-back above, so staging catches up.
