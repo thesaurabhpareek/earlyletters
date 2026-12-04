@@ -9,9 +9,10 @@
  *    say "Asha") writes nothing to console, stdout or stderr that holds the child's name or any letter's or draft's
  *    words. Before this, only the web journeys' canary (e2e-web, BL-415) watched this read, and they are skipped
  *    in CI. The app has no logger module of its own: its log lines go to console (lib/resilience/global-errors.ts),
- *    so console at every level plus stdout and stderr are the sinks, hooked here as test/support/media-log-canary.ts
- *    hooks them (that harness is not imported: test/media-switches.test.ts allows one importer, because it names
- *    the media switches) and matched by the repo's rules (e2e-web/support/log-canary.ts).
+ *    so every console method (dir, dirxml and table too) plus stdout and stderr are the sinks, hooked here much as
+ *    test/support/media-log-canary.ts hooks them (that harness is not imported: test/media-switches.test.ts allows
+ *    one importer, because it names the media switches) and matched by the repo's rules (e2e-web/support/log-canary.ts),
+ *    plus any 16-character run of a letter's or draft's words with the name taken out.
  *
  * Only Date is faked, on a fixed local noon, so the day never turns over mid-test in any time zone.
  */
@@ -36,6 +37,9 @@ const ASHA = 'child-asha';
 /** Local noon on 20 November 2026 (the local-time constructor, as todayISO reads local time). */
 const MARK_DAY = new Date(2026, 10, 20, 12, 0, 0);
 const NEXT_DAY = new Date(2026, 10, 21, 12, 0, 0);
+/** The canary's own marked day and the day after, apart from the pin's, so either describe can run first. */
+const CANARY_DAY = new Date(2026, 10, 22, 12, 0, 0);
+const CANARY_NEXT = new Date(2026, 10, 23, 12, 0, 0);
 
 /** Letters inside "A month ago" (28 to 35 days before MARK_DAY), so the room reads them and holds their words. */
 const LETTER_TEXTS = [
@@ -47,14 +51,17 @@ const DRAFT_TEXT = 'Asha counted the ducks twice and got a new number each time.
 
 const f = fixture();
 
-/** Every console level, stdout and stderr, recorded as text (objects walked to any depth). `restore()` in afterEach. */
+/** Every console method (dir, dirxml, table, assert, count and the rest, not a fixed list), stdout and stderr. */
+const CONSOLE_METHODS = (Object.keys(console) as (keyof Console)[]).filter((m) => m !== 'Console' && typeof console[m] === 'function');
+
+/** Every console method, stdout and stderr, recorded as text (objects walked to any depth). `restore()` in afterEach. */
 class LogSinks {
   readonly logs: string[] = [];
   private restores: (() => void)[] = [];
   install(): this {
     const text = (a: unknown) => (typeof a === 'string' ? a : a instanceof Uint8Array ? Buffer.from(a).toString('utf8') : inspect(a, { depth: null, breakLength: Infinity, maxStringLength: null, maxArrayLength: null }));
-    for (const m of ['log', 'info', 'warn', 'error', 'debug', 'trace'] as const) {
-      const spy = vi.spyOn(console, m).mockImplementation((...args: unknown[]) => void this.logs.push(args.map(text).join(' ')));
+    for (const m of CONSOLE_METHODS) {
+      const spy = vi.spyOn(console, m as 'log').mockImplementation((...args: unknown[]) => void this.logs.push(args.map(text).join(' ')));
       this.restores.push(() => spy.mockRestore());
     }
     for (const stream of [process.stdout, process.stderr]) {
@@ -131,10 +138,16 @@ describe('[BL-2378] readRoom logs no child name and no letter words (unit-level 
   const leaksIn = (logs: readonly string[]) => {
     const typed = words.map((w) => runtimeFixture(w)).filter((w): w is string => w !== null);
     const byRule = findLeaks(logs, typed).map((l) => `${l.label}@line${l.line}`);
-    const all = logs.join('\n').toLowerCase();
-    // The words with the name taken out, too: a log of a letter's words without the name is still a leak.
+    const all = logs.join('\n').toLowerCase().replace(/\s+/g, ' ');
+    // Any run of WINDOW characters of a letter's or draft's words, with the name taken out, is a leak too: a log of
+    // part of a letter without the name still carries the letter.
+    const WINDOW = 16;
     const plain = words
-      .map((w, i) => (all.includes(w.replace(CHILD_NAME, '').replace(/^[\s,]+/, '').toLowerCase()) ? `words:${i}` : null))
+      .map((w, i) => {
+        const bare = w.replace(CHILD_NAME, '').replace(/^[\s,]+/, '').toLowerCase();
+        for (let at = 0; at + WINDOW <= bare.length; at++) if (all.includes(bare.slice(at, at + WINDOW))) return `words:${i}`;
+        return null;
+      })
       .filter((x) => x !== null);
     return [...byRule, ...plain];
   };
@@ -151,13 +164,30 @@ describe('[BL-2378] readRoom logs no child name and no letter words (unit-level 
     expect(leaksIn(sinks.logs)).toEqual(['child-name@line0', 'child-name@line1', 'words:1', 'words:2']);
   });
 
+  it('[BL-2378] every console method is hooked: a name or a slice of a letter planted through each one is found', () => {
+    expect(CONSOLE_METHODS).toEqual(expect.arrayContaining(['log', 'info', 'warn', 'error', 'debug', 'trace', 'dir', 'dirxml', 'table', 'assert', 'count', 'group', 'timeLog']));
+    for (const m of CONSOLE_METHODS) {
+      sinks.install();
+      (console[m] as (...a: unknown[]) => void)(`room for ${CHILD_NAME}`);
+      (console[m] as (...a: unknown[]) => void)(LETTER_TEXTS[0].slice(20, 44));
+      sinks.restore();
+      expect(leaksIn(sinks.logs), m).toEqual(['child-name@line0', 'words:0']);
+      sinks = new LogSinks();
+    }
+  });
+
   it('[BL-2378] a room read with the name, letters, a draft and a quiet-day mark writes none of them to any log', () => {
+    // Its own quiet-day mark on its own day, so this test leans on no other test and no other test on it.
+    vi.setSystemTime(CANARY_DAY);
+    expect(tapNotMuchToday().kind).toBe('quietDay');
     sinks.install();
     const room = readRoom();
-    vi.setSystemTime(NEXT_DAY);
+    vi.setSystemTime(CANARY_NEXT);
     const next = readRoom();
     vi.setSystemTime(MARK_DAY);
     sinks.restore();
+
+    expect(room.markToday).toBe(true);
 
     // The reads held every secret the canary looks for, so a leak was possible.
     expect(room.family?.childName).toBe(CHILD_NAME);
