@@ -30,13 +30,13 @@ Place: Settings > Legal, after Privacy Policy and before Licenses (`compliance-r
 
 ## 4. The statement (PROPOSED, for the CLO and counsel)
 
-Square brackets mark a fact nobody has checked yet. Each one has to be filled from evidence, or the sentence comes out, before the page is published.
+Square brackets mark a fact nobody has checked yet, or a promise nobody has decided. Each one has to be filled from evidence or a decision, or the sentence comes out, before the page is published. The only unbracketed claims are the WCAG 2.2 AA goal (LEGAL-REQ-051 sets it as a requirement, so the page says goal, not result) and the contact route (built).
 
 > **Accessibility**
 >
-> We want everyone in a family to be able to keep letters with {brand.name}, including people who use a screen reader, large text or a switch.
+> We want everyone in a family to be able to keep letters with {brand.name}, including people who use a screen reader or large text [or a switch: only once a device pass with Switch Control shows it works].
 >
-> **What we aim for.** We design and test the app, this website and our emails against the Web Content Accessibility Guidelines (WCAG) 2.2 at level AA. On iPhone we support VoiceOver, Voice Control and text sizes up to the largest accessibility size, and we follow Reduce Motion.
+> **What we aim for.** Our goal for the app, this website and our emails is the Web Content Accessibility Guidelines (WCAG) 2.2 at level AA. [On iPhone the app works with VoiceOver, Voice Control and text sizes up to the largest accessibility size, and follows Reduce Motion: each feature named only once a device pass shows it.] [We test against that goal: only once the checks under How we check run.]
 >
 > **What we know is not there yet.**
 > [Known gap 1: the app works in portrait only. Kept or removed by the RT-A11Y-17 decision.]
@@ -44,7 +44,7 @@ Square brackets mark a fact nobody has checked yet. Each one has to be filled fr
 >
 > **How we check.** [Automated checks run on every change to the app and the website. A person goes through the app with VoiceOver before each release. An outside audit once a year, from the first audit's date.]
 >
-> **Tell us.** If something is hard to use, write to us from Settings > Help in the app, or from the support page on this website. A person reads every message, and we reply.
+> **Tell us.** If something is hard to use, write to us from Settings > Help in the app, or from the support page on this website. [A person reads every message, and we reply: a promise the CLO keeps or removes.]
 >
 > Last reviewed: [date].
 
@@ -54,6 +54,7 @@ Square brackets mark a fact nobody has checked yet. Each one has to be filled fr
 |---|---|---|
 | WCAG 2.2 AA for app, website, legal pages, paywall and emails | LEGAL-REQ-051 (P0); CR-070 | Target in requirements. Not yet shown on a device: `docs/design/A11Y-AND-TYPE-AUDIT-20nov.md` says "No screen was seen on a phone and VoiceOver was not run." |
 | VoiceOver, Dynamic Type to AX5, Reduce Motion | LEGAL-REQ-051; NS-33 accessibility floor; TDD 09 | Built to as design rules; device pass pending. |
+| Switch users | No source | Bracketed. Needs a device pass with Switch Control before the statement names it. |
 | Voice Control | A11Y audit section 1 ("A control's accessible name is its visible label (WCAG 2.5.3, Voice Control)") | Design rule. Needs a device check before the statement names it. |
 | Portrait only | `docs/qa/RELEASE_TEST_PLAN.md` RT-A11Y-17 | Open founder and counsel decision: list it as a known gap, or support landscape. |
 | Automated checks, a VoiceOver script each release, a yearly outside audit | LEGAL-REQ-051 | Required, not all running. The bracketed sentence stays out until each one runs. |
