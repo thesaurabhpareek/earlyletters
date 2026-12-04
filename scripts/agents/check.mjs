@@ -34,7 +34,9 @@ export const STATUS_BASELINE = new Map([
  * The dispatcher reads `task.status`, the text up to the first space or "(" (lib.mjs), so a listed
  * value with punctuation glued to it ("ready, once X", "done;", "blocked:", "done/x", a zero-width
  * space) reads as "ready," or "done;" and matches nothing either: that fails too, and the message
- * says what to write. For "partly done" the dispatcher reads "partly", its first word, which is right.
+ * says what to write (hint). For "partly done" the dispatcher reads "partly", its first word, which
+ * is right. Every field copied from the backlog into a message goes through echo(): printable ASCII,
+ * at most ECHO_MAX characters.
  */
 export function checkStatuses(tasks, baseline = STATUS_BASELINE) {
   const errors = [];
@@ -51,15 +53,15 @@ export function checkStatuses(tasks, baseline = STATUS_BASELINE) {
         if (fix) warnings.push(`${where}: baseline entry no longer needed, its status "${t.statusValue}" is listed; delete ${t.id} from STATUS_BASELINE in scripts/agents/check.mjs`);
         continue;
       }
-      const msg = `Status "${visible(t.statusText)}" reads as "${visible(t.status)}" to the dispatcher, ${CONSEQUENCE[first] ?? `which does not read it as "${t.statusValue}"`}; write "${visible(rewrite(t.statusText, t.statusValue))}"`;
+      const msg = `Status "${echo(t.statusText)}" reads as "${echo(t.status, WORD_MAX)}" to the dispatcher, ${CONSEQUENCE[first] ?? `which does not read it as "${t.statusValue}"`}; ${hint(t.statusText, t.statusValue)}`;
       if (fix) warnings.push(`${where}: ${msg} (baselined, BL-2277); the backlog owner changes it to ${fix}`);
       else errors.push(`${where}: ${msg}`);
       continue;
     }
     // Up to three words before any parenthesis or punctuation: "decided", "next", "in review".
     const word = t.statusText.match(/^[^(,.;:]*/)[0].trim().split(/\s+/).slice(0, 3).join(" ").toLowerCase() || "(empty)";
-    if (fix) warnings.push(`${where}: status "${word}" is not a listed status value (baselined, BL-2277); the backlog owner changes it to ${fix}`);
-    else errors.push(`${where}: status "${word}" is not a listed status value; start the Status line with one of: ${STATUS_VALUES.join(", ")} (docs/BACKLOG.md header, ADR 0011)`);
+    if (fix) warnings.push(`${where}: status "${echo(word, WORD_MAX)}" is not a listed status value (baselined, BL-2277); the backlog owner changes it to ${fix}`);
+    else errors.push(`${where}: status "${echo(word, WORD_MAX)}" is not a listed status value; start the Status line with one of: ${STATUS_VALUES.join(", ")} (docs/BACKLOG.md header, ADR 0011)`);
   }
   for (const id of baseline.keys()) {
     if (!ids.has(id)) warnings.push(`backlog ${id}: baseline entry no longer needed, the row is not in docs/BACKLOG.md; delete it from STATUS_BASELINE in scripts/agents/check.mjs`);
@@ -74,12 +76,33 @@ const CONSEQUENCE = {
   done: "which does not count it done, so rows that depend on it stay blocked",
 };
 
-/** The status text with its listed value kept and the rest in a parenthesis: "ready, once X" to "ready (once X)". */
-function rewrite(statusText, value) {
-  const m = statusText.match(new RegExp(`^${value.replace(/ /g, "\\s+")}`, "i"));
-  const rest = statusText.slice(m ? m[0].length : 0).replace(/^[^A-Za-z0-9(#"'`]+/, "").trim();
-  if (!rest) return value;
-  return rest.startsWith("(") ? `${value} ${rest}` : `${value} (${rest})`;
+/**
+ * What to write instead of a misread listed value. Only a value with nothing meaningful after it
+ * ("done;", "ready,", a zero-width space) gets an exact rewrite. Text after the value may say the
+ * row waits on something ("ready, once X", "done, once PR #1 merges"); folding it into "ready (once
+ * X)" would have the dispatcher run the row now, or count it done, so the hint names the choice
+ * instead. "blocked" always needs its ids in a parenthesis: a bare "blocked" has no blockers, so
+ * the dispatcher runs it at once (lib.mjs eligibility).
+ */
+function hint(statusText, value) {
+  if (value === "blocked") return 'write "blocked (BL-n)" with the ids of the rows it waits on';
+  const m = statusText.match(new RegExp(`^\\s*${value.replace(/ /g, "\\s+")}`, "i"));
+  const rest = statusText.slice(m ? m[0].length : 0);
+  if (!/[\p{L}\p{N}]/u.test(rest)) return `write "${value}"`;
+  return `write "${value}" if the row really is ${value} now, or "blocked (BL-n)" if it waits on something`;
+}
+
+// Longest backlog text a message echoes (echo), and the shorter cap for a word the message names
+// (what the dispatcher reads, or an unlisted status's first words), a few characters on any real row.
+const ECHO_MAX = 120;
+const WORD_MAX = 40;
+
+/** Backlog text as a message shows it: printable ASCII only (visible), cut to `max` with "...". */
+function echo(s, max = ECHO_MAX) {
+  const out = visible(String(s).slice(0, max + 1)); // bounded work on a huge line
+  if (out.length <= max && String(s).length <= max) return out;
+  // Never end on half of a \u escape.
+  return `${out.slice(0, max - 3).replace(/\\(u[0-9a-f]{0,3})?$/, "")}...`;
 }
 
 /** Shows characters outside printable ASCII, such as a zero-width space, as \u escapes. */
