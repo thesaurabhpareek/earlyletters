@@ -193,7 +193,7 @@ describe('[BL-2008] the same press, compiled by the React Compiler as the app is
     gate.answer.mockReset();
   });
 
-  it('[BL-2008] a screen opened inside the 24 hours lets the person back once they pass', () => {
+  it('[BL-2008] [LEGAL-REQ-002] a screen opened inside the 24 hours lets the person back once they pass', () => {
     const s = screen('stop', Compiled);
     s.pressWayBack();
     expect(gate.reopen).not.toHaveBeenCalled();
@@ -204,7 +204,7 @@ describe('[BL-2008] the same press, compiled by the React Compiler as the app is
     expect(texts(s.tree())).toContain(copy.ageGate.title);
   });
 
-  it('[BL-2008] a screen opened after the 24 hours, then stopped by a No, gives no way back until they pass again', () => {
+  it('[BL-2008] [LEGAL-REQ-002] a screen opened after the 24 hours, then stopped by a No, gives no way back until they pass again', () => {
     const s = screen('ask', Compiled);
     const answers = () => walk(s.tree()).filter((e) => 'adult' in e.props && 'onChoose' in e.props)[0];
     (answers().props.onChoose as (v: boolean) => void)(false);

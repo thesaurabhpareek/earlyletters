@@ -11,8 +11,7 @@ import { defineConfig, devices } from '@playwright/test';
 
 export default defineConfig({
   testDir: '.',
-  testMatch: /j02-.*\.flow\.ts$/, // TEMPORARY (BL-2008 proof): remove before merge
-  repeatEach: 10, // TEMPORARY (BL-2008 proof): remove before merge
+  testMatch: /.*\.flow\.ts$/,
   globalSetup: './support/global-setup.ts',
   fullyParallel: true,
   workers: process.env.CI ? 2 : 3,
