@@ -195,7 +195,7 @@ const bare = (e, ...vals) => e !== null && e.detail === undefined && e.hint === 
 const GUARDED_WRITERS = new Set(['public.book_update', 'public.ops_set_child_photo_path']);   // children_validate_shape closes them
 const FIXED_VALUE_WRITERS = new Set([   // set constants, or values they validate first
   'public.cancel_account_deletion', 'public.cancel_book_deletion', 'public.create_child_row', 'public.delete_entry',
-  'public.finalize_account_deletion', 'public.leave_child', 'public.ops_replay_ledger', 'public.prepare_account_purge',
+  'public.finalize_account_deletion', 'public.leave_child', 'public.ops_open_account_deletion', 'public.ops_replay_ledger', 'public.prepare_account_purge',
   'public.purge_book_keep_authors', 'public.remove_child_member', 'public.request_account_deletion', 'public.request_book_deletion',
   'public.restore_entry', 'public.review_family_letter', 'public.undo_parent_join', 'public.withdraw_family_letter',
   'sync_private.erase_entry']);

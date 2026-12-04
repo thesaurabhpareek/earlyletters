@@ -65,6 +65,8 @@ const SERVICE_ONLY = [
   `select public.ops_compliance_retention(now())`,
   // 20261124120000 (BL-584, CR-209)
   `select public.ops_cron_health(120)`,
+  // 20261204100000 (BL-551)
+  `select public.ops_open_account_deletion('${A}', 'under_13', 'T-1', false)`,
 ];
 for (const sql of SERVICE_ONLY) {
   const name = sql.match(/public\.(\w+)/)[1];
