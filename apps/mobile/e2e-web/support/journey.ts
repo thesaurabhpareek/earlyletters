@@ -14,6 +14,8 @@ import { parseAriaSnapshot, unnamedControls } from './a11y-tree';
 import { BOOT_DIAG_PREFIX, installBootDiagnostics } from './boot-diagnostics';
 import { findLeaks, runtimeFixture } from './log-canary';
 import { waitForNeeds, type Need } from './saved-moment';
+import { checkHitAreas, measureControls } from './hit-area';
+import { HIT_AREA_EXCEPTIONS, inHitAreaScope } from './hit-area-exceptions';
 
 export const OUT = path.resolve(__dirname, '../../../../docs/release/journey');
 const SHOTS = process.env.JOURNEY_SHOTS === '1';
@@ -223,6 +225,15 @@ export const test = base.extend<{ record: Recorder; app: Page }>({
         lines,
       };
       fs.writeFileSync(path.join(dir, `${meta.id}.json`), JSON.stringify(json, null, 2) + '\n');
+      // BL-400: every role=button and role=link on a J01 to J20 step is at least 44 by 44 pt (hit-area.ts says why the
+      // DOM box is the measure). Soft, so one run lists every small control; the test still fails. No switch turns it off.
+      if (inHitAreaScope(meta.id)) {
+        const controls = await page.evaluate(measureControls);
+        expect.soft(
+          checkHitAreas(meta.id, controls, HIT_AREA_EXCEPTIONS),
+          `${meta.id}: a button or link under 44 by 44 pt (BL-400). Grow it in the app; never add an exception to pass`,
+        ).toEqual([]);
+      }
       if (process.env.A11Y_STRICT === '1') expect(unnamed, `${meta.id}: a control with no accessible name (BL-409); give it an accessibilityLabel`).toEqual([]);
     });
   },
