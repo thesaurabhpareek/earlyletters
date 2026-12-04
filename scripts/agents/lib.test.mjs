@@ -1584,6 +1584,10 @@ test("BL-2371: a line a reader takes for a Status or Mode line but the parser ig
     ["- ${\\text{Mode: human}}`$`"],
     ["- `$`{\\text{Mode: human}}$"],
     ["- $ \\text{Mode: human} $"],
+    ["", "> ${\\text{Mode: human}", "> }$"],
+    ["", ">${\\text{Status: blocked (BL-200)}", ">}$"],
+    ["", "> - ${\\text{Mode: human}", "> }$"],
+    ["- note", "  > > ${\\text{Mode: human}", "  > > }$"],
   ].entries()) {
     const id = `BL-${300 + i}`;
     const text = ["## M1", `#### ${id} A row`, real, ...lines, ""].join("\n");
@@ -1715,7 +1719,7 @@ test("BL-2371: on the develop backlog no row reads differently, and every new ch
   }
   const big = 2 * 1024 * 1024;
   const start = Date.now();
-  const huge = parseBacklog(["## M1", "#### BL-100 A", `- Status: blocked (BL-101) ${"(".repeat(big)}`, `- ${"*".repeat(big)}Status: x`, `${" ".repeat(40)}${":".repeat(big)}`, `${"- ".repeat(big)}Mode: human`, `- ${"&#".repeat(big)}`, `- St${"&#97;".repeat(big)}`, `${"<!--".repeat(big / 4)}`, `${"](".repeat(big / 2)}`, `${"< a".repeat(big / 3)}`, `${"\u2022".repeat(big)}Status: x`, `- Mode${"\u2022".repeat(big)}human`, `<!--${"x".repeat(big)}`, `<a${"x".repeat(big)}>Status`, `[x](${"y".repeat(big)}`, `${"\u200b".repeat(big)}Status`, `${"1.".repeat(big / 2)} Status`, `- ${"<a`".repeat(big / 3)}`, `- ${"\\`".repeat(big / 2)}<br>`, `- ${"`<br>".repeat(big / 5)}`, `- :${"a".repeat(big)}`, `- Note :${"a".repeat(big)}`, `- $${"a".repeat(big)}`, `- ${"$1 ".repeat(big / 3)}`, `- ${":1".repeat(big / 2)}`, `- ${"~a".repeat(big / 2)}`, `- ${"$ ".repeat(big / 2)}x`, `- ${"${".repeat(big / 2)}`, ""].join("\n"));
+  const huge = parseBacklog(["## M1", "#### BL-100 A", `- Status: blocked (BL-101) ${"(".repeat(big)}`, `- ${"*".repeat(big)}Status: x`, `${" ".repeat(40)}${":".repeat(big)}`, `${"- ".repeat(big)}Mode: human`, `- ${"&#".repeat(big)}`, `- St${"&#97;".repeat(big)}`, `${"<!--".repeat(big / 4)}`, `${"](".repeat(big / 2)}`, `${"< a".repeat(big / 3)}`, `${"\u2022".repeat(big)}Status: x`, `- Mode${"\u2022".repeat(big)}human`, `<!--${"x".repeat(big)}`, `<a${"x".repeat(big)}>Status`, `[x](${"y".repeat(big)}`, `${"\u200b".repeat(big)}Status`, `${"1.".repeat(big / 2)} Status`, `- ${"<a`".repeat(big / 3)}`, `- ${"\\`".repeat(big / 2)}<br>`, `- ${"`<br>".repeat(big / 5)}`, `- :${"a".repeat(big)}`, `- Note :${"a".repeat(big)}`, `- $${"a".repeat(big)}`, `- ${"$1 ".repeat(big / 3)}`, `- ${":1".repeat(big / 2)}`, `- ${"~a".repeat(big / 2)}`, `- ${"$ ".repeat(big / 2)}x`, `- ${"${".repeat(big / 2)}`, `${"> ".repeat(big / 2)}$`, `${"- ".repeat(big / 2)}$`, ""].join("\n"));
   assert.deepEqual(huge[0].blockers, ["BL-101"]);
   assert.ok(huge[0].modeLines.includes("human"), String(huge[0].modeLines));
   assert.ok(huge[0].statusLookalikes >= 3, String(huge[0].statusLookalikes));

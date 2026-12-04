@@ -387,9 +387,11 @@ export function plainRowLine(line, whole = false) {
   const marked = whole || SPANS_UNCLEAR.test(text) ? text : text.replace(CODE_SPAN, "\0");
   if (/\$[\0`]|[\0`]\$/.test(marked)) return false;
   const checked = marked.replace(/\0/g, "");
-  // A "$" in a code span and one outside it may pair around the span.
-  if (checked.includes("$") && marked !== text && (text.match(CODE_SPAN) ?? []).some((span) => span.includes("$"))) {
-    return false;
+  // A "$" in a code span and one outside it may pair around the span. In a quote the next quoted
+  // line continues the paragraph, so math can pair across them; develop has no quote lines.
+  if (checked.includes("$")) {
+    if (marked !== text && (text.match(CODE_SPAN) ?? []).some((span) => span.includes("$"))) return false;
+    if (inQuote(text)) return false;
   }
   // GFM strikes text between tildes, and pairs them across the lines of a paragraph, so a "~"
   // outside code spans is refused. develop has none.
@@ -409,8 +411,8 @@ const SHORTCODE = /:(?=[a-z0-9_+-]*[a-z])[a-z0-9_+-]*:/i;
 // Refused: a "$" before a backslash (blanks between allowed) and "$$" (display math, which can
 // span lines) anywhere on the line; outside code spans a "$" on a line whose code spans hold one
 // too; a "$" next to a code span (math written "$`...`$"), or next to a backtick
-// where spans are unclear; and a closed pair "$x...y$" outside code spans. parseBacklog also holds
-// a "$" line that the next line continues. develop's "$" outside code spans are only "$4.99" and
+// where spans are unclear; a "$" on a quote line; and a closed pair "$x...y$" outside code spans.
+// parseBacklog also holds a "$" line that the next line continues. develop's "$" outside code spans are only "$4.99" and
 // "$app_version", and inside them a "$" before a closing backtick ("`Button$`") is not math.
 const MATH_OPEN = /\$\s*\\|\$\$/;
 const MATH_PAIR = /\$(?=\S)[^$]*\S\$/;
@@ -426,6 +428,11 @@ const CONTAINER_MARK = /[ \t]*(?:>|(?:[-*+]|\d{1,9}[.)])(?=[ \t]|$))/y;
  * the lines after it read differently, so a row with one is held (BL-2371). develop's backlog has
  * no such row line. The markers are matched one at a time, so a long run of them is linear.
  */
+function inQuote(text) {
+  let quote = false;
+  for (CONTAINER_MARK.lastIndex = 0; CONTAINER_MARK.exec(text); ) quote ||= text[CONTAINER_MARK.lastIndex - 1] === ">";
+  return quote;
+}
 function opensBlock(text) {
   let at = 0;
   for (CONTAINER_MARK.lastIndex = 0; CONTAINER_MARK.exec(text); ) at = CONTAINER_MARK.lastIndex;
