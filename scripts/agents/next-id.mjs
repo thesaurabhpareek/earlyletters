@@ -30,7 +30,7 @@ const adrFiles = existsSync(join(ROOT, "docs", "adr")) ? readdirSync(join(ROOT, 
 const readWhole = wholeFileReader(repo);
 const addedText = (pr, f) =>
   addedTextOf(f, (file) => readWhole(pr.head?.sha, file), () =>
-    console.error(`next-id: warning: #${pr.number} ${f.filename} has no patch and could not be read whole at its head, so the ids it adds are not counted`),
+    console.error(`next-id: warning: #${pr.number} ${String(f.filename).replace(/[^\x20-\x7e]/g, "?")} has no patch and could not be read whole at its head, so the ids it adds are not counted`),
   );
 for (const pr of ghAll(`/repos/${repo}/pulls?state=open`, { allowFail: true }) ?? []) {
   for (const f of ghAll(`/repos/${repo}/pulls/${pr.number}/files?per_page=100`, { allowFail: true }) ?? []) {

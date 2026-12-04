@@ -6,7 +6,7 @@ import { readFileSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { addedIds, definedIds, developIds, findCollisions, nextApplyFile, selectPrs, definesIds, report, EXEC_KINDS, KINDS, nextRulingId, unknownExecPrefixes, wholeFileReader, addedTextOf } from "./id-collisions.mjs";
+import { addedIds, definedIds, developIds, findCollisions, nextApplyFile, selectPrs, definesIds, report, EXEC_KINDS, KINDS, nextRulingId, unknownExecPrefixes, wholeFileReader, addedTextOf, WHOLE_LIMITS } from "./id-collisions.mjs";
 import { nextIds } from "./hardening.mjs";
 
 const here = (f) => fileURLToPath(new URL(f, import.meta.url));
@@ -474,4 +474,60 @@ test("reading a 2.2 MB BACKLOG.md whole stays fast", () => {
   const ms = performance.now() - t0;
   assert.deepEqual([...r.ids.BL], [9001, 9002, 9003, 9004, 9005, 9006, 9007, 9008]);
   assert.ok(ms < 2000, `took ${ms.toFixed(0)} ms`);
+});
+
+test("a hostile file read whole cannot crash the run: a huge line, 200,000 ids, a throwing reader", () => {
+  // An 8 MB heading line in the exec log once overflowed the joint-heading regex's stack.
+  const huge = "### " + "CPO-1 / ".repeat(1_000_000) + "CPO-2 x";
+  const r = addedIds([{ filename: EXEC, status: "modified" }], () => ({ head: `### CPO-5 x\n${huge}\n`, base: "" }));
+  // Only the line's first 1 KB is read for a joint list, so the CPO-2 at its far end is not; CPO-1 at its start is.
+  assert.deepEqual([...r.ids.CPO].sort((a, b) => a - b), [1, 5]);
+  assert.deepEqual(r.whole, [EXEC]);
+  assert.equal(nextRulingId("CPO", [huge]), "CPO-2");
+  // More matches than a spread argument list takes: next-id's max must not throw.
+  assert.equal(nextIds(["#### BL-100 x\n".repeat(200_000) + "#### BL-2400 y\n"]).BL, "BL-2401");
+  // A reader or scan that throws leaves the file unchecked, in both scripts.
+  const boom = () => {
+    throw new RangeError("boom");
+  };
+  const t = addedIds([noPatch], boom);
+  assert.deepEqual(t.unchecked, [BACKLOG]);
+  assert.deepEqual(t.whole, []);
+  const unread = [];
+  assert.equal(addedTextOf(noPatch, boom, (f) => unread.push(f.filename)), "");
+  assert.deepEqual(unread, [BACKLOG]);
+});
+
+test("whole reads have a per-run budget, a checked head sha and no dot segments", () => {
+  const HEAD = "c".repeat(40);
+  const BASE = "d".repeat(40);
+  let contentCalls = 0;
+  const fetchText = (args) => {
+    if (args[0].includes("/compare/")) return `${BASE}\n`;
+    contentCalls++;
+    return "#### BL-2001 x\n";
+  };
+  const read = wholeFileReader("o/r", fetchText, { files: 2, bytes: 1024 });
+  assert.ok(read(HEAD, noPatch));
+  assert.ok(read(HEAD, noPatch));
+  assert.equal(read(HEAD, noPatch), null, "the third file is over the file budget");
+  const small = wholeFileReader("o/r", () => "x".repeat(600), { files: 10, bytes: 1000 });
+  const smallBase = wholeFileReader("o/r", (a) => (a[0].includes("/compare/") ? `${BASE}\n` : "x".repeat(600)), { files: 10, bytes: 1000 });
+  assert.equal(small(HEAD, noPatch), null, "no merge base, nothing read");
+  assert.equal(smallBase(HEAD, noPatch), null, "head and base together pass the byte budget");
+  assert.equal(smallBase(HEAD, noPatch), null, "and the budget stays spent");
+  // The head sha must be 40 hex; a path git would refuse never reaches the API.
+  contentCalls = 0;
+  const fresh = wholeFileReader("o/r", fetchText);
+  for (const sha of ["main", "c".repeat(39), `${HEAD}?x=1`, `../${HEAD}`]) assert.equal(fresh(sha, noPatch), null, sha);
+  for (const name of ["docs/../docs/BACKLOG.md", "docs/./BACKLOG.md", "docs//BACKLOG.md", ".."]) assert.equal(fresh(HEAD, { filename: name, status: "modified" }), null, name);
+  assert.equal(fresh(HEAD, { filename: "docs/backlog/new.md", status: "renamed", previous_filename: "docs/../x.md" }), null);
+  assert.equal(fresh(HEAD, { filename: "docs/backlog/\ud800.md", status: "added" }), null, "a lone surrogate");
+  assert.equal(contentCalls, 0);
+  assert.deepEqual(WHOLE_LIMITS, { files: 20, bytes: 50 * 1024 * 1024 });
+});
+
+test("an unknown exec prefix already at the merge base is not reported again", () => {
+  const r = addedIds([{ filename: EXEC, status: "modified" }], () => ({ head: "### CTO-1 old\n### CXO-2 new\n", base: "### CTO-1 old\n" }));
+  assert.deepEqual(r.unknown, [{ file: EXEC, prefix: "CXO" }]);
 });

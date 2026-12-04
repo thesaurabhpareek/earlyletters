@@ -66,8 +66,10 @@ const EXEC_HEADING = /^#{2,4} +(C[A-Za-z]{0,6}O)-\d/;
 // A joint ruling heads with several ids joined by " / ": "### CDesO-66 / CPrivO-64 BL-777: ..." (PR #2281). Every id in
 // that leading list is defined, not only the first, so each seat's next id and collisions see it.
 const JOINT_HEADING = /^#{2,4} +((?:[A-Za-z]{1,8}-[1-9]\d{0,2} *\/ *)+[A-Za-z]{1,8}-[1-9]\d{0,2})\b(?!-)/;
+// Only the start of a line can hold a heading's leading id list, so the regex never sees more than 1 KB: on a
+// multi-megabyte line from a file read whole it would otherwise overflow the stack.
 const jointIds = (line) => {
-  const m = JOINT_HEADING.exec(line);
+  const m = JOINT_HEADING.exec(line.slice(0, 1024));
   return m ? m[1].split("/").map((part) => /^([A-Za-z]+)-(\d+)$/.exec(part.trim())).filter(Boolean) : [];
 };
 
@@ -137,20 +139,32 @@ export function addedIds(files, readWhole) {
     const kinds = FILE_KINDS.filter((k) => RULES[k].file(f.filename));
     if (!kinds.length) continue;
     if (typeof f.patch !== "string") {
-      const texts = f.status !== "removed" && readWhole ? readWhole(f) : null;
-      if (!texts || typeof texts.head !== "string" || typeof texts.base !== "string") {
+      // Any throw while reading or scanning the whole file (a hostile file name, a pathological line) leaves the file
+      // unchecked, as a failed fetch does; it never stops the run or counts as "no ids added".
+      let found = null;
+      try {
+        const texts = f.status !== "removed" && readWhole ? readWhole(f) : null;
+        if (texts && typeof texts.head === "string" && typeof texts.base === "string") {
+          const head = texts.head.split("\n");
+          const base = texts.base.split("\n");
+          // The base copy may sit at the old path of a renamed file; its ids are read under the new path's rules.
+          found = { ids: [], unknown: [] };
+          for (const k of kinds) {
+            const before = definedIds(k, f.filename, base);
+            for (const id of definedIds(k, f.filename, head)) if (!before.has(id)) found.ids.push([k, id]);
+          }
+          const knownBefore = unknownExecPrefixes(f.filename, base);
+          for (const prefix of unknownExecPrefixes(f.filename, head)) if (!knownBefore.has(prefix)) found.unknown.push(prefix);
+        }
+      } catch {
+        found = null;
+      }
+      if (!found) {
         unchecked.push(f.filename);
         continue;
       }
-      const head = texts.head.split("\n");
-      const base = texts.base.split("\n");
-      // The base copy may sit at the old path of a renamed file; its ids are read under the new path's rules.
-      for (const k of kinds) {
-        const before = definedIds(k, f.filename, base);
-        for (const id of definedIds(k, f.filename, head)) if (!before.has(id)) ids[k].add(id);
-      }
-      const knownBefore = unknownExecPrefixes(f.filename, base);
-      for (const prefix of unknownExecPrefixes(f.filename, head)) if (!knownBefore.has(prefix)) unknown.push({ file: f.filename, prefix });
+      for (const [k, id] of found.ids) ids[k].add(id);
+      for (const prefix of found.unknown) unknown.push({ file: f.filename, prefix });
       whole.push(f.filename);
       continue;
     }
@@ -263,7 +277,12 @@ export const definesIds = (path) => ["D", "APPLY", "BL"].some((k) => RULES[k].fi
 export function addedTextOf(f, readWhole, onUnread = () => {}) {
   if (typeof f.patch === "string") return f.patch.split("\n").filter((l) => l.startsWith("+")).map((l) => l.slice(1)).join("\n");
   if (f.status === "removed") return "";
-  const texts = readWhole ? readWhole(f) : null;
+  let texts = null;
+  try {
+    texts = readWhole ? readWhole(f) : null;
+  } catch {
+    texts = null;
+  }
   if (texts && typeof texts.head === "string") return texts.head;
   onUnread(f);
   return "";
@@ -317,7 +336,7 @@ function git(root, args) {
 /** Output of `gh api` with argument list `args` (never a shell string), or null when the call fails. */
 function ghText(args) {
   try {
-    return execFileSync("gh", ["api", ...args], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] });
+    return execFileSync("gh", ["api", ...args], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, timeout: 60_000, stdio: ["ignore", "pipe", "ignore"] });
   } catch {
     return null;
   }
@@ -330,25 +349,48 @@ function ghText(args) {
  * stops at 1 MB. Any failed fetch gives null, which the callers report; it never counts as "no ids added".
  * `fetchText(args)` is injectable so tests stay offline.
  */
-export function wholeFileReader(repo, fetchText = ghText) {
+// Per run, at most this many files are read whole and this many bytes downloaded; past either, a file stays
+// unchecked. One open PR with many large files could otherwise spend the shared token's rate limit and gigabytes.
+export const WHOLE_LIMITS = { files: 20, bytes: 50 * 1024 * 1024 };
+const SHA = /^[0-9a-f]{40}$/;
+// A path segment git itself would refuse ("", ".", ".."); never put one in an API path.
+const badPath = (p) => typeof p !== "string" || p.split("/").some((seg) => seg === "" || seg === "." || seg === "..");
+
+export function wholeFileReader(repo, fetchText = ghText, limits = WHOLE_LIMITS) {
   const bases = new Map();
+  let files = 0;
+  let bytes = 0;
   const mergeBase = (sha) => {
     if (!bases.has(sha)) {
       const out = fetchText([`repos/${repo}/compare/develop...${sha}?per_page=1`, "--jq", ".merge_base_commit.sha"]);
       const base = out === null ? "" : out.trim();
-      bases.set(sha, /^[0-9a-f]{40}$/.test(base) ? base : null);
+      bases.set(sha, SHA.test(base) ? base : null);
     }
     return bases.get(sha);
   };
-  const contents = (path, ref) =>
-    fetchText(["-H", "Accept: application/vnd.github.raw", `repos/${repo}/contents/${path.split("/").map(encodeURIComponent).join("/")}?ref=${ref}`]);
+  const contents = (path, ref) => {
+    if (bytes >= limits.bytes) return null;
+    let url;
+    try {
+      url = `repos/${repo}/contents/${path.split("/").map(encodeURIComponent).join("/")}?ref=${ref}`;
+    } catch {
+      return null; // a name encodeURIComponent refuses (a lone surrogate)
+    }
+    const text = fetchText(["-H", "Accept: application/vnd.github.raw", url]);
+    if (text !== null) bytes += text.length;
+    return text === null || bytes > limits.bytes ? null : text;
+  };
   return (headSha, f) => {
-    if (!headSha || !f?.filename) return null;
+    if (!SHA.test(String(headSha ?? "")) || !f?.filename) return null;
+    const old = f.previous_filename ?? f.filename;
+    if (badPath(f.filename) || (f.status !== "added" && badPath(old))) return null;
+    if (files >= limits.files) return null;
+    files++;
     const base = mergeBase(headSha);
     if (!base) return null;
     const head = contents(f.filename, headSha);
     if (head === null) return null;
-    const before = f.status === "added" ? "" : contents(f.previous_filename ?? f.filename, base);
+    const before = f.status === "added" ? "" : contents(old, base);
     if (before === null) return null;
     return { head, base: before };
   };
