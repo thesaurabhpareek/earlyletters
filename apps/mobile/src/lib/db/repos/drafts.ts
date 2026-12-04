@@ -243,6 +243,17 @@ export function discardFailures({ db }: RepoContext, id: string): number {
   return Number.isSafeInteger(n) && n > 0 ? n : 0;
 }
 
+/**
+ * Ids of let-go drafts whose delete has failed at least `min` times (NS-09-R6, Storage). Only a draft still marked
+ * `discarding` counts, so a draft a pull brought back, or a stale counter, never shows. Ids are for the caller only.
+ */
+export function stuckDiscards(ctx: RepoContext, min: number): string[] {
+  return ctx.db
+    .all<{ id: string }>("SELECT id FROM drafts WHERE state = 'discarding' ORDER BY created_at, id")
+    .map((r) => r.id)
+    .filter((id) => discardFailures(ctx, id) >= min);
+}
+
 /** One more failed delete for a draft that is still marked `discarding`; a gone or other draft keeps no counter. Returns the new count. */
 export function noteDiscardFailure(ctx: RepoContext, id: string): number {
   const { db } = ctx;

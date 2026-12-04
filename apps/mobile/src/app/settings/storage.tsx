@@ -18,6 +18,7 @@ import { formatBytes, packName, packsCopy as t } from '@/lib/packs/copy';
 import { getPackManifest } from '@/lib/remote';
 import { announce } from '@/lib/a11y';
 import { track } from '@/lib/analytics/track';
+import { StuckRecording } from '@/components/settings/stuck-recording';
 import { languagesInUse, packsShownAsLanguages, SpeechRow } from '@/components/settings/speech-row';
 import { speechSettingsCopy } from '@/lib/models/copy';
 import { useWordsTick } from '@/lib/transcription-queue/use-words';
@@ -25,8 +26,10 @@ import { useWordsTick } from '@/lib/transcription-queue/use-words';
 /**
  * Settings > Storage (founder decision 15): what is downloaded, how big, and
  * a way to remove it. Downloads in progress show their state with Stop and
- * Try again. Letters and recordings never appear here and are never touched
- * (they live in Documents, not in the packs folder).
+ * Try again. Letters and recordings are never listed here and are never touched
+ * (they live in Documents, not in the packs folder). One exception, NS-09-R6 (BL-1446): when a recording the person
+ * let go will not delete, after 3 failed tries, one state line says so with Remove now (components/settings/
+ * stuck-recording.tsx). Never a list, a count, or anything that names the recording.
  *
  * Reached from a Settings row (the coordinator adds it to settings/index.tsx).
  *
@@ -106,6 +109,8 @@ export default function Storage() {
       <Text variant="subhead" tone="muted">
         {t.intro}
       </Text>
+
+      <StuckRecording />
 
       <ListSection title={speechSettingsCopy.title} footer={speechSettingsCopy.footer}>
         {languages.map((lang) => (

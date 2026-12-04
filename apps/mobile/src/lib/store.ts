@@ -1851,6 +1851,11 @@ export function discardFailures(id: string): number {
   return drafts.discardFailures(ctx(), id);
 }
 
+/** Let-go drafts whose delete failed `min` times or more (Storage, NS-09-R6). Ids only; the screen shows neither ids nor a count. */
+export function stuckLetGoIds(min: number): string[] {
+  return drafts.stuckDiscards(ctx(), min);
+}
+
 /**
  * Removes a draft's picture, the file first and then its row (photos/device.ts erasePictureOf). capture/erase.ts hands
  * it in when it loads, which the launch sweep does at every start; until then nothing is erased here, and the photo
