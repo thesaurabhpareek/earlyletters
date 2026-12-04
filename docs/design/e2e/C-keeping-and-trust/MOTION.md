@@ -71,7 +71,7 @@ The ruling: every undo window stays open for its stated seconds, or until VoiceO
 | A toast over a toast | Words `m.swap`; the glass stays; the replaced toast's `onDismiss` runs, so its Undo closes with it | 150 ms | same | none | the new line |
 | Leaving the screen | The toast and its Undo go with the screen | the push | system | none | none |
 
-Test vectors for BL-954 (N = 10 s): VoiceOver off, closes at 10.0 s. VoiceOver on, line read by 2.4 s, closes at 12.4 s. VoiceOver read done at 0.3 s, closes at 10.0 s. Switch Control on, never on a clock. Undo at 9.9 s works; at 10.0 s it cannot be pressed because it is gone in that frame.
+Test vectors for BL-954 (N = 10 s): VoiceOver off, closes at 10.0 s. VoiceOver on, line read by 2.4 s, closes at 12.4 s. VoiceOver read done at 0.3 s, closes at 10.3 s (`max(0 + 10, 0.3 + 10)`, NS-33-R15). Switch Control on, never on a clock. Undo at 9.9 s works; at 10.0 s it cannot be pressed because it is gone in that frame.
 
 ## 4. Every transition and feedback moment, by screen
 
