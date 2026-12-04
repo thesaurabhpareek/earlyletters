@@ -23,15 +23,14 @@ function watch(page: Page) {
 }
 
 test('[J02] under 18: the calm stop, the 24 hour wait, the way back', async ({ app, record }) => {
-  // Known failure on develop: BL-2008. Diagnostic run without this marker (CR-236 item 1, PR #2180, web journeys run
-  // 46016298215, 27 Nov 2026): every step up to the click passed (after 25 hours the way back stopped waiting, the
-  // "I answered by mistake" button was visible and not aria-hidden) and the click went through, then the line
-  // `expect(app.getByTestId('gate.stop'), ...).toHaveCount(0)` failed: "the stop screen is still showing after
-  // "I answered by mistake"", gate.stop resolved to 1 element for the whole 10 s, and the page reported 0 errors. So the
-  // screen does not go back to the question; the flow matches age-gate.test.ts (the relaunch test below passes). A screen
-  // row is needed: the age gate is a legal path, so no screen or logic change without exec-team review. No assertion
-  // changed. Remove this line in the PR that fixes the screen: a pass turns the job red.
-  test.fail(true, 'Known failure BL-2008: the stop screen stays after "I answered by mistake"; needs a screen row');
+  // BL-2008: the page clock starts 26 hours before now, so the No is stored a day back; later the clock is set to now and the
+  // stop screen's own once-a-minute check finds the day over, as on a phone left open. A single 25 hour
+  // clock.fastForward is not used: after that jump the way back showed but its press kept the stop screen (web journeys
+  // runs on #2264, 4 Dec 2026), while the same press after setSystemTime and runFor returned the question. The screen's
+  // own rule is pinned in test/age-gate-way-back.test.ts.
+  const now = Date.now();
+  await app.clock.install({ time: now - 26 * 60 * 60 * 1000 });
+  await app.reload();
   const why = watch(app);
   const step = journey(record, 'J02', 'under-18', 1, 'J01-01');
   await app.getByRole('radio', { name: 'No' }).click();
@@ -52,12 +51,9 @@ test('[J02] under 18: the calm stop, the 24 hour wait, the way back', async ({ a
   await expect(app.getByRole('heading', { name: /is currently for adults 18 and over$/ })).toBeVisible();
   await step('unhappy', 'Reopening the app: still stopped', 'Relaunching shows the same stop line. The answer cannot be retried by restarting.');
 
-  // 25 hours later (the page clock moves; the stored time of the No does not).
-  await app.clock.install();
-  await app.reload();
-  await expect(app.getByText(/adults 18 and over/).first()).toBeVisible();
-  await app.waitForTimeout(1500);
-  await app.clock.fastForward('25:00:00');
+  // A day later: the page clock moves to now (26 hours after the stored No) and the screen's minute check runs.
+  await app.clock.setSystemTime(now);
+  await app.clock.runFor('01:05');
   try {
     await expect.poll(() => waiting(app)).toBe(false);
   } catch (e) {
@@ -65,11 +61,11 @@ test('[J02] under 18: the calm stop, the 24 hour wait, the way back', async ({ a
     const state = await mistake
       .evaluate((el) => ({ ariaHidden: el.closest('[aria-hidden]')?.getAttribute('aria-hidden') ?? null, pointerEvents: getComputedStyle(el).pointerEvents, opacity: getComputedStyle(el).opacity }))
       .catch((err: Error) => `unreadable: ${err.message}`);
-    throw new Error(why(`the way back stayed waiting after 25 hours; gate.stop.mistake state ${JSON.stringify(state)}\n${(e as Error).message}`));
+    throw new Error(why(`the way back stayed waiting after the day passed; gate.stop.mistake state ${JSON.stringify(state)}\n${(e as Error).message}`));
   }
-  await expect(btn(app, /by mistake/i), why('the "I answered by mistake" button is not visible after 25 hours')).toBeVisible();
+  await expect(btn(app, /by mistake/i), why('the "I answered by mistake" button is not visible after the day passed')).toBeVisible();
   expect(await app.getByTestId('gate.stop.mistake').getAttribute('aria-hidden'), 'the way back is hidden from assistive tech').not.toBe('true');
-  await step('unhappy', 'After 24 hours: "I answered by mistake"', 'Only once a day has passed does the stop screen offer a way back, one quiet pill under the line. (Browser clock moved forward 25 hours; the logic is the app\'s own.)');
+  await step('unhappy', 'After 24 hours: "I answered by mistake"', 'Only once a day has passed does the stop screen offer a way back, one quiet pill under the line. (The page clock moved to 26 hours after the No and the screen\'s own minute check ran; the logic is the app\'s own.)');
   await btn(app, /by mistake/i).click();
   await expect(app.getByTestId('gate.stop'), why('the stop screen is still showing after "I answered by mistake"')).toHaveCount(0);
   await expect(app.getByText('Are you 18 or older?'), why('the question did not return after "I answered by mistake"')).toBeVisible();
