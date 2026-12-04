@@ -9,7 +9,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { authCopy } from '@scribe/content';
-import { authErrorKind } from '../src/lib/auth/errors.logic';
+import { AuthApiError } from '@supabase/supabase-js';
+import { authErrorKind, SIGNUP_REGION_REFUSED } from '../src/lib/auth/errors.logic';
 import { firstRunGate, gateInputsFromAuth, type FirstRunGateInput } from '../src/lib/first-run/gate.logic';
 import { authErrorMessage } from '../src/lib/auth/messages';
 import type { AuthState } from '../src/lib/auth/machine.logic';
@@ -20,14 +21,17 @@ const code = (t: string) => t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\{\/\*[\
 const src = (rel: string) => code(readFileSync(join(SRC, rel), 'utf8'));
 
 describe('[NS-40-R9] a refused sign-up is calm and stores nothing', () => {
-  const refusal = Object.assign(new Error('refused'), { code: 'region_refused', status: 403 });
-  it('[NS-40-R9] the hook refusal is its own kind in every context, and never an outage or a wrong code', () => {
-    for (const ctx of ['code', 'send', 'provider', 'link'] as const) expect(authErrorKind(refusal, ctx), ctx).toBe('region_refused');
+  // The hook's real wire shape (docs/regulatory/signup-geo-block-alignment.md section 1): 403, code 'unknown', the message.
+  const refusal = new AuthApiError(SIGNUP_REGION_REFUSED, 403, 'unknown');
+  it('[NS-40-R9] the hook refusal is its own kind after Send, and never an outage or a wrong code', () => {
+    for (const ctx of ['code', 'provider', 'link'] as const) expect(authErrorKind(refusal, ctx), ctx).toBe('region_refused');
+    // E62: Send looks the same for a new and a known address, so the refusal is never shown there.
+    expect(authErrorKind(refusal, 'send')).toBe('unknown');
     // A refusal that arrives as a failed fetch is a network error, not a refusal: a failed lookup is never a refusal.
     expect(authErrorKind(Object.assign(new Error('Failed to fetch'), { name: 'AuthRetryableFetchError', status: 0 }), 'code')).toBe('network');
   });
-  it('[NS-40-R9] [U] the code string `region_refused` is pinned here until the hosted hook is checked; any other code is the ordinary unknown error', () => {
-    expect(authErrorKind(Object.assign(new Error('x'), { code: 'region_refused' }), 'code')).toBe('region_refused');
+  it('[NS-40-R9] BL-1945: only 403 with exactly the hook message is the refusal; the old code string and any other code is the ordinary unknown error', () => {
+    expect(authErrorKind(Object.assign(new Error('x'), { code: 'region_refused', status: 403 }), 'code')).toBe('unknown');
     for (const code of ['hook_payload_invalid', 'region_blocked', 'unexpected_failure']) {
       expect(authErrorKind(Object.assign(new Error('x'), { code, status: 403 }), 'code'), code).toBe('unknown');
     }

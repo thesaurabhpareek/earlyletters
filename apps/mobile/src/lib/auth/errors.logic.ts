@@ -8,7 +8,7 @@
  * server limit is per IP only (TDD 04 3.1.4); this keeps honest people from
  * ever reaching it and is not a security control on its own.
  */
-import { errorCode, errorStatus, isNetworkError } from '../supabase/errors.logic';
+import { errorCode, errorMessage, errorStatus, isNetworkError } from '../supabase/errors.logic';
 import type { AuthErrorKind } from './machine.logic';
 
 /**
@@ -17,6 +17,17 @@ import type { AuthErrorKind } from './machine.logic';
  * "try another way") are wrong for them (BL-452 points 1 and 2).
  */
 export type AuthErrorContext = 'code' | 'link' | 'provider' | 'send' | 'passkey' | 'passkey_add' | 'sign_out_others';
+
+/** The sign-up hook's refusal message (docs/regulatory/signup-geo-block-alignment.md section 1). Not words a person reads. */
+export const SIGNUP_REGION_REFUSED = 'signup_unavailable_region';
+
+/** Where the refusal is shown (BL-1945): every way an account is made, after Send. */
+const REFUSAL_SHOWN_IN: readonly AuthErrorContext[] = ['code', 'link', 'provider'];
+
+/** The before-user-created hook refused this place: status 403 and exactly the hook's message. */
+export function isSignupRegionRefusal(e: unknown): boolean {
+  return errorStatus(e) === 403 && errorMessage(e) === SIGNUP_REGION_REFUSED;
+}
 
 /** The error carries an HTTP status of 500 or more: a server answered. Status 0 (a failed fetch) or none is not one. */
 function isServerError(e: unknown): boolean {
@@ -46,11 +57,13 @@ function baseKind(e: unknown, context: AuthErrorContext): AuthErrorKind {
     if (x.error === 'NoCredentials') return 'cancelled';
   }
   const code = errorCode(e);
-  // FP-6 (NS-40-R9, E47): the sign-up hook's refusal, before the network check so it is never read as an outage. A failed lookup
-  // fails open on the server and never arrives here. The hook's code string is [U] until the hosted hook is
-  // checked: card 19 (NS-40-R9 notes) names a 403 from the before-user-created hook and the kind, and no spec names a code. Any other
-  // code falls through to the ordinary mapping (the inline unknown error), which is safe. req-question FP6-1.
-  if (code === 'region_refused') return 'region_refused';
+  // FP-6 (NS-40-R9, E47; BL-1945): the sign-up hook's refusal, before the network check so it is never read as an outage. The hook
+  // answers 403 with this message and no code of ours, so auth-js throws AuthApiError(message, 403, 'unknown')
+  // (docs/regulatory/signup-geo-block-alignment.md section 1). Both fields must match exactly; anything else falls through to
+  // the ordinary mapping. A failed lookup fails open on the server and never arrives here. Only where an account can be made:
+  // the code, a link, Apple or Google. Not at Send: E62 says Send looks the same for a new and a known address, so a refusal
+  // there is never shown at Send (the hold at Send is a follow-up in the send handler); it stays the ordinary unknown error.
+  if (REFUSAL_SHOWN_IN.includes(context) && isSignupRegionRefusal(e)) return 'region_refused';
   // expo-apple-authentication: the person closed the Apple sheet.
   if (code === 'ERR_REQUEST_CANCELED') return 'cancelled';
   // "Network" is a request that never got an answer. @supabase/auth-js also throws AuthRetryableFetchError for a

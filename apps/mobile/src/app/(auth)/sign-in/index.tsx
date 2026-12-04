@@ -24,6 +24,7 @@ import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { BookCover } from '@/components/book/book-cover';
 import { useChildren } from '@/components/child/use-children';
+import { RegionRefusedScreen } from '@/components/onboarding/region-refused-screen';
 import { Text } from '@/components/ui/text';
 import { useIsAccessibilitySize } from '@/lib/a11y';
 import { noteAskShown } from '@/lib/analytics/ask';
@@ -98,6 +99,10 @@ export default function SignInSheet() {
   const blocked = busy !== null || auth.state.status === 'signingOut';
   const google = googleSignInAvailable();
   const passkey = passkeysAvailable();
+
+  // FP-6 (NS-40-R9, BL-1945): Apple or Google refused by the sign-up hook shows the same refused-region screen as the email
+  // code step and the Welcome, never a line under the buttons. No Try again; nothing is stored.
+  if (error === 'region_refused') return <RegionRefusedScreen />;
 
   return (
     <SheetFrame
