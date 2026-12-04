@@ -6,9 +6,9 @@
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { HIT_AREA_EXCEPTIONS, inHitAreaScope } from '../e2e-web/support/hit-area-exceptions';
-import { checkHitAreas, isUnderFloor, MIN_HIT_PT, type HitAreaException, type MeasuredControl } from '../e2e-web/support/hit-area';
+import { checkHitAreas, isUnderFloor, measureControls, MIN_HIT_PT, type HitAreaException, type MeasuredControl } from '../e2e-web/support/hit-area';
 
 const MOBILE = join(__dirname, '..');
 const read = (...p: string[]) => readFileSync(join(MOBILE, ...p), 'utf8');
@@ -63,6 +63,148 @@ describe('[BL-400] the 44 pt hit-area rule', () => {
   it('the rule covers J01 to J20 and nothing else', () => {
     for (const id of ['J01-01', 'J09-02', 'J10-05', 'J20-02']) expect(inHitAreaScope(id)).toBe(true);
     for (const id of ['J00-open', 'J21-01', 'J25-01', 'J1-01', 'X01-01']) expect(inHitAreaScope(id)).toBe(false);
+  });
+});
+
+/**
+ * A small stand-in for the page, enough for measureControls: boxes in paint order, a style sheet value for
+ * pointer-events per box, an inline style attribute that can override it with !important (as the browser does), and an
+ * elementFromPoint that skips boxes whose pointer-events is none, as hit testing does.
+ */
+type Box = { left: number; top: number; width: number; height: number };
+class FakeEl {
+  readonly attrs = new Map<string, string>();
+  parentElement: FakeEl | null = null;
+  constructor(
+    readonly tagName: string,
+    readonly box: Box,
+    attrs: Record<string, string>,
+    readonly sheetPointerEvents: 'auto' | 'none',
+    readonly textContent = '',
+  ) {
+    for (const [k, v] of Object.entries(attrs)) this.attrs.set(k, v);
+  }
+  getAttribute(n: string) {
+    return this.attrs.get(n) ?? null;
+  }
+  setAttribute(n: string, v: string) {
+    this.attrs.set(n, v);
+  }
+  removeAttribute(n: string) {
+    this.attrs.delete(n);
+  }
+  closest() {
+    return null;
+  }
+  checkVisibility() {
+    return true;
+  }
+  contains(o: FakeEl | null) {
+    for (let p = o; p; p = p.parentElement) if (p === this) return true;
+    return false;
+  }
+  getBoundingClientRect() {
+    const b = this.box;
+    return { ...b, right: b.left + b.width, bottom: b.top + b.height };
+  }
+  get style() {
+    return {
+      setProperty: (prop: string, value: string, priority?: string) =>
+        this.attrs.set('style', `${this.attrs.get('style') ?? ''}${prop}: ${value}${priority ? ' !important' : ''};`),
+    };
+  }
+  pointerEvents(): 'auto' | 'none' {
+    return /pointer-events: auto !important/.test(this.attrs.get('style') ?? '') ? 'auto' : this.sheetPointerEvents;
+  }
+}
+const ROOT_BOX: Box = { left: 0, top: 0, width: 402, height: 874 };
+/** Boxes in paint order, the last on top. A box with no parent set goes straight under the page root. */
+const page = (layers: FakeEl[]) => {
+  const root = new FakeEl('DIV', ROOT_BOX, {}, 'auto');
+  for (const l of layers) l.parentElement ??= root;
+  vi.stubGlobal('window', { innerWidth: 402, innerHeight: 874 });
+  vi.stubGlobal('getComputedStyle', (el: FakeEl) => ({ pointerEvents: el.pointerEvents(), overflowY: 'visible' }));
+  vi.stubGlobal('document', {
+    querySelectorAll: () => layers.filter((l) => l.getAttribute('role') === 'button' || l.getAttribute('role') === 'link'),
+    getElementById: () => null,
+    elementFromPoint: (x: number, y: number) => {
+      const r = (b: Box) => x >= b.left && x < b.left + b.width && y >= b.top && y < b.top + b.height;
+      return [...layers].reverse().find((l) => r(l.box) && l.pointerEvents() === 'auto') ?? root;
+    },
+  });
+};
+
+describe('[BL-400] measureControls measures disabled controls', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  // react-native-web 0.21 gives a disabled Pressable pointer-events none !important on its own box.
+  const disabledChip = (style?: string) =>
+    new FakeEl('DIV', { left: 20, top: 100, width: 30, height: 30 }, { role: 'button', 'aria-disabled': 'true', 'aria-label': 'Small', ...(style ? { style } : {}) }, 'none');
+
+  it('a disabled 30 by 30 button that nothing covers is measured and fails the step', () => {
+    const chip = disabledChip();
+    page([chip]);
+    const controls = measureControls();
+    expect(controls).toEqual([{ role: 'button', name: 'Small', w: 30, h: 30 }]);
+    expect(checkHitAreas('J01-13', controls, [])).toEqual(['J01-13: button "Small" is 30 by 30 pt, under 44 by 44 (BL-400)']);
+  });
+
+  it('the probe leaves the style attribute as it found it', () => {
+    const bare = disabledChip();
+    page([bare]);
+    measureControls();
+    expect(bare.getAttribute('style')).toBeNull();
+    const styled = disabledChip('opacity: 0.5;');
+    page([styled]);
+    measureControls();
+    expect(styled.getAttribute('style')).toBe('opacity: 0.5;');
+  });
+
+  // The control in its own wrapper, as a Button sits in a View.
+  const wrapped = (chip: FakeEl) => {
+    const wrap = new FakeEl('DIV', chip.box, {}, 'auto');
+    chip.parentElement = wrap;
+    return wrap;
+  };
+
+  it('a disabled control under another screen is still left out', () => {
+    const chip = disabledChip();
+    const wrap = wrapped(chip);
+    const screen = new FakeEl('DIV', ROOT_BOX, {}, 'auto');
+    page([wrap, chip, screen]);
+    expect(measureControls()).toEqual([]);
+  });
+
+  it('a disabled control under its own clear tap layer (no role, in its own wrapper) is measured', () => {
+    const chip = disabledChip();
+    const wrap = wrapped(chip);
+    const layer = new FakeEl('DIV', chip.box, {}, 'auto');
+    layer.parentElement = wrap;
+    page([wrap, chip, layer]);
+    expect(measureControls()).toEqual([{ role: 'button', name: 'Small', w: 30, h: 30 }]);
+  });
+
+  it('a disabled control under another control in its wrapper is left out (that control is measured itself)', () => {
+    const chip = disabledChip();
+    const wrap = wrapped(chip);
+    const other = new FakeEl('DIV', chip.box, { role: 'button', 'aria-label': 'Other' }, 'auto');
+    other.parentElement = wrap;
+    page([wrap, chip, other]);
+    expect(measureControls()).toEqual([{ role: 'button', name: 'Other', w: 30, h: 30 }]);
+  });
+
+  it('an enabled control under a clear layer in its wrapper is still left out', () => {
+    const chip = new FakeEl('DIV', { left: 20, top: 100, width: 30, height: 30 }, { role: 'button', 'aria-label': 'Small' }, 'auto');
+    const wrap = wrapped(chip);
+    const layer = new FakeEl('DIV', chip.box, {}, 'auto');
+    layer.parentElement = wrap;
+    page([wrap, chip, layer]);
+    expect(measureControls()).toEqual([]);
+  });
+
+  it('a control that is not disabled but takes no pointer events is left out', () => {
+    const preview = new FakeEl('DIV', { left: 20, top: 100, width: 30, height: 30 }, { role: 'button', 'aria-label': 'Preview' }, 'none');
+    page([preview]);
+    expect(measureControls()).toEqual([]);
   });
 });
 

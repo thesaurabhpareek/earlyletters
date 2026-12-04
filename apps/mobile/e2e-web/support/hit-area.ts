@@ -64,6 +64,19 @@ export function checkHitAreas(step: string, controls: readonly MeasuredControl[]
  * Left out: hidden (display, visibility, opacity 0), aria-hidden or inert, zero size, and a control covered by another
  * screen (an inactive tab or an earlier stack screen stays mounted behind the active one). A control below the fold is
  * kept when its scroll container is the thing on top there. Self-contained: no imports, no closures.
+ *
+ * Disabled controls are measured too: a person taps them once they are enabled, and BL-400 names any role=button or
+ * role=link. react-native-web 0.21 gives a disabled Pressable `pointerEvents: 'box-none'`, which it compiles to
+ * `pointer-events: none !important` on the control's own box (Pressable/index.js, `styles.disabled`). elementFromPoint
+ * passes through such a box, so the cover test would read it as covered. For that one probe a disabled control
+ * (aria-disabled="true" or a disabled button) is given `pointer-events: auto !important` inline, and its style attribute
+ * is put back exactly as it was (or removed, if it had none) before the probe returns. All of it runs in one synchronous
+ * call, with no frame or event in between, so no later step sees a change. A control with pointer-events none that is not
+ * disabled can never take a tap and stays left out.
+ * Some screens lay a clear tap layer over a waiting control, so a tap on it shows why it waits (onboarding.tsx:415,
+ * add-child-form.tsx:160: a Pressable with no role, absoluteFill of the control's own wrapper). A disabled control under
+ * such a layer counts as on top: the layer has no role and sits inside the control's own parent, which a screen in front
+ * never does. The layer fills the same wrapper, so the control's box is still the tap area.
  */
 export function measureControls(): MeasuredControl[] {
   const out: MeasuredControl[] = [];
@@ -73,6 +86,24 @@ export function measureControls(): MeasuredControl[] {
   const onTop = (el: Element, x: number, y: number) => {
     const hit = document.elementFromPoint(x, y);
     return !!hit && (el === hit || el.contains(hit));
+  };
+  const isDisabled = (el: HTMLElement) => el.getAttribute('aria-disabled') === 'true' || (el.tagName === 'BUTTON' && (el as HTMLButtonElement).disabled);
+  // The cover test for the control itself. A disabled control takes the hit for this one probe, and its own clear tap
+  // layer does not cover it (see above).
+  const selfOnTop = (el: HTMLElement, x: number, y: number) => {
+    if (!isDisabled(el) || getComputedStyle(el).pointerEvents !== 'none') return onTop(el, x, y);
+    const before = el.getAttribute('style');
+    el.style.setProperty('pointer-events', 'auto', 'important');
+    try {
+      const hit = document.elementFromPoint(x, y);
+      if (!hit) return false;
+      if (el === hit || el.contains(hit)) return true;
+      const wrap = el.parentElement;
+      return !!wrap && hit !== wrap && wrap.contains(hit) && !hit.getAttribute('role');
+    } finally {
+      if (before === null) el.removeAttribute('style');
+      else el.setAttribute('style', before);
+    }
   };
   const scroller = (el: Element): Element | null => {
     for (let p = el.parentElement; p; p = p.parentElement) {
@@ -93,7 +124,7 @@ export function measureControls(): MeasuredControl[] {
     const cy = r.top + r.height / 2;
     if (r.right <= 0 || r.left >= W) continue; // a pager's off-screen page
     if (cy >= 0 && cy < H) {
-      if (!onTop(el, cx, cy)) continue;
+      if (!selfOnTop(el, cx, cy)) continue;
     } else {
       const s = scroller(el);
       if (!s) continue;
