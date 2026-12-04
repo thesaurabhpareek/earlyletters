@@ -43,7 +43,7 @@ import { loadSyncGate, recordConsent as recordConsentAct } from './consent';
 import { RESEND_WAIT_MS, sendEmailLink as sendEmail, verifyEmailCode as verifyCode, verifyEmailLinkPkce } from './email';
 import { openEmailLink } from './email-link.logic';
 import { authErrorKind, codeEntryPause, emailSendWaitMs, emailWaitKey } from './errors.logic';
-import { signInWithGoogle } from './google';
+import { signInWithGoogle, type GoogleSignInOptions } from './google';
 import type { EmailLinkType } from './links.logic';
 import {
   authReducer,
@@ -97,7 +97,8 @@ export interface AuthApi {
   lastMethod: AuthMethod | null;
   account: AccountInfo;
   signInWithApple(): Promise<Outcome>;
-  signInWithGoogle(): Promise<Outcome>;
+  /** `{ sameAccount: true }` only for a sign-in again while signed in: the sheet suggests that account (google.ts). */
+  signInWithGoogle(opts?: GoogleSignInOptions): Promise<Outcome>;
   signInWithPasskey(): Promise<Outcome>;
   sendEmailLink(email: string): Promise<Outcome>;
   verifyEmailCode(email: string, code: string): Promise<Outcome>;
@@ -465,7 +466,7 @@ export function SessionProvider({ children, onUnder18 }: Props) {
       account,
       client: sb,
       signInWithApple: () => providerSignIn('apple', signInWithApple),
-      signInWithGoogle: () => providerSignIn('google', signInWithGoogle),
+      signInWithGoogle: (opts) => providerSignIn('google', (c) => signInWithGoogle(c, opts)),
       signInWithPasskey: () => providerSignIn('passkey', passkeySignIn),
 
       async sendEmailLink(email) {

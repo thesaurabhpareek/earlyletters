@@ -76,7 +76,7 @@ vi.mock('../src/lib/account-deletion/note-store', () => ({ recordCancelled: vi.f
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAccountChange, afterSignInAgain, canDelete, failureLine, STEP_ONE, switchedLine, type ConfirmPage } from '../src/components/settings/delete-account.logic';
-import { requestDeletion, type DeletionClient } from '../src/lib/account-deletion/api';
+import { requestDeletion, sessionUserIs, type DeletionClient } from '../src/lib/account-deletion/api';
 import { freshSignInFor } from '../src/lib/account-deletion/step-up';
 import { useAccountDeletion } from '../src/lib/account-deletion/use-account-deletion';
 import { stepFor } from '../src/lib/account-deletion/logic';
@@ -350,5 +350,132 @@ describe('[BL-362] step 2 belongs to the account it was opened for: another acco
     expect(signIn).toContain('disabled={d.busy}');
     const review = page.slice(page.indexOf('const list = whatHappens('));
     expect(review).toContain('<ErrorLine message={switchedLine(p)} />');
+  });
+});
+
+describe('[BL-2390] a session that cannot be read after the in-place sign-in fails closed: nothing is sent, and step 2 closes', () => {
+  type GetSession = NonNullable<NonNullable<DeletionClient['auth']>['getSession']>;
+  const asha = { data: { session: { user: { id: ASHA } } }, error: null };
+  /** Each way the read can fail. `error` comes with Asha's own session beside it, so only the error says "unreadable". */
+  const unreadable: Array<[string, GetSession | undefined]> = [
+    ['getSession rejects', () => Promise.reject(new Error('storage locked'))],
+    ['getSession throws before answering', () => {
+      throw new Error('storage locked');
+    }],
+    ['getSession answers an error', () => Promise.resolve({ ...asha, error: new Error('refresh failed') })],
+    ['no data', () => Promise.resolve({ data: null, error: null })],
+    ['no session', () => Promise.resolve({ data: { session: null }, error: null })],
+    ['a session with no user', () => Promise.resolve({ data: { session: { user: null } }, error: null })],
+    ['a user with no id', () => Promise.resolve({ data: { session: { user: {} } }, error: null })],
+    ['the client has no getSession', undefined],
+  ];
+  const withRead = (getSession: GetSession | undefined) =>
+    ({ auth: getSession ? { refreshSession: vi.fn(), getSession } : { refreshSession: vi.fn() } }) as unknown as DeletionClient;
+
+  it('sessionUserIs is false for every unreadable session, and for no user to compare with; true only for the same user', async () => {
+    for (const [why, read] of unreadable) expect(await sessionUserIs(withRead(read), ASHA), why).toBe(false);
+    expect(await sessionUserIs({ auth: undefined } as unknown as DeletionClient, ASHA), 'no auth at all').toBe(false);
+    expect(await sessionUserIs(withRead(() => Promise.resolve(asha)), null), 'nobody pressed').toBe(false);
+    // Controls: a readable session decides by its user.
+    expect(await sessionUserIs(withRead(() => Promise.resolve(asha)), ASHA)).toBe(true);
+    expect(await sessionUserIs(withRead(() => Promise.resolve({ data: { session: { user: { id: OTHER } } }, error: null })), ASHA)).toBe(false);
+  });
+
+  it('Delete account: the sign-in succeeds but its session cannot be read, so no second request goes out and the page resets', async () => {
+    const armed: ConfirmPage = { wanted: 'confirm', typed: accountDeletionCopy.confirm.typeWord, tried: true, switched: false };
+    for (const [why, read] of unreadable) {
+      const s = fakeServer([stepUp, granted]);
+      const sheet = appleSheet({ ok: true }, () => {
+        if (read) s.client.auth.getSession = read as typeof s.client.auth.getSession;
+        else delete (s.client.auth as { getSession?: unknown }).getSession;
+      });
+      h.auth = signedInWithApple(s.client, sheet);
+      const run = renderHook(() => useAccountDeletion());
+      await settled();
+      await run.result.current.request();
+      const outcome = await run.result.current.signInAgain();
+      await settled();
+      expect(outcome, why).toBe('other_account');
+      expect(sheet, why).toHaveBeenCalledTimes(1);
+      expect(s.requests(), why).toBe(1);
+      expect(run.result.current.busy, why).toBe(false);
+      expect(run.result.current.status, why).toEqual({ state: 'none' });
+      const page = afterSignInAgain(armed, outcome);
+      expect(page, why).toEqual({ ...STEP_ONE, switched: true });
+      expect(canDelete(page.typed, run.result.current.busy), why).toBe(false);
+      run.unmount();
+    }
+  });
+});
+
+describe('[BL-2390] the one-sheet guard is released when a press ends: the next press opens a sheet again', () => {
+  async function pressTwice(first: { ok: true } | { ok: false; error: string }, answers: unknown[], then?: (s: ReturnType<typeof fakeServer>) => void) {
+    const s = fakeServer(answers);
+    let n = 0;
+    const sheet = vi.fn(async () => {
+      n += 1;
+      if (n === 1) then?.(s);
+      return n === 1 ? first : ({ ok: false, error: 'cancelled' } as const);
+    });
+    h.auth = signedInWithApple(s.client, sheet);
+    const run = renderHook(() => useAccountDeletion());
+    await settled();
+    await run.result.current.request();
+    const outcomes = [await run.result.current.signInAgain()];
+    await settled();
+    outcomes.push(await run.result.current.signInAgain());
+    run.unmount();
+    return { sheet, outcomes, s };
+  }
+
+  it('after a cancelled sheet: Sign in again opens a second sheet', async () => {
+    const r = await pressTwice({ ok: false, error: 'cancelled' }, [stepUp, granted]);
+    expect(r.sheet).toHaveBeenCalledTimes(2);
+    expect(r.outcomes).toEqual(['not_requested', 'not_requested']);
+  });
+
+  it('after a failed sign-in: Sign in again opens a second sheet', async () => {
+    const r = await pressTwice({ ok: false, error: 'provider_error' }, [stepUp, granted]);
+    expect(r.sheet).toHaveBeenCalledTimes(2);
+  });
+
+  it('after a sign-in whose request went through: a later press opens a sheet again', async () => {
+    const r = await pressTwice({ ok: true }, [stepUp, granted]);
+    expect(r.outcomes[0]).toBe('requested');
+    expect(r.sheet).toHaveBeenCalledTimes(2);
+  });
+
+  it('after a sign-in whose request failed: Sign in again opens a second sheet', async () => {
+    const r = await pressTwice({ ok: true }, [stepUp, { data: null, error: { code: 'XX000', message: 'boom' }, status: 500 }]);
+    expect(r.outcomes[0]).toBe('not_requested');
+    expect(r.sheet).toHaveBeenCalledTimes(2);
+  });
+
+  it('after a sign-in that ended in another account: a later press opens a sheet again', async () => {
+    const r = await pressTwice({ ok: true }, [stepUp, granted], (s) => (s.session.user = OTHER));
+    expect(r.outcomes[0]).toBe('other_account');
+    expect(r.sheet).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('[BL-2390] each in-place sheet asks for the signed-in account where the platform allows it', () => {
+  it('Google is asked for the same account; Apple and passkey take no option (Apple is the phone Apple ID; a passkey request cannot be scoped)', () => {
+    const fns = { signInWithApple: vi.fn(), signInWithGoogle: vi.fn(), signInWithPasskey: vi.fn() };
+    void freshSignInFor({ ...fns, lastMethod: 'google', account: { provider: 'google' } })?.();
+    void freshSignInFor({ ...fns, lastMethod: null, account: { provider: 'google' } })?.();
+    expect(fns.signInWithGoogle).toHaveBeenCalledTimes(2);
+    for (const call of fns.signInWithGoogle.mock.calls) expect(call).toEqual([{ sameAccount: true }]);
+    void freshSignInFor({ ...fns, lastMethod: 'apple', account: { provider: 'apple' } })?.();
+    void freshSignInFor({ ...fns, lastMethod: 'passkey', account: { provider: 'apple' } })?.();
+    expect(fns.signInWithApple.mock.calls).toEqual([[]]);
+    expect(fns.signInWithPasskey.mock.calls).toEqual([[]]);
+  });
+
+  it('the session provider hands the option to google.ts, and the sign-in screen still opens the plain sheet', () => {
+    const provider = readFileSync(join(__dirname, '..', 'src', 'lib', 'auth', 'session-provider.tsx'), 'utf8');
+    expect(provider).toContain("signInWithGoogle: (opts) => providerSignIn('google', (c) => signInWithGoogle(c, opts)),");
+    const screen = readFileSync(join(__dirname, '..', 'src', 'app', '(auth)', 'sign-in', 'index.tsx'), 'utf8');
+    expect(screen).toContain("run('google', auth.signInWithGoogle)");
+    expect(screen).toMatch(/r = await go\(\);/);
   });
 });

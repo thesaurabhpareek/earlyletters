@@ -16,6 +16,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { Platform } from 'react-native';
+import { googleLoginHint } from './google-hint.logic';
 
 type GoogleModule = typeof import('@react-native-google-signin/google-signin');
 
@@ -39,8 +40,29 @@ export function googleSignInAvailable(): boolean {
   return Platform.OS === 'ios' && WEB_CLIENT_ID.length > 0 && IOS_CLIENT_ID.length > 0;
 }
 
+/**
+ * `sameAccount`: a sign-in again while signed in (Delete account's step-up, BL-2390). Google's sheet is then opened with
+ * the signed-in account's Google email as `loginHint` (google-hint.logic.ts), so it suggests that account first. Only a
+ * suggestion: the free module's `loginHint` is iOS-only and prefills "if possible", and the person can still pick another
+ * account. The module has no account filter (Android's `filterByAuthorizedAccounts` is in the paid One Tap module, and
+ * `configure({ accountName })` is Android-only and global; this build signs in with Google on iOS only). So the caller's
+ * same-user check stays the safeguard. A session that cannot be read gives no hint, and the sheet opens as before.
+ */
+export interface GoogleSignInOptions {
+  sameAccount?: boolean;
+}
+
+async function signedInHint(sb: SupabaseClient): Promise<string | undefined> {
+  try {
+    const { data } = await sb.auth.getSession();
+    return googleLoginHint(data?.session?.user);
+  } catch {
+    return undefined;
+  }
+}
+
 /** Resolves with the Supabase user id, or 'cancelled' when the person closed Google's sheet. */
-export async function signInWithGoogle(sb: SupabaseClient): Promise<string | 'cancelled'> {
+export async function signInWithGoogle(sb: SupabaseClient, opts?: GoogleSignInOptions): Promise<string | 'cancelled'> {
   const g = load();
   if (!g || !googleSignInAvailable()) throw Object.assign(new Error('google_unavailable'), { code: 'provider_disabled' });
   if (!configured) {
@@ -48,9 +70,10 @@ export async function signInWithGoogle(sb: SupabaseClient): Promise<string | 'ca
     g.GoogleSignin.configure({ webClientId: WEB_CLIENT_ID, iosClientId: IOS_CLIENT_ID });
     configured = true;
   }
+  const loginHint = opts?.sameAccount === true ? await signedInHint(sb) : undefined;
   let res: Awaited<ReturnType<typeof g.GoogleSignin.signIn>>;
   try {
-    res = await g.GoogleSignin.signIn();
+    res = await (loginHint ? g.GoogleSignin.signIn({ loginHint }) : g.GoogleSignin.signIn());
   } catch (e) {
     if (g.isErrorWithCode(e) && (e.code === g.statusCodes.SIGN_IN_CANCELLED || e.code === g.statusCodes.IN_PROGRESS)) return 'cancelled';
     throw e;
