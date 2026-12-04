@@ -64,6 +64,7 @@ describe('[BL-2261] one "book not deleted" helper', () => {
       'lib/sync/merge.ts',
       'lib/backup/local-store.ts',
       'lib/find/sources.ts',
+      'lib/db/repos/entries.ts',
     ];
     for (const u of users) {
       const f = all.find((x) => x.path === u);
