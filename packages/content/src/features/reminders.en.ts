@@ -65,7 +65,7 @@ export const reminderCopy = {
     // "Message", never "note", for what the app sends (BRAND.md glossary).
     monthNotesLabel: 'Month and birthday messages',
     monthNotesHelp: 'A short message on the day a new month begins in each book, and on birthdays.',
-    // PROPOSED words, held for the content owner's word approval (BL-428; ruling CDesO-29, as written there). The
+    // Words approved by the council read (BL-428; ruling CDesO-29, as written there; exec read 4 Dec 2026). The
     // long-absence back-off (NS-13 section 3a, planner.ts BACKOFF_LAST_DAY) stated without counting the gap: no number
     // of days or weeks (WRITING-GUIDE section 6; WORDS.md section 4). Drawn after savesAsYouGo in the on-state footer.
     absenceHelp: 'Reminders ease off by themselves after a few weeks, and start again when you save a letter.',

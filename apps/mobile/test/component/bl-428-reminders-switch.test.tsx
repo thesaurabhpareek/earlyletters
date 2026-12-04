@@ -39,6 +39,8 @@ describe('[BL-428] [J13-02] the reminders switch shows the true state', () => {
     expect(r.html).toContain(s.notSendingYet);
     // The footer is the explanation drawn while the switch is off, not "Changes save as you go."
     expect(r.html).not.toContain(s.savesAsYouGo);
+    // The long-absence line rides with that on-state footer, so it is not drawn here either (BL-428).
+    expect(r.html).not.toContain(s.absenceHelp);
     // The notifications-off card (on the screen, below the switch) still shows, with Open Settings.
     expect(showNotificationsOff(ON, 'denied')).toBe(true);
   });
@@ -55,6 +57,8 @@ describe('[BL-428] [J13-02] the reminders switch shows the true state', () => {
     expect(r.checked).toBe(true);
     expect(r.html).not.toContain(s.notSendingYet);
     expect(r.html).toContain(s.savesAsYouGo);
+    // The long-absence back-off is stated right after it, without counting the gap (BL-428, CDesO-29).
+    expect(r.html).toContain(s.absenceHelp);
   });
 
   it('reminders off: the switch draws off with no status line, whatever the permission', () => {
@@ -62,6 +66,7 @@ describe('[BL-428] [J13-02] the reminders switch shows the true state', () => {
       const r = draw(OFF, p);
       expect(r.checked, String(p)).toBe(false);
       expect(r.html, String(p)).not.toContain(s.notSendingYet);
+      expect(r.html, String(p)).not.toContain(s.absenceHelp);
     }
     // A pause from before the one switch reads as off too.
     expect(draw({ enabled: true, paused: true }, 'denied').checked).toBe(false);
