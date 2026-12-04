@@ -124,13 +124,53 @@ describe('[CDesO-63] every authCopy label on a pressable control is held to the 
     const copy = { region: { contact: 'Send us a note for help' } };
     expect(copy.region.contact).toHaveLength(23);
     expect(pressableProblems(pressableAuthKeys(source, 'm.tsx'), copy, [], AUTH.vars)).toEqual([
-      'm.tsx:2 <StateScreen> region.contact: on no button list',
-      'm.tsx:2 <StateScreen> region.contact: over 22 characters (23)',
+      'm.tsx:2 <StateScreen quiet> region.contact: on no button list',
+      'm.tsx:2 <StateScreen quiet> region.contact: over 22 characters (23)',
     ]);
   });
 
   it('[CDesO-63] finds the region screen quiet Buttons, which the ruling holds to the list rule', () => {
     for (const key of ['region.terms', 'region.contact']) expect([...KEYS], key).toContain(key);
+  });
+
+  // Each wrapper form the screens use today, found where it is: if the scan stops reading one, this names it.
+  it('[CDesO-63] finds the held screen list, the conditional outage button and the age answers on the real screens', () => {
+    const at = (file: string, tag: string, key: string) => SITES.some((s) => s.file.endsWith(file) && s.tag === tag && s.key === key);
+    expect(at('components/onboarding/new-phone-screens.tsx', 'StateScreen quiet', 'consent.noBook.tryAnother'), 'HeldScreen quiet={quiet}').toBe(true);
+    expect(at('components/onboarding/outage-screen.tsx', 'StateScreen quiet', 'outage.startLocal'), 'quiet={cond ? [...] : undefined}').toBe(true);
+    expect(at('app/(auth)/sign-in/consent.tsx', 'AgeAnswers', 'consent.age.yes'), 'AgeAnswers yes').toBe(true);
+    expect(at('app/(auth)/sign-in/consent.tsx', 'AgeAnswers', 'consent.age.no'), 'AgeAnswers no').toBe(true);
+    expect(SITES.filter((s) => s.unresolved !== undefined)).toEqual([]);
+  });
+
+  // One mutant per label position the scan reads through a wrapper: a 23-character label on no list fails in each.
+  const LONG = 'authCopy.m.long';
+  const POSITIONS: [string, string[]][] = [
+    ['StateScreen primary', [`<StateScreen primary={{ label: ${LONG}, onPress: go }} />`]],
+    ['StateScreen quiet', [`<StateScreen quiet={[{ label: ${LONG}, onPress: go }]} />`]],
+    ['StateScreenView primary', [`<StateScreenView primary={{ label: ${LONG} }} />`]],
+    ['StateScreenView quiet', [`<StateScreenView quiet={[{ label: ${LONG} }]} />`]],
+    ['InlineState primary', [`<InlineState primary={{ label: ${LONG} }} />`]],
+    ['InlineState quiet', [`<InlineState quiet={[{ label: ${LONG} }]} />`]],
+    ['a list held in a const', [`const quiet = [{ label: authCopy.m.ok }, { label: ${LONG} }];`, '<StateScreen quiet={quiet} />']],
+    ['a conditional list', [`<StateScreen quiet={c ? [{ label: ${LONG} }] : undefined} />`]],
+    ['a conditional action object', [`<StateScreen primary={c ? { label: ${LONG} } : undefined} />`]],
+    ['a spread into the list', [`<StateScreen quiet={[{ label: authCopy.m.ok }, ...(c ? [{ label: ${LONG} }] : [])]} />`]],
+    ['a list behind &&', [`<InlineState quiet={c && [{ label: ${LONG} }]} />`]],
+    ['a shorthand label', [`const label = ${LONG};`, '<StateScreen quiet={[{ label }]} />']],
+    ['SheetFrame closeLabel', [`<SheetFrame closeLabel={${LONG}} />`]],
+    ['ModalHeader closeLabel', [`<ModalHeader closeLabel={${LONG}} />`]],
+    ['Sheet closeLabel', [`<Sheet closeLabel={${LONG}} />`]],
+    ['AgeAnswers yes', [`<AgeAnswers yes={${LONG}} no={authCopy.m.ok} />`]],
+    ['AgeAnswers no', [`<AgeAnswers yes={authCopy.m.ok} no={${LONG}} />`]],
+    ['a const ternary between two keys', [`const pick = c ? authCopy.m.ok : ${LONG};`, '<Button label={pick} onPress={go} />']],
+  ];
+  it.each(POSITIONS)('[CDesO-63] mutant: a 23-character label on no list fails through %s', (_name, body) => {
+    const source = ["import { authCopy } from '@scribe/content';", 'export function M({ c }: { c: boolean }) {', ...body.slice(0, -1), `  return ${body.at(-1)};`, '}'].join('\n');
+    const copy = { m: { long: 'Sign out other devices.', ok: 'Not now' } };
+    expect(copy.m.long).toHaveLength(23);
+    const problems = pressableProblems(pressableAuthKeys(source, 'm.tsx'), copy, ['m.ok'], AUTH.vars);
+    expect(problems.map((p) => p.replace(/^m\.tsx:\d+ <[^>]+> /, ''))).toEqual(['m.long: on no button list', 'm.long: over 22 characters (23)']);
   });
 
   it('[CDesO-63] resolves the ways the screens name a label: aliases, destructuring, both sides of a choice', () => {
@@ -148,5 +188,61 @@ describe('[CDesO-63] every authCopy label on a pressable control is held to the 
       'const C = () => <ListRow title="Literal" value={copyA.account.sync["on"]} onPress={go} />;',
     ].join('\n');
     expect(pressableAuthKeys(source, 'x.tsx').map((s) => s.key)).toEqual(['sheet.busy', 'code.verify', 'email.send', 'consent.terms.termsLink', 'account.sync.on']);
+  });
+
+  it('[CDesO-63] reads the labels wrappers draw on a Button: StateScreen action objects, closeLabel, AgeAnswers, a ternary held in a const', () => {
+    const source = [
+      "import { authCopy } from '@/lib/auth/copy';",
+      'const t = authCopy.region;',
+      'function A({ more, busy }: { more: boolean; busy: boolean }) {',
+      '  const held = [{ label: t.held, onPress: go }, ...(more ? [{ label: t.spread, onPress: go }] : [])];',
+      '  const pick = busy ? authCopy.code.busy : authCopy.code.idle;',
+      '  return (<>',
+      '    <StateScreen kind="error" title="x" primary={{ label: t.primary, onPress: go }} quiet={[{ label: t.quiet, onPress: go }, { label: other.text, onPress: go }]} />',
+      '    <StateScreenView kind="empty" title="x" primary={busy ? { label: t.either, onPress: go } : undefined} quiet={held} />',
+      '    <InlineState kind="error" title="x" quiet={more && [{ label: t.inline, onPress: go }]} />',
+      '    <SheetFrame closeLabel={authCopy.sheet.later}>x</SheetFrame>',
+      '    <AgeAnswers adult={null} onChoose={go} label={authCopy.consent.age.body} yes={authCopy.consent.age.yes} no={authCopy.consent.age.no} />',
+      '    <Button label={pick} onPress={go} />',
+      '  </>);',
+      '}',
+    ].join('\n');
+    expect(pressableAuthKeys(source, 'x.tsx').map((s) => `${s.tag}: ${s.key}`)).toEqual([
+      'StateScreen primary: region.primary',
+      'StateScreen quiet: region.quiet',
+      'StateScreenView primary: region.either',
+      'StateScreenView quiet: region.held',
+      'StateScreenView quiet: region.spread',
+      'InlineState quiet: region.inline',
+      'SheetFrame: sheet.later',
+      'AgeAnswers: consent.age.yes',
+      'AgeAnswers: consent.age.no',
+      'Button: code.busy',
+      'Button: code.idle',
+    ]);
+  });
+
+  it('[CDesO-63] a label that reads authCopy in a form the scan cannot resolve fails with its file and line', () => {
+    const source = [
+      "import { authCopy } from '@/lib/auth/copy';",
+      'const a = authCopy.account;',
+      'export function Page({ n }: { n: number }) {',
+      '  const shout = a.signOut.toUpperCase();',
+      '  return (<>',
+      '    <Button label={`${a.signIn} now`} onPress={go} />',
+      '    <Button label={shout} onPress={go} />',
+      '    <StateScreen kind="error" title="x" quiet={actionsFor(a)} />',
+      '    <Button label={n > 1 ? a.signOut : other.text} onPress={go} />',
+      '  </>);',
+      '}',
+    ].join('\n');
+    const sites = pressableAuthKeys(source, 'odd.tsx');
+    expect(pressableProblems(sites, authCopy, LISTED, AUTH.vars)).toEqual([
+      'odd.tsx:6 <Button> reads authCopy in a form the scan cannot resolve: `${a.signIn} now`',
+      'odd.tsx:7 <Button> reads authCopy in a form the scan cannot resolve: shout',
+      'odd.tsx:8 <StateScreen quiet> reads authCopy in a form the scan cannot resolve: actionsFor(a)',
+    ]);
+    // The branch it can read is still checked; the one that reads no authCopy is not this rule's.
+    expect(sites.filter((s) => s.unresolved === undefined).map((s) => s.key)).toEqual(['account.signOut']);
   });
 });
