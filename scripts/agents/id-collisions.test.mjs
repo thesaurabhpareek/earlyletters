@@ -321,3 +321,31 @@ test("next-id's CR and exec numbers count develop and open PRs", () => {
   assert.equal(nextRulingId("CBO", [""]), "CBO-1");
   assert.throws(() => nextRulingId("BL", [""]), /not CR or an exec kind/);
 });
+
+test("a joint heading defines every id in its leading list (#2281: CDesO-66 / CPrivO-64)", () => {
+  const head = "### CDesO-66 / CPrivO-64 BL-777: the VoiceOver line after Erase everything, read against the code (4 Dec 2026)";
+  assert.deepEqual([...definedIds("CDesO", EXEC, [head])], [66]);
+  assert.deepEqual([...definedIds("CPrivO", EXEC, [head])], [64]);
+  assert.equal(definedIds("CPO", EXEC, [head]).size, 0);
+  assert.equal(definedIds("CDO", EXEC, [head]).size, 0);
+  // next-id counts the second seat too, so it does not hand out CPrivO-64 again.
+  assert.equal(nextRulingId("CPrivO", ["### CPrivO-63 x\n", head]), "CPrivO-65");
+  assert.equal(nextRulingId("CDesO", ["### CDesO-65 x\n", head]), "CDesO-67");
+  // A second PR claiming CPrivO-64 is a collision with the joint heading.
+  const r = findCollisions({
+    develop: developIds({}, []),
+    prs: [
+      { number: 2281, files: [addTo(EXEC, head)] },
+      { number: 40, files: [addTo(EXEC, "### CPrivO-64 Another privacy ruling")] },
+    ],
+  });
+  assert.deepEqual(r.collisions, [{ kind: "CPrivO", id: "CPrivO-64", prs: [40, 2281], onDevelop: false }]);
+  // Three seats, CR in the CTO log, and an unknown seat inside the list.
+  assert.deepEqual([...definedIds("CMO", EXEC, ["### CPO-7 / CDesO-8 / CMO-9 x"])], [9]);
+  assert.deepEqual([...definedIds("CR", RULINGS, ["### CR-250 / CR-251 x"])].sort((a, b) => a - b), [250, 251]);
+  assert.deepEqual([...unknownExecPrefixes(EXEC, ["### CPO-7 / CTO-3 x"])], ["CTO"]);
+  // Only the leading list counts: a later mention, a padded or suffixed id, or a slash without an id does not.
+  assert.equal(definedIds("CPrivO", EXEC, ["### CDesO-66 note: see CPrivO-64 / CPO-1"]).size, 0);
+  assert.equal(definedIds("CPrivO", EXEC, ["### CDesO-66 / CPrivO-064 x"]).size, 0);
+  assert.equal(definedIds("CPrivO", EXEC, ["### CDesO-66 / CPrivO-64-a x"]).size, 0);
+});

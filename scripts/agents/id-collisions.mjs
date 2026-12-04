@@ -63,6 +63,13 @@ const RULES = {
 };
 // Any C-suite shaped heading in the exec log ("### CXO-1 ..."); one whose prefix is not a kind is reported, not skipped.
 const EXEC_HEADING = /^#{2,4} +(C[A-Za-z]{0,6}O)-\d/;
+// A joint ruling heads with several ids joined by " / ": "### CDesO-66 / CPrivO-64 BL-777: ..." (PR #2281). Every id in
+// that leading list is defined, not only the first, so each seat's next id and collisions see it.
+const JOINT_HEADING = /^#{2,4} +((?:[A-Za-z]{1,8}-[1-9]\d{0,2} *\/ *)+[A-Za-z]{1,8}-[1-9]\d{0,2})\b(?!-)/;
+const jointIds = (line) => {
+  const m = JOINT_HEADING.exec(line);
+  return m ? m[1].split("/").map((part) => /^([A-Za-z]+)-(\d+)$/.exec(part.trim())).filter(Boolean) : [];
+};
 
 const pad = (kind, n) =>
   kind === "ADR"
@@ -80,6 +87,7 @@ export function unknownExecPrefixes(path, lines) {
   for (const line of lines) {
     const m = EXEC_HEADING.exec(line);
     if (m && !EXEC_KINDS.includes(m[1])) out.add(m[1]);
+    for (const [, prefix] of jointIds(line)) if (/^C[A-Za-z]{0,6}O$/.test(prefix) && !EXEC_KINDS.includes(prefix)) out.add(prefix);
   }
   return out;
 }
@@ -96,6 +104,7 @@ export function definedIds(kind, path, lines) {
     }
     const range = rule.range ? rule.range.exec(line) : null;
     if (range) for (let n = Number(range[1]); n <= Number(range[2]) && n - Number(range[1]) < 50; n++) out.add(n);
+    if (kind === "CR" || EXEC_KINDS.includes(kind)) for (const [, prefix, n] of jointIds(line)) if (prefix === kind) out.add(Number(n));
   }
   return out;
 }
