@@ -135,6 +135,21 @@ describe('[BL-1260] ER-B07 the one-second boundary', () => {
     expect(impressions(calls)).toHaveLength(1);
   });
 
+  it('dropping below half clears the pending timer, not only ignores it', () => {
+    const { clock, calls, watch } = setup();
+    const w = watch();
+    w.see(1);
+    expect(clock.pending()).toBe(1);
+    w.see(0.2);
+    expect(clock.pending()).toBe(0);
+    w.see(1);
+    w.see(0.9);
+    expect(clock.pending()).toBe(1);
+    clock.advance(1000);
+    expect(clock.pending()).toBe(0);
+    expect(impressions(calls)).toHaveLength(1);
+  });
+
   it('dropping below half resets the timer', () => {
     const { clock, calls, watch } = setup();
     const w = watch();
@@ -165,6 +180,7 @@ describe('[BL-1260] ER-B07 the one-second boundary', () => {
     w.see(1);
     clock.advance(800);
     w.setActive(false);
+    expect(clock.pending()).toBe(0);
     clock.advance(5000);
     expect(impressions(calls)).toEqual([]);
     w.setActive(true);
@@ -290,6 +306,8 @@ describe('[BL-1260] ER-B07 the counter lives in memory only', () => {
     const provider = recordingProvider();
     const analytics = createAnalytics({ provider, storage, randomId: () => 'a1b2c3d4-0000-4000-8000-000000000001', flushIntervalMs: 0 });
     await analytics.init();
+    // Granted first, so the impression is really sent; the consent write happens before the snapshot.
+    await analytics.grant();
     const before = JSON.stringify(storage.dump());
     const basics = createBasics(analytics);
     const w = createImpressionWatch({ surface: 'invite_card', route: () => 'family', impress: basics.impress, clock });
@@ -298,7 +316,16 @@ describe('[BL-1260] ER-B07 the counter lives in memory only', () => {
     w.see(0);
     w.see(1);
     clock.advance(1000);
+    await analytics.flush();
+    expect(provider.captured().filter((c) => c.event === 'surface_impressed')).toHaveLength(1);
     expect(JSON.stringify(storage.dump())).toBe(before);
+  });
+
+  it('the hook stops the second on a screen that is not focused, and makes its watch inside the effect', () => {
+    const src = stripComments(readFileSync(join(__dirname, '../src/lib/analytics/use-impression.ts'), 'utf8'));
+    expect(src).toMatch(/useIsFocused\(\)/);
+    expect(src).toMatch(/setActive\(foreground\.current && focused/);
+    expect(src).not.toMatch(/useMemo/);
   });
 
   it('the hook and its core import no store, settings, file or SDK module, and name no autocapture or replay', () => {
