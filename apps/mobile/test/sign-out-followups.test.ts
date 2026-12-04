@@ -5,7 +5,9 @@
  * nothing here changes a row.
  *   [NS-45-R2]  Sign out with letters queued and an upload that fails during the wait: the session stays while a letter
  *               is still queued, and once a retry gets through, the sign-out finishes with every letter on the server
- *               (Review A 7413777528, Should 1, mutant H).
+ *               (Review A 7413777528, Should 1, mutant H). A letter saved in the finishing window (the local sign-out
+ *               call to SIGNED_OUT, made slower than the save debounce) is never sent and stays queued (Review B
+ *               7414791574 on #2348, Should 1, mutant B4).
  *   [NS-45-R3]  "Not my account" (`switch_account`) is a sign-out the person asked for: it ends with no
  *               `session_expired` line (Review A 7413777528, Should 2, mutant J).
  *   [NS-45-R3]  A refresh token revoked elsewhere while a real upload is out: the answer to that upload is never used,
@@ -24,7 +26,11 @@
  *  J    machine.logic.ts SIGNED_OUT gives `switch_account` the line too: both switch_account tests fail.
  *  SM-B sync/engine.ts pushAll uses a push answer that arrives after the engine stopped (`if (stopped) return 'stop';`
  *       after sync_push removed): the in-flight revoked-token test fails (the answer is applied and a sync_pull goes
- *       out after the session ended).
+ *       out after the session ended), also when the held answer comes back 2.5 s after the server took it, because
+ *       the answers are counted from a mark taken just before the network is let through (Review A 7414898355 on
+ *       #2348, Should 1).
+ *  B4   machine.logic.ts canSync for `signingOut` ignores `waitingForUploads`, so sync stays allowed in the finishing
+ *       window: the failed-upload R2 test fails (the letter saved in the window is sent after the local sign-out call).
  * Fictional family "Asha" only. No entry text beyond made-up words.
  */
 import { randomBytes } from 'node:crypto';
@@ -64,6 +70,8 @@ const h = vi.hoisted(() => ({
   sessionGone: false,
   /** Run at the moment the local sign-out is called, before it does anything (the test reads the phone and server there). */
   atSignOut: null as null | (() => void),
+  /** How long the local sign-out takes before it answers and SIGNED_OUT arrives (the finishing window), in ms. */
+  signOutTakesMs: 0,
   disk: null as unknown as Disk,
   signOut: vi.fn(async (_o?: unknown) => ({ error: null })),
 }));
@@ -126,6 +134,7 @@ vi.mock('../src/lib/supabase/client', () => {
       signOut: async (o?: unknown) => {
         h.atSignOut?.();
         h.sessionGone = true;
+        if (h.signOutTakesMs > 0) await new Promise((ok) => setTimeout(ok, h.signOutTakesMs));
         const r = await h.signOut(o);
         h.onAuth?.('SIGNED_OUT', null);
         return r;
@@ -341,6 +350,7 @@ beforeEach(async () => {
   h.answered.length = 0;
   h.sessionGone = false;
   h.atSignOut = null;
+  h.signOutTakesMs = 0;
   h.signOut.mockClear();
   h.disk = createDisk(iosContainer('A5A1A5A1-0000-4000-8000-000000001162'));
   const asha = server.serverFor(ASHA);
@@ -402,11 +412,26 @@ describe('[NS-45-R2] sign-out never drops a letter', () => {
     expect(published.some((s) => s.status === 'signedOut')).toBe(false);
 
     const atCall = watchLocalSignOut(letters);
+    // The finishing window, between the local sign-out call and SIGNED_OUT (Review B 7414791574, Should 1): a letter is
+    // saved at the call, and the local sign-out takes longer than the save debounce, so a sync still allowed in that
+    // window would send the letter before the session ends.
+    let inWindow = '';
+    const readAtCall = h.atSignOut!;
+    h.atSignOut = () => {
+      readAtCall();
+      inWindow = writeLetter(book, 'Asha hummed to the cat');
+    };
+    h.signOutTakesMs = SAVE_DEBOUNCE_MS + 400;
+    // Counted from here: the sign-in upload already put a sync_push in h.answered (Review A 7414898355, Should 1).
+    const answeredBefore = h.answered.length;
     h.offline = false; // the network comes back: the engine's retry timer sends the letters, and only then does the session end
     await until(() => api().state.status === 'signedOut', 'the sign-out finishes after a retry gets through', 20_000);
-    expect(h.answered).toContain('sync_push');
-    expect(queued()).toBe(0);
+    expect(h.answered.slice(answeredBefore)).toContain('sync_push'); // a retry really got through
+    expect(inWindow).not.toBe('');
+    expect(h.calls.slice(atCall[0].calls)).toEqual([]); // nothing was sent in the finishing window
+    expect(queued()).toBe(1); // only the letter saved in the window, still queued, never dropped
     expect(await onServer(letters)).toEqual(sorted(letters)); // every letter exists on the server afterwards
+    expect(await onServer([inWindow])).toEqual([]);
     expect(h.signOut).toHaveBeenCalledTimes(1);
     expect(h.signOut).toHaveBeenCalledWith({ scope: 'local' });
     // At the local sign-out call the queue was already empty and every letter was on the server.
@@ -414,7 +439,7 @@ describe('[NS-45-R2] sign-out never drops a letter', () => {
     expect(atCall[0].queued).toBe(0);
     expect(await atCall[0].onServer).toEqual(sorted(letters));
     expect(api().state).toEqual({ status: 'signedOut' }); // asked for: no expired line
-    expect(letterIds(book)).toEqual(sorted(letters)); // and the book stays on the phone (D1)
+    expect(letterIds(book)).toEqual(sorted([...letters, inWindow])); // and the book stays on the phone (D1)
     // Counted from the local sign-out call (Review B's nit): nothing is sent from then on.
     await nothingSentAfter(atCall[0].calls, book);
   }, 45_000);
@@ -468,8 +493,12 @@ describe('[NS-45-R3] a lost session never locks the book', () => {
     expect(h.signOut).not.toHaveBeenCalled(); // supabase-js already ended it
 
     // The held upload is answered now, normally: it was sent while the session was live, so the server takes it.
+    // Counted from here: the sign-in upload already put a sync_push in h.answered (Review A 7414898355, Should 1), so
+    // only an answer after this mark is the held one.
+    const answeredBefore = h.answered.length;
     releaseNetwork();
-    await until(() => h.answered.includes('sync_push'), 'the held upload is answered');
+    await until(() => h.answered.length > answeredBefore, 'the held upload is answered');
+    expect(h.answered.slice(answeredBefore)).toEqual(['sync_push']);
     await wait(300);
     expect(await onServer(held)).toEqual(sorted(held)); // the server has the two letters
     // The answer arrived after the engine stopped, so it is not used: the two letters stay queued on the phone (they go

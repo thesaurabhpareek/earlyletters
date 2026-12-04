@@ -6,13 +6,15 @@
 // letters or books.
 // Mutants this file was written to catch, each loaded as a scratch migration after every real one and shown to fail
 // (PR body): M1 cancel stops the newest open account request of anyone and restores that owner's letters; M2 cancel
-// stops the caller's request but restores every account's account_deletion letters and every request's books.
+// stops the caller's request but restores every account's account_deletion letters and every request's books; S1
+// cancel takes an optional profile id and trusts it (Review B 7414791574 on #2348, Should 2); S1r the same for
+// request_account_deletion.
 // The co-parent case (one parent's request never closes a book that has a second parent) is held by
 // data_governance.test.mjs ("the shared book is not scheduled for deletion", TC-07 and TC-11), not repeated here.
 // Fictional family "Asha" only (CLAUDE.md).
 import { createDb, users } from './harness.mjs';
 
-const { check, as, sys, one, done, publishPolicies, consent, newChild } = await createDb(process.argv.slice(2));
+const { check, as, sys, one, codeOf, done, publishPolicies, consent, newChild } = await createDb(process.argv.slice(2));
 const { A: MAMA, S: PAPA, N: NANI } = users;
 await sys(`insert into auth.users values ('${MAMA}'),('${PAPA}'),('${NANI}')`);
 await publishPolicies();
@@ -57,6 +59,24 @@ for (const name of ['nani', 'mama', 'papa']) {
 for (const name of ['nani', 'mama', 'papa']) {
   check(`given ${name}'s account deletion request, then ${name}'s request is open and their letters and book are closed`, await stillClosed(family[name], req[name]));
 }
+
+// Neither call can be steered to another account (Review B 7414791574 on #2348, Should 2): cancel takes no argument at
+// all and request takes only the source and the subscription flag, so the account each acts on can only come from the
+// caller's session. A call that names Papa's id does not resolve, and changes nothing.
+const signatures = async (name) => (await sys(`select p.pronargs::int as n, pg_get_function_identity_arguments(p.oid) as args
+  from pg_proc p join pg_namespace s on s.oid = p.pronamespace where s.nspname = 'public' and p.proname = $1`, [name])).rows;
+const cancelSigs = await signatures('cancel_account_deletion');
+check('[BL-1162] cancel_account_deletion takes no argument: one public function, zero arguments',
+  cancelSigs.length === 1 && cancelSigs[0].n === 0);
+check('[BL-1162] when Mama calls cancel_account_deletion with Papa\'s id, then the call does not resolve (42883)',
+  (await codeOf(() => as(MAMA, `select public.cancel_account_deletion($1::uuid) as ok`, [PAPA]))) === '42883');
+const requestSigs = await signatures('request_account_deletion');
+check('[BL-1162] request_account_deletion takes only the source and the subscription flag: one public function, no account id',
+  requestSigs.length === 1 && requestSigs[0].n === 2 && requestSigs[0].args === 'p_source text, p_had_active_subscription boolean');
+check('[BL-1162] when Mama calls request_account_deletion with Papa\'s id added, then the call does not resolve (42883)',
+  (await codeOf(() => as(MAMA, `select * from public.request_account_deletion('ios', false, $1::uuid)`, [PAPA]))) === '42883');
+check('[BL-1162] then those calls changed nothing: all three requests stay open with their letters and books closed',
+  await stillClosed(family.nani, req.nani) && await stillClosed(family.mama, req.mama) && await stillClosed(family.papa, req.papa));
 
 // Mama cancels.
 check('[BL-1162] when Mama cancels her account deletion, then cancel answers true', (await one(MAMA, `select public.cancel_account_deletion() as ok`)).ok === true);
