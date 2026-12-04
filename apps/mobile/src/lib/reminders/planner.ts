@@ -324,7 +324,32 @@ export function joinNames(names: string[]): string {
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 }
 
+/** FR-NTC-10: a lock-screen title is at most 40 characters and a body at most 110. */
+const TITLE_MAX = 40;
+const BODY_MAX = 110;
+
+/**
+ * FR-NTC-10, BL-2323 (CTO ruling, confirmed by CPO and CDesO, exec read 4 Dec 2026): a named title or body that would pass its limit is
+ * replaced by the same note's existing names-off line. A name is never cut and no new words are added, and the name
+ * limit stays CHILD_NAME_MAX (60): cutting would change what the family wrote, and a lower limit would break names
+ * already stored. Counted as `String.length` (UTF-16 units), as the FR-NTC-10 tests count; that is never less than the
+ * count of characters or graphemes, so a line kept here fits however it is counted. Deterministic: the same names and
+ * note always give the same words. Title and body are checked apart, so a body that fits keeps its name.
+ */
+function fitOrNamesOff(named: { title: string; body: string }, namesOff: { title: string; body: string }): { title: string; body: string } {
+  return {
+    title: named.title.length <= TITLE_MAX ? named.title : namesOff.title,
+    body: named.body.length <= BODY_MAX ? named.body : namesOff.body,
+  };
+}
+
+/** The evening nudge's words: named when a child is given and the line fits (FR-NTC-10, BL-2323), otherwise names-off. */
 function eveningCopy(variant: number, date: CalendarDate, childName: string | null): { title: string; body: string } {
+  const namesOff = eveningWords(variant, date, null);
+  return childName ? fitOrNamesOff(eveningWords(variant, date, childName), namesOff) : namesOff;
+}
+
+function eveningWords(variant: number, date: CalendarDate, childName: string | null): { title: string; body: string } {
   const values = { child: childName ?? '', weekday: reminderCopy.weekdays[weekdayOf(date)] };
   const v = childName ? en.notifications.evening[variant] : reminderCopy.neutral.evening[variant];
   return { title: fill(v.title, values), body: fill(v.body, values) };
@@ -336,7 +361,13 @@ interface DayNote {
   children: { child: PlannerChild; months: number }[];
 }
 
+/** A month or birthday note's words: named when names are on and the line fits (FR-NTC-10, BL-2323), otherwise names-off. */
 function monthNoteCopy(note: DayNote, names: boolean): { title: string; body: string } {
+  const namesOff = monthNoteWords(note, false);
+  return names ? fitOrNamesOff(monthNoteWords(note, true), namesOff) : namesOff;
+}
+
+function monthNoteWords(note: DayNote, names: boolean): { title: string; body: string } {
   const childNames = joinNames(note.children.map((c) => childLabel(c.child.name)));
   const months = note.children[0].months;
   if (note.kind === 'birthday') {
