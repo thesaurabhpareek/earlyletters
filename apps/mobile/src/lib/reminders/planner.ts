@@ -362,8 +362,20 @@ function monthNoteCopy(note: DayNote, names: boolean): { title: string; body: st
  * name on a lock screen in any note (FR-NTC-11, NS-48-R11, CPrivO-58). The words are never read or searched here.
  */
 function typedDayCopy(t: TypedDayNote, dayNamesOn: boolean, namesOn: boolean): { title: string; body: string } {
-  const fixed = reminderCopy.neutral.typedDay;
-  return { title: fixed.title, body: dayNamesOn && namesOn ? t.words : fixed.body };
+  const line = typedDayLine(t.date);
+  return { title: line.title, body: dayNamesOn && namesOn ? t.words : line.body };
+}
+
+/**
+ * Which of the fixed typed-day lines (CDesO-53, BL-873, NX-39-R25 and R26) a typed day's note carries: picked by the
+ * date alone, so a re-plan gives the same line and the plan's signature stays the same. Nothing from the words, the
+ * child or the library decides it. The date is a checked YYYY-MM-DD (`typedCandidates`); anything else takes the first line.
+ */
+export function typedDayLine(date: string): { title: string; body: string } {
+  const lines = reminderCopy.neutral.typedDayLines;
+  const d = parseIsoDate(date);
+  const n = d ? dayNumber(d) : 0;
+  return lines[((n % lines.length) + lines.length) % lines.length]!;
 }
 
 /** The typed days worth planning: a real date, today or later, words present (not only spaces), one a date (the first given wins). */

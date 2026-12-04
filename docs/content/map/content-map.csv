@@ -1779,8 +1779,6 @@ features/reminders.en.ts#reminderCopy.neutral.evening.6.body,push,push notificat
 features/reminders.en.ts#reminderCopy.neutral.evening.6.title,push,push notification,packages/content/src/features/reminders.en.ts,en,Before you sleep,16,,,,,,content,live on develop,content
 features/reminders.en.ts#reminderCopy.neutral.evening.7.body,push,push notification,packages/content/src/features/reminders.en.ts,en,Something from today for the book?,34,,,,,,content,live on develop,content
 features/reminders.en.ts#reminderCopy.neutral.evening.7.title,push,push notification,packages/content/src/features/reminders.en.ts,en,A page for {weekday},20,,,,,,content,live on develop,content
-features/reminders.en.ts#reminderCopy.neutral.typedDay.body,push,push notification,packages/content/src/features/reminders.en.ts,en,Tap to see the words you added for today.,41,,,,,,content,live on develop,content
-features/reminders.en.ts#reminderCopy.neutral.typedDay.title,push,push notification,packages/content/src/features/reminders.en.ts,en,A day you wanted to remember,28,,,,,,content,live on develop,content
 features/reminders.en.ts#reminderCopy.neutral.typedDayLines.0.body,push,push notification,packages/content/src/features/reminders.en.ts,en,Anything you'd like to say about it?,36,,,,,,content,live on develop,content
 features/reminders.en.ts#reminderCopy.neutral.typedDayLines.0.title,push,push notification,packages/content/src/features/reminders.en.ts,en,A day you added,15,,,,,,content,live on develop,content
 features/reminders.en.ts#reminderCopy.neutral.typedDayLines.1.body,push,push notification,packages/content/src/features/reminders.en.ts,en,Talk or type a line about it.,29,,,,,,content,live on develop,content

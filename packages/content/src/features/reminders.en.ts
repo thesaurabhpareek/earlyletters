@@ -30,9 +30,6 @@ export const reminderCopy = {
     monthOpen: { title: NEUTRAL_TITLE, body: LOCK_BODY_NEUTRAL },
     birthday: { title: NEUTRAL_TITLE, body: LOCK_BODY_NEUTRAL },
     birthdays: { title: NEUTRAL_TITLE, body: LOCK_BODY_NEUTRAL },
-    // PROPOSED words, behind the G3 words gate (NS-18-R3; WORDS.md D-S10.typedDay). A day the parent typed: this title
-    // always, and this body unless the day-names switch is on (then the body is their words, unchanged).
-    typedDay: { title: 'A day you wanted to remember', body: 'Tap to see the words you added for today.' },
     // PROPOSED words, behind the G3 words gate (WORDS.md D-S10 section 18.4: `days.lock.title.neutral` and
     // `days.lock.body.neutral`). A ticked library day: one fixed title and body, whatever the day and however many days
     // share the date; never its name, id or tradition (NS-46-R4, R8, R39).
@@ -41,9 +38,10 @@ export const reminderCopy = {
     // typed on the occasions screen (R25). Fixed keys, picked when scheduled, carrying nothing from the library (R26):
     // no occasion name, place, photo, count or {child}, and none of "waiting", "missed", "still", "forgot", "don't"
     // (R17). The same lines whatever the day is, so the lock screen never hints at what the parent typed.
-    // Nothing reads these yet. Whatever change switches `typedDayCopy` to them must also list them in the lock-screen
-    // allowlist in `apps/mobile/src/lib/reminders/payload.ts`, or names-off notes fall back to the neutral line;
-    // test/typed-day-reminders.test.ts holds them to the rules.
+    // The planner picks one by the date (`typedDayLine`, planner.ts): its title always, and its body unless the
+    // day-names switch and names are both on (then the body is their words, unchanged; NS-18-R3). They are on the
+    // lock-screen allowlist in `apps/mobile/src/lib/reminders/payload.ts`; test/typed-day-reminders.test.ts holds them
+    // to the rules.
     typedDayLines: [
       { title: 'A day you added', body: "Anything you'd like to say about it?" },
       { title: "How's the day going?", body: 'Talk or type a line about it.' },

@@ -262,7 +262,7 @@ function pendingPlanNotices(scheduled: readonly { identifier: string }[]): numbe
  * A re-plan replaces only what is still scheduled: a note already delivered keeps its words in Notification Center
  * after they are turned off. One read of Notification Center serves both rules:
  * - `words` (CPrivO-58): the typed day's words may no longer show, so every delivered typed-day note of ours whose body
- *   is not the fixed line is dismissed.
+ *   is not one of the fixed lines (`typedDayLines`) is dismissed.
  * - `names` (FU-11b): names may no longer show (names off, or App lock on), so every delivered month, birthday or evening
  *   note of ours whose title or body is not on the name-free allowlists (payload.ts `publicTitleOk`, `publicBodyOk`) is
  *   dismissed. A note planned with names off is always on them, so it stays. A title or body that reads back empty
@@ -270,10 +270,10 @@ function pendingPlanNotices(scheduled: readonly { identifier: string }[]): numbe
  * Only our own notes (by our data or our id): anyone else's stay. The text is compared, never logged or kept.
  */
 async function dismissDelivered(rules: { words: boolean; names: boolean }): Promise<void> {
-  const fixed = reminderCopy.neutral.typedDay.body;
+  const fixed = new Set<string>(reminderCopy.neutral.typedDayLines.map((l) => l.body));
   for (const n of await Notifications.getPresentedNotificationsAsync()) {
     const { identifier, content } = n.request;
-    const words = rules.words && isOurTypedDayNote(n.request) && content.body !== fixed;
+    const words = rules.words && isOurTypedDayNote(n.request) && !fixed.has(content.body ?? '');
     const named = rules.names && isOurNamableNote(n.request) && !(onList(content.title, publicTitleOk) && onList(content.body, publicBodyOk));
     if (words || named) await Notifications.dismissNotificationAsync(identifier).catch(() => {});
   }

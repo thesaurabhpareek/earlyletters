@@ -45,11 +45,11 @@ function memoSet(build: () => string[]): () => ReadonlySet<string> {
  * with it (BL-1012); today no note does.
  */
 export const publicTitles = memoSet(() =>
-  [...NEUTRAL.evening.map((v) => v.title), NEUTRAL.monthOpen.title, NEUTRAL.birthday.title, NEUTRAL.birthdays.title, NEUTRAL.typedDay.title, NEUTRAL.libraryDay.title].flatMap(filled),
+  [...NEUTRAL.evening.map((v) => v.title), NEUTRAL.monthOpen.title, NEUTRAL.birthday.title, NEUTRAL.birthdays.title, ...NEUTRAL.typedDayLines.map((v) => v.title), NEUTRAL.libraryDay.title].flatMap(filled),
 );
 /** The name-free bodies, as for titles: what a body may be with names off. */
 export const publicBodies = memoSet(() =>
-  [...NEUTRAL.evening.map((v) => v.body), NEUTRAL.lockBody, NEUTRAL.monthOpen.body, NEUTRAL.birthday.body, NEUTRAL.birthdays.body, NEUTRAL.typedDay.body, NEUTRAL.libraryDay.body].flatMap(filled),
+  [...NEUTRAL.evening.map((v) => v.body), NEUTRAL.lockBody, NEUTRAL.monthOpen.body, NEUTRAL.birthday.body, NEUTRAL.birthdays.body, ...NEUTRAL.typedDayLines.map((v) => v.body), NEUTRAL.libraryDay.body].flatMap(filled),
 );
 
 /** May this title show on a lock screen with names off? */

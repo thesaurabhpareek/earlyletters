@@ -96,7 +96,9 @@ describe('[NS-47-R13] the publicTitleOk allowlist', () => {
     // A named title is never on it, nor is the names-on month title (an age on a lock screen, E82).
     expect(publicTitleOk(en.notifications.birthday.title.replace('{child}', 'Asha'))).toBe(false);
     expect(publicTitleOk(en.notifications.monthOpen.title.replace('{month}', '8'))).toBe(false);
-    expect(publicTitleOk(N.typedDay.title)).toBe(true);
+    // Every fixed typed-day line is on both lists (BL-873), and the old single line no longer is.
+    for (const l of N.typedDayLines) expect(publicTitleOk(l.title) && publicBodyOk(l.body), l.title).toBe(true);
+    expect(publicTitleOk('A day you wanted to remember')).toBe(false);
   });
 
   it('with names on, the names reach some titles, so the allowlist is not simply every title', () => {
@@ -119,7 +121,7 @@ describe('[NS-47-R13] the publicTitleOk allowlist', () => {
     try {
       const fresh = await import('../src/lib/reminders/payload');
       expect(fresh.routeForReminder({ source: REMINDER_SOURCE, kind: 'evening' })).toBe('/');
-      expect(() => fresh.publicTitleOk(N.typedDay.title)).toThrow();
+      expect(() => fresh.publicTitleOk(N.typedDayLines[0]!.title)).toThrow();
     } finally {
       vi.doUnmock('../src/lib/reminders/copy');
       vi.resetModules();
