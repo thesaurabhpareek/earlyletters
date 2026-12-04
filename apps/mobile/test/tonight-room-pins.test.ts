@@ -1,0 +1,170 @@
+/// <reference types="node" />
+/**
+ * [BL-2378] Two pins for Tonight's room read (lib/tonight/room.ts `readRoom`, the one app/(tabs)/index.tsx calls).
+ *
+ * 1. Quiet-day mark: today's mark is written the way the "Not much today" tap writes it (start-capture.ts runs
+ *    keepQuietDay against the store's listEntries and saveEntry), and readRoom().markToday is true on that day and
+ *    false on a day without one. A `markToday: false` (or `true`) hard-coded in room.ts fails here.
+ * 2. Log canary at unit level: readRoom on the fictional family Asha (child "Asha", letters and a typed draft that
+ *    say "Asha") writes nothing to console, stdout or stderr that holds the child's name or any letter's or draft's
+ *    words. Before this, only the web journeys' canary (e2e-web, BL-415) watched this read, and they are skipped
+ *    in CI. The app has no logger module of its own: its log lines go to console (lib/resilience/global-errors.ts),
+ *    so console at every level plus stdout and stderr are the sinks, hooked here as test/support/media-log-canary.ts
+ *    hooks them (that harness is not imported: test/media-switches.test.ts allows one importer, because it names
+ *    the media switches) and matched by the repo's rules (e2e-web/support/log-canary.ts).
+ *
+ * Only Date is faked, on a fixed local noon, so the day never turns over mid-test in any time zone.
+ */
+import { inspect } from 'node:util';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+
+vi.mock('expo-crypto', () => ({ getRandomBytes: (n: number) => new Uint8Array(n).fill(7) }));
+vi.mock('../src/lib/db/repos/open-native', () => ({
+  openNativeDb: () => {
+    throw new Error('native open must not be used in tests');
+  },
+}));
+
+import * as store from '../src/lib/store';
+import { drafts, entries, settings } from '../src/lib/db/repos';
+import { keepQuietDay } from '../src/lib/capture/quiet-day-save.logic';
+import { readRoom } from '../src/lib/tonight/room';
+import { CHILD_NAME, findLeaks, runtimeFixture } from '../e2e-web/support/log-canary';
+import { fixture, insertBook, letter } from './helpers/store-fixture';
+
+const ASHA = 'child-asha';
+/** Local noon on 20 November 2026 (the local-time constructor, as todayISO reads local time). */
+const MARK_DAY = new Date(2026, 10, 20, 12, 0, 0);
+const NEXT_DAY = new Date(2026, 10, 21, 12, 0, 0);
+
+/** Letters inside "A month ago" (28 to 35 days before MARK_DAY), so the room reads them and holds their words. */
+const LETTER_TEXTS = [
+  'Asha, you tried to catch the drops on the window and laughed every time.',
+  'Asha fell asleep on the swing with one shoe still on.',
+] as const;
+/** A waiting typed draft: listDrafts returns it, so the room holds these words too. */
+const DRAFT_TEXT = 'Asha counted the ducks twice and got a new number each time.';
+
+const f = fixture();
+
+/** Every console level, stdout and stderr, recorded as text (objects walked to any depth). `restore()` in afterEach. */
+class LogSinks {
+  readonly logs: string[] = [];
+  private restores: (() => void)[] = [];
+  install(): this {
+    const text = (a: unknown) => (typeof a === 'string' ? a : a instanceof Uint8Array ? Buffer.from(a).toString('utf8') : inspect(a, { depth: null, breakLength: Infinity, maxStringLength: null, maxArrayLength: null }));
+    for (const m of ['log', 'info', 'warn', 'error', 'debug', 'trace'] as const) {
+      const spy = vi.spyOn(console, m).mockImplementation((...args: unknown[]) => void this.logs.push(args.map(text).join(' ')));
+      this.restores.push(() => spy.mockRestore());
+    }
+    for (const stream of [process.stdout, process.stderr]) {
+      const spy = vi.spyOn(stream, 'write').mockImplementation(((chunk: unknown) => (this.logs.push(text(chunk)), true)) as typeof stream.write);
+      this.restores.push(() => spy.mockRestore());
+    }
+    return this;
+  }
+  restore(): void {
+    for (const r of this.restores.splice(0)) r();
+  }
+}
+
+function seed() {
+  insertBook(f.db, { id: ASHA, name: CHILD_NAME, birthday: '2025-08-01' });
+  settings.setSetting(f.ctx, 'activeChildId', ASHA);
+  LETTER_TEXTS.forEach((text, i) => {
+    const occurredOn = i === 0 ? '2026-10-20' : '2026-10-19';
+    entries.upsert(
+      f.ctx,
+      letter({ id: `0199a5b0-0000-7000-8000-00000000010${i}`, occurredOn, capturedAt: `${occurredOn}T19:30:00.000Z`, finalText: text, rawTranscript: `um ${text}` }),
+      { childId: ASHA, authorSignsAs: 'Mama' },
+    );
+  });
+  drafts.insert(f.ctx, 'draft-asha-ducks', { childId: ASHA, captureMode: 'typed', promptKey: null, audioUri: null, audioDurationMs: null, typedText: DRAFT_TEXT });
+}
+
+/** The tap's own write: start-capture.ts calls keepQuietDay with exactly these store functions. */
+const tapNotMuchToday = () =>
+  keepQuietDay({ day: store.todayISO(), now: new Date().toISOString(), id: store.uuidv7, entries: store.listEntries, save: store.saveEntry });
+
+beforeAll(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(MARK_DAY);
+  seed();
+  store.closeStore();
+  expect(store.openStore({ open: () => ({ db: f.db, close: () => {} }), now: f.ctx.now, newId: f.ctx.newId }).ok).toBe(true);
+});
+afterAll(() => {
+  store.closeStore();
+  f.close();
+  vi.useRealTimers();
+});
+
+describe("[BL-2378] Tonight's room reads today's quiet-day mark", () => {
+  afterEach(() => vi.setSystemTime(MARK_DAY));
+
+  it('[BL-2378] false before the tap, true on the day of the mark, false the next day', () => {
+    expect(readRoom().markToday).toBe(false);
+
+    expect(tapNotMuchToday().kind).toBe('quietDay');
+    // The mark is in the active child's book on this day (the room's own read, not a copy of it).
+    expect(store.readTonight(ASHA, '2026-11-20').markToday).toBe(true);
+    const room = readRoom();
+    expect(store.todayISO(room.at)).toBe('2026-11-20');
+    expect(room.markToday).toBe(true);
+
+    vi.setSystemTime(NEXT_DAY);
+    const next = readRoom();
+    expect(store.todayISO(next.at)).toBe('2026-11-21');
+    expect(next.markToday).toBe(false);
+  });
+});
+
+describe('[BL-2378] readRoom logs no child name and no letter words (unit-level canary)', () => {
+  let sinks = new LogSinks();
+  afterEach(() => {
+    sinks.restore();
+    sinks = new LogSinks();
+  });
+
+  const words = [...LETTER_TEXTS, DRAFT_TEXT];
+  /** Leak labels and positions only, never the text (as the journeys report them). */
+  const leaksIn = (logs: readonly string[]) => {
+    const typed = words.map((w) => runtimeFixture(w)).filter((w): w is string => w !== null);
+    const byRule = findLeaks(logs, typed).map((l) => `${l.label}@line${l.line}`);
+    const all = logs.join('\n').toLowerCase();
+    // The words with the name taken out, too: a log of a letter's words without the name is still a leak.
+    const plain = words
+      .map((w, i) => (all.includes(w.replace(CHILD_NAME, '').replace(/^[\s,]+/, '').toLowerCase()) ? `words:${i}` : null))
+      .filter((x) => x !== null);
+    return [...byRule, ...plain];
+  };
+
+  it('[BL-2378] the harness sees a planted name, letter or draft line, so a clean run below is not vacuous', () => {
+    sinks.install();
+    // eslint-disable-next-line no-console
+    console.debug(`room for ${CHILD_NAME}`);
+    process.stderr.write(`${LETTER_TEXTS[1]}\n`);
+    // eslint-disable-next-line no-console
+    console.warn({ drafts: [{ typedText: DRAFT_TEXT.replace(CHILD_NAME, 'she') }] });
+    sinks.restore();
+    // The name rule wins on a line that holds the name; the words are still found, inside an object too.
+    expect(leaksIn(sinks.logs)).toEqual(['child-name@line0', 'child-name@line1', 'words:1', 'words:2']);
+  });
+
+  it('[BL-2378] a room read with the name, letters, a draft and a quiet-day mark writes none of them to any log', () => {
+    sinks.install();
+    const room = readRoom();
+    vi.setSystemTime(NEXT_DAY);
+    const next = readRoom();
+    vi.setSystemTime(MARK_DAY);
+    sinks.restore();
+
+    // The reads held every secret the canary looks for, so a leak was possible.
+    expect(room.family?.childName).toBe(CHILD_NAME);
+    expect(room.window.map((e) => e.finalText).sort()).toEqual([...LETTER_TEXTS].sort());
+    expect(room.drafts.map((d) => d.typedText)).toEqual([DRAFT_TEXT]);
+    expect(next.window.length).toBeGreaterThan(0);
+
+    expect(leaksIn(sinks.logs)).toEqual([]);
+  });
+});
