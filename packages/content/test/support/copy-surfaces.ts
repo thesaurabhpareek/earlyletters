@@ -336,7 +336,8 @@ const AUTH_BUTTONS = [
  * `AUTH_BUTTONS` with the pin raised to 37 is the follow-up.
  */
 export const AUTH_PRESSABLE = [
-  // ListRows with onPress on Account; finishSetup is also the account gate's Button (lib/auth/ui.tsx).
+  // ListRows with onPress on Account; finishSetup is also the account gate's Button (lib/auth/ui.tsx) and the held
+  // screen's StateScreen primary (components/onboarding/new-phone-screens.tsx).
   'account.finishSetup',
   'account.passkeyFallbackName',
   'account.addPasskey',

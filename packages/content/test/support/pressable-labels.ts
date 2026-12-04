@@ -2,50 +2,83 @@
  * CDesO-63 (BL-479 point 4): which `authCopy` strings the app draws on something a person presses.
  *
  * A string counts when it is:
- * - the `label` or `busyLabel` of a `Button` (or of `QuietButton` and `ProviderButton` in `apps/mobile/src/lib/auth/ui.tsx`,
- *   which draw their `label` on a `Button`);
- * - the `title`, `value` or string `trailing` of a `ListRow` that has `onPress`. A `ListRow` with no `onPress` is not a
- *   control (the Sync value row, the waiting row), so it is left out;
+ * - the `label` or `busyLabel` of a `Button`, or the `label` of a wrapper that draws it on a `Button` or a pressable:
+ *   `QuietButton`, `ProviderButton` and `LinkText` (`apps/mobile/src/lib/auth/ui.tsx`), `BackButton`
+ *   (`components/ui/screen-header.tsx`) and `IconButton` (`components/ui/button.tsx`, which shows its label in the
+ *   iOS large-content view);
+ * - the `title`, `value` or string `trailing` of a `ListRow` that has `onPress`, and the `label` of a `Chip`
+ *   (`components/ui/choice-group.tsx`) that has `onPress`. Either one with no `onPress` is not a control (the Sync
+ *   value row, the waiting row, a tag chip), so it is left out; one with a spread attribute counts as pressable, since
+ *   the spread may carry `onPress`;
  * - a prop a wrapper draws on a `Button` or a pressable pill: `closeLabel` of `SheetFrame`, `ModalHeader` and `Sheet`,
- *   `yes` and `no` of `AgeAnswers`;
- * - the `label` of an action object passed as `primary` or `quiet` to `StateScreen`, `StateScreenView` or `InlineState`
- *   (`components/ui/state-screen.tsx` draws both on a `Button`), written inline, as an array, behind `?:` or a spread,
- *   or held in a local const.
+ *   `yes` and `no` of `AgeAnswers`, `confirmLabel` and `keepLabel` of `ConfirmSheet`, `chooseLabel` of `DateField`;
+ * - the `label` of an action object a wrapper draws on a pressable: `primary` and `quiet` of `StateScreen`,
+ *   `StateScreenView` and `InlineState` (`components/ui/state-screen.tsx`), `action` of `EmptyState`, `EmptyStateView`
+ *   and `Toast`, `actions` of `PlainScreen`, `options` of `ChoiceGroup`, `readTogether`, `months` and `more` of
+ *   `CoverBand`; written inline, as an array, behind `?:` or a spread, or held in a local const.
  * The scan reads the screen's source with the repo's own `typescript`; it adds no dependency and runs no app code.
  *
  * It resolves `authCopy.x.y`, local aliases (`const a = authCopy.account`, `const { termsLink } = authCopy.consent.terms`),
- * every side of `?:`, `??` and `||` (inline or held in a const), and the first argument of `fill(...)`. A computed key
- * (`a.sync[state]`) comes back as `prefix.*`, every string under it.
- * In a label position, a branch that reads `authCopy` but does not resolve to a key (a template literal, `.replace()`,
- * a helper call, an action list built by a function) comes back as an unresolved site, and `pressableProblems` fails on
- * it with its file and line: a form the scan cannot read fails loudly rather than checking less. A label that reads no
- * `authCopy` at all (another copy object, a prop) is not this rule's and is not reported.
- * Not seen: a namespace import of the content package, a renamed re-export, a module const declared below its use,
- * `Alert.alert` buttons and `.ts` files. Nothing in this file is a test, so vitest does not run it on its own.
+ * every side of `?:`, `??` and `||` (inline or held in a const), the first argument of `fill(...)`, props given as a
+ * JSX spread of an object literal (inline or held in a const), and the callback of `.map`, `.flatMap` or `.forEach`
+ * over a list it can read (an array literal, inline or held in a const, of objects or of keys, or a list in
+ * `authCopy`): `acts.map((a) => <Button label={a.label} />)` and `({ label }) =>` both resolve to each element's key.
+ * A computed key (`a.sync[state]`) comes back as `prefix.*`, every string under it.
+ * In a label position, a branch that reads `authCopy` but does not resolve to a key comes back as an unresolved site,
+ * and `pressableProblems` fails on it with its file and line: a template literal, `.replace()`, a call to a helper
+ * that reads `authCopy` (an arrow const or a function declaration), an action list built by a function, a `.map`
+ * callback over a list it cannot read, or a JSX spread on one of the components above that reads `authCopy` but is
+ * not an object it can read. A form the scan cannot read fails loudly rather than checking less. A label that reads
+ * no `authCopy` at all (another copy object, a prop) is not this rule's and is not reported.
+ * Not seen: a pressable component not named above (a new wrapper goes on these lists when it is written), a
+ * parameter default, a `let` assigned later, a namespace import of the content package, a renamed re-export, a module
+ * const declared below its use, `Alert.alert` buttons, a toast action passed to `show(...)`, and `.ts` files (only
+ * `.tsx` files that name `authCopy` are read). Nothing in this file is a test, so vitest does not run it on its own.
  */
 import ts from 'typescript';
 import { get, leaves } from './copy-surfaces';
 
-/** Components whose `label` is drawn on a button. */
-const BUTTONS = new Set(['Button', 'QuietButton', 'ProviderButton']);
-/** `ListRow` attributes a person reads on the row they press. */
-const ROW_TEXT = new Set(['title', 'value', 'trailing']);
+/** Components whose `label` is drawn on a button or a pressable. */
+const BUTTONS = new Set(['Button', 'QuietButton', 'ProviderButton', 'LinkText', 'BackButton', 'IconButton']);
+/** Components that are pressable only with `onPress` (or a spread that may carry it), and the props drawn on them. */
+const PRESSABLE_WHEN: Record<string, Set<string>> = {
+  ListRow: new Set(['title', 'value', 'trailing']),
+  Chip: new Set(['label']),
+};
 /** Wrappers that draw a string prop on a `Button` (or a pressable pill), by tag. */
 const WRAPPER_TEXT: Record<string, Set<string>> = {
   SheetFrame: new Set(['closeLabel']),
   ModalHeader: new Set(['closeLabel']),
   Sheet: new Set(['closeLabel']),
   AgeAnswers: new Set(['yes', 'no']),
+  ConfirmSheet: new Set(['confirmLabel', 'keepLabel']),
+  DateField: new Set(['chooseLabel']),
 };
-/** Wrappers that draw the `label` of each action object in these props on a `Button`. */
+/** Wrappers that draw the `label` of each action object in these props on a `Button` or a pressable, by tag. */
 const STATE_ACTIONS = new Set(['primary', 'quiet']);
-const STATE_SCREENS = new Set(['StateScreen', 'StateScreenView', 'InlineState']);
+const ACTION_PROPS: Record<string, Set<string>> = {
+  StateScreen: STATE_ACTIONS,
+  StateScreenView: STATE_ACTIONS,
+  InlineState: STATE_ACTIONS,
+  EmptyState: new Set(['action']),
+  EmptyStateView: new Set(['action']),
+  Toast: new Set(['action']),
+  PlainScreen: new Set(['actions']),
+  ChoiceGroup: new Set(['options']),
+  CoverBand: new Set(['readTogether', 'months', 'more']),
+};
+/** Array methods whose callback's first parameter is one element of the list. */
+const EACH = new Set(['map', 'flatMap', 'forEach']);
 
 /** `unresolved` is set (and `key` is `?`) when a label reads `authCopy` in a form the scan cannot resolve. */
 export type PressableSite = { key: string; file: string; line: number; tag: string; unresolved?: string };
 
-/** What a name stands for: the keys it resolves to, its initializer, and whether that initializer reads `authCopy`. */
-type Binding = { keys: string[]; init?: ts.Expression; reads: boolean };
+/**
+ * What a name stands for: the keys it resolves to, its initializer, and whether that initializer reads `authCopy`.
+ * `body` is a function declaration's, read when asked (it is hoisted, so it can name consts declared after it).
+ * `objs` are the object literals a `.map` callback's element can be (its `keys` then are the keys it can be itself).
+ */
+type Binding = { keys: string[]; init?: ts.Expression; reads: boolean; body?: ts.Node; objs?: ts.ObjectLiteralExpression[] };
 type Scope = Map<string, Binding>;
 
 /** Every `authCopy` key path drawn on a pressable control in one source file (paths as `copy-surfaces` names them). */
@@ -80,7 +113,11 @@ export function pressableAuthKeys(source: string, file: string): PressableSite[]
     }
     if (ts.isCallExpression(e) && ts.isIdentifier(e.expression) && e.expression.text === 'fill' && e.arguments[0]) return resolve(e.arguments[0]);
     if (ts.isIdentifier(e)) return lookup(e.text)?.keys ?? [];
-    if (ts.isPropertyAccessExpression(e)) return resolve(e.expression).map((b) => join(b, e.name.text));
+    if (ts.isPropertyAccessExpression(e)) {
+      const el = elementOf(e);
+      if (el) return member(el, e.name.text).keys;
+      return resolve(e.expression).map((b) => join(b, e.name.text));
+    }
     if (ts.isElementAccessExpression(e)) {
       const arg = e.argumentExpression;
       const key = ts.isStringLiteral(arg) || ts.isNoSubstitutionTemplateLiteral(arg) ? arg.text : '*';
@@ -89,14 +126,60 @@ export function pressableAuthKeys(source: string, file: string): PressableSite[]
     return [];
   };
 
+  /** Function bodies being read, so a helper that calls itself is read once. */
+  const reading = new Set<ts.Node>();
+  const readsOf = (b: Binding | undefined): boolean => {
+    if (!b) return false;
+    if (b.reads) return true;
+    if (!b.body || reading.has(b.body)) return false;
+    reading.add(b.body);
+    const r = reads(b.body);
+    reading.delete(b.body);
+    return r;
+  };
+
   /** Whether any name in the expression stands for `authCopy` or something read from it. */
   const reads = (n: ts.Node): boolean => {
+    if (ts.isPropertyAccessExpression(n)) {
+      const el = elementOf(n);
+      if (el) return member(el, n.name.text).reads;
+    }
     if (ts.isIdentifier(n)) {
       const p = n.parent;
       const isName = (ts.isPropertyAccessExpression(p) && p.name === n) || (ts.isPropertyAssignment(p) && p.name === n);
-      if (!isName && lookup(n.text)?.reads) return true;
+      if (!isName && readsOf(lookup(n.text))) return true;
     }
     return ts.forEachChild(n, (c) => (reads(c) ? true : undefined)) ?? false;
+  };
+
+  /**
+   * What `name` can hold on a `.map` element bound to `b`: the keys from each object literal that has it and from each
+   * key in `b.keys` (a list of keys or a list in `authCopy`); `reads` when any of them reads `authCopy`; `lost` when one
+   * reads `authCopy` but does not resolve, so the label using it is reported unresolved rather than half checked.
+   */
+  const member = (b: Binding, name: string): { keys: string[]; reads: boolean; lost: boolean } => {
+    const keys = b.keys.map((k) => join(k, name));
+    let read = keys.length > 0;
+    let lost = false;
+    for (const o of b.objs ?? []) {
+      const p = o.properties.find((q) => (ts.isPropertyAssignment(q) || ts.isShorthandPropertyAssignment(q)) && q.name.getText(sf) === name);
+      const v = p && (ts.isPropertyAssignment(p) ? p.initializer : ts.isShorthandPropertyAssignment(p) ? p.name : undefined);
+      if (!v) {
+        if (o.properties.some((q) => ts.isSpreadAssignment(q) && reads(q.expression))) read = lost = true;
+        continue;
+      }
+      const k = resolve(v);
+      if (k.length > 0) read = true;
+      else if (reads(v)) read = lost = true;
+      keys.push(...k);
+    }
+    return { keys: lost ? [] : keys, reads: read, lost };
+  };
+  /** The `.map` element binding behind `e.name` in `e`, when `e` is `element.name`. */
+  const elementOf = (e: ts.PropertyAccessExpression): Binding | undefined => {
+    const base = strip(e.expression);
+    const b = ts.isIdentifier(base) ? lookup(base.text) : undefined;
+    return b?.objs ? b : undefined;
   };
 
   /** The branches a value can take: both sides of `?:`, `??`, `||`, and the right of `&&`. */
@@ -109,6 +192,59 @@ export function pressableAuthKeys(source: string, file: string): PressableSite[]
       if (op === ts.SyntaxKind.AmpersandAmpersandToken) return branches(e.right);
     }
     return [e];
+  };
+
+  /**
+   * What one element of a list can be: object literals, keys (an element that names a key, or `prefix.*` for a list
+   * in `authCopy`), and `lost` when an element or the list itself reads `authCopy` in a form the scan cannot read.
+   */
+  type Elements = { objs: ts.ObjectLiteralExpression[]; keys: string[]; lost: boolean };
+  const elements = (raw: ts.Expression, seen: Set<string> = new Set(), acc: Elements = { objs: [], keys: [], lost: false }): Elements => {
+    for (const b of branches(raw)) {
+      if (ts.isArrayLiteralExpression(b)) {
+        for (const el of b.elements) {
+          const x = ts.isSpreadElement(el) ? el.expression : strip(el);
+          if (ts.isSpreadElement(el)) elements(x, seen, acc);
+          else if (ts.isObjectLiteralExpression(x)) acc.objs.push(x);
+          else {
+            const k = resolve(x);
+            if (k.length > 0) acc.keys.push(...k);
+            else if (reads(x)) acc.lost = true;
+          }
+        }
+      } else if (ts.isIdentifier(b) && lookup(b.text)?.init && !seen.has(b.text)) {
+        elements(lookup(b.text)!.init!, new Set([...seen, b.text]), acc);
+      } else {
+        const k = resolve(b);
+        if (k.length > 0) acc.keys.push(...k.map((p) => join(p, '*')));
+        else if (reads(b)) acc.lost = true;
+      }
+    }
+    return acc;
+  };
+
+  /** Bind the first parameter of a `.map`, `.flatMap` or `.forEach` callback over a list that reads `authCopy`. */
+  const bindEach = (fn: ts.SignatureDeclaration, list: ts.Expression) => {
+    const param = fn.parameters[0];
+    if (!param || !reads(list)) return;
+    const el = elements(list);
+    const scope = scopes[scopes.length - 1]!;
+    const whole: Binding = el.lost ? { keys: [], reads: true } : { keys: el.keys, objs: el.objs, reads: true };
+    if (ts.isIdentifier(param.name)) scope.set(param.name.text, whole);
+    else if (ts.isObjectBindingPattern(param.name)) {
+      for (const b of param.name.elements) {
+        if (!ts.isIdentifier(b.name)) continue;
+        const prop = b.propertyName && ts.isIdentifier(b.propertyName) ? b.propertyName.text : b.name.text;
+        const m = el.lost ? { keys: [], reads: true } : member(whole, prop);
+        scope.set(b.name.text, { keys: m.keys, reads: m.reads });
+      }
+    }
+  };
+
+  /** Bind each function declaration in a block before the block is read: declarations are hoisted. */
+  const hoist = (statements: readonly ts.Statement[]) => {
+    const scope = scopes[scopes.length - 1]!;
+    for (const st of statements) if (ts.isFunctionDeclaration(st) && st.name && st.body) scope.set(st.name.text, { keys: [], reads: false, body: st.body });
   };
 
   const declare = (d: ts.VariableDeclaration) => {
@@ -150,31 +286,87 @@ export function pressableAuthKeys(source: string, file: string): PressableSite[]
         for (const el of b.elements) actions(ts.isSpreadElement(el) ? el.expression : el, tag, seen);
       } else if (ts.isIdentifier(b) && lookup(b.text)?.init && !seen.has(b.text)) {
         actions(lookup(b.text)!.init!, tag, new Set([...seen, b.text]));
+      } else if (ts.isIdentifier(b) && lookup(b.text)?.objs) {
+        const bound = lookup(b.text)!;
+        for (const o of bound.objs!) actions(o, tag, seen);
+        // An element that is a key, not an action object, is not a form the scan reads as an action.
+        if (bound.keys.length > 0) out.push({ key: '?', file, line: lineOf(b), tag, unresolved: b.getText(sf) });
+      } else if (ts.isJsxElement(b) || ts.isJsxSelfClosingElement(b) || ts.isJsxFragment(b)) {
+        // A control given as JSX is read where it is drawn, as its own element.
       } else if (reads(b)) {
         out.push({ key: '?', file, line: lineOf(b), tag, unresolved: b.getText(sf) });
       }
     }
   };
 
+  /**
+   * The props one JSX spread gives: each property of the object literals it can be (inline, behind `?:`, or held in a
+   * const). `lost` is set when a part of it reads `authCopy` and is not such an object; `open` when a part is not
+   * such an object at all (a prop passed on), so it may carry `onPress`.
+   */
+  type Spread = { props: { name: string; init: ts.Expression }[]; lost: ts.Expression[]; open: boolean };
+  const spreadProps = (raw: ts.Expression, acc: Spread, seen: Set<string> = new Set()) => {
+    for (const b of branches(raw)) {
+      if (ts.isObjectLiteralExpression(b)) {
+        for (const p of b.properties) {
+          if (ts.isPropertyAssignment(p)) acc.props.push({ name: p.name.getText(sf), init: p.initializer });
+          else if (ts.isShorthandPropertyAssignment(p)) acc.props.push({ name: p.name.text, init: p.name });
+          else if (ts.isSpreadAssignment(p)) spreadProps(p.expression, acc, seen);
+        }
+      } else if (ts.isIdentifier(b) && lookup(b.text)?.init && !seen.has(b.text)) {
+        spreadProps(lookup(b.text)!.init!, acc, new Set([...seen, b.text]));
+      } else if (ts.isIdentifier(b) && lookup(b.text)?.objs && lookup(b.text)!.keys.length === 0) {
+        // A `.map` element spread onto the control: each object it can be.
+        for (const o of lookup(b.text)!.objs!) spreadProps(o, acc, seen);
+      } else if (reads(b)) {
+        acc.lost.push(b);
+        acc.open = true;
+      } else if (!(ts.isIdentifier(b) && b.text === 'undefined') && b.kind !== ts.SyntaxKind.NullKeyword && b.kind !== ts.SyntaxKind.FalseKeyword) {
+        acc.open = true;
+      }
+    }
+  };
+
   const record = (el: ts.JsxOpeningLikeElement) => {
     const tag = el.tagName.getText(sf);
-    const all = el.attributes.properties.filter(ts.isJsxAttribute).map((a) => ({ name: a.name.getText(sf), init: a.initializer }));
+    const all: { name: string; init: ts.Expression | undefined }[] = [];
+    const spread: Spread = { props: [], lost: [], open: false };
+    for (const a of el.attributes.properties) {
+      if (ts.isJsxAttribute(a)) {
+        const init = a.initializer && ts.isJsxExpression(a.initializer) ? a.initializer.expression : undefined;
+        all.push({ name: a.name.getText(sf), init });
+      } else if (ts.isJsxSpreadAttribute(a)) spreadProps(a.expression, spread);
+    }
+    all.push(...spread.props);
     let wanted: Set<string> | null = null;
     if (BUTTONS.has(tag)) wanted = new Set(['label', 'busyLabel']);
-    else if (tag === 'ListRow' && all.some((a) => a.name === 'onPress')) wanted = ROW_TEXT;
+    else if (PRESSABLE_WHEN[tag] && (spread.open || all.some((a) => a.name === 'onPress'))) wanted = PRESSABLE_WHEN[tag]!;
     else if (WRAPPER_TEXT[tag]) wanted = WRAPPER_TEXT[tag]!;
-    const state = STATE_SCREENS.has(tag);
+    const acts = ACTION_PROPS[tag];
+    if (!wanted && !acts) return;
+    // A spread on a control the scan knows that reads authCopy in a form it cannot read: report it, never skip it.
+    for (const e of spread.lost) out.push({ key: '?', file, line: lineOf(e), tag, unresolved: `{...${e.getText(sf)}}` });
     for (const a of all) {
-      if (!a.init || !ts.isJsxExpression(a.init) || !a.init.expression) continue;
-      if (wanted?.has(a.name)) label(a.init.expression, tag);
-      else if (state && STATE_ACTIONS.has(a.name)) actions(a.init.expression, `${tag} ${a.name}`);
+      if (!a.init) continue;
+      if (wanted?.has(a.name)) label(a.init, tag);
+      else if (acts?.has(a.name)) actions(a.init, `${tag} ${a.name}`);
     }
   };
 
   const opensScope = (n: ts.Node) => ts.isBlock(n) || ts.isFunctionLike(n) || ts.isCaseBlock(n) || ts.isSourceFile(n);
+  /** The list a callback walks, when `n` is the callback of `list.map(...)`, `.flatMap` or `.forEach`. */
+  const eachList = (n: ts.Node): ts.Expression | undefined => {
+    const call = n.parent;
+    if (!(ts.isArrowFunction(n) || ts.isFunctionExpression(n)) || !call || !ts.isCallExpression(call) || call.arguments[0] !== n) return undefined;
+    const callee = call.expression;
+    return ts.isPropertyAccessExpression(callee) && EACH.has(callee.name.text) ? callee.expression : undefined;
+  };
   const visit = (n: ts.Node) => {
     const scoped = opensScope(n) && n !== sf;
+    const list = scoped ? eachList(n) : undefined;
     if (scoped) scopes.push(new Map());
+    if (list) bindEach(n as ts.SignatureDeclaration, list);
+    if (ts.isSourceFile(n) || ts.isBlock(n)) hoist(n.statements);
     if (ts.isVariableDeclaration(n)) declare(n);
     if (ts.isJsxSelfClosingElement(n) || ts.isJsxOpeningElement(n)) record(n);
     ts.forEachChild(n, visit);
