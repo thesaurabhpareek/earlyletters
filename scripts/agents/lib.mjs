@@ -74,6 +74,14 @@ export function parseBacklog(text) {
       // lines after it under the row above to a reader, though they belong to no row, so that row
       // is held unless the heading is plain text with a letter or digit (BL-2371).
       if (cur && (!plainRowLine(line) || !/[\p{L}\p{N}]/u.test(rendered(line.slice(3))))) cur.rowUnplain = (cur.rowUnplain ?? 0) + 1;
+      // A section heading right after a row that reads as a field ("## Status: blocked") reads to a
+      // person as the row's own Status or Mode, so it counts as a line of the row (BL-2389). Only a
+      // heading whose first word ends at a colon: "## Status at a glance" on develop is a title.
+      if (cur && /^[^\s:]*\s*:/.test(rendered(line.slice(3)).trimStart())) {
+        const seen = readerLabel(line.slice(3));
+        if (seen.word === "status" || seen.word === "lookalike") cur.statusLookalikes = (cur.statusLookalikes ?? 0) + 1;
+        else if (seen.word === "mode") (cur.modeLines ??= []).push(seen.value);
+      }
       flush(i);
       section = line.replace(/^## /, "").trim();
       continue;
@@ -113,10 +121,10 @@ export function parseBacklog(text) {
       if (seen.word === "status" || seen.word === "lookalike") cur.statusLookalikes = (cur.statusLookalikes ?? 0) + 1;
       else if (seen.word === "mode") {
         (cur.modeLines ??= []).push(seen.value);
-        // A Mode line that runs onto the next line, or has a line nested under it, reads as one
-        // field ("Mode: agent" then "(human only)") whose value the parser cuts at the line end.
-        // develop's Mode lines are each followed by a bullet.
-        if (runsOn(lines, i)) cur.rowUnplain = (cur.rowUnplain ?? 0) + 1;
+        // A Mode line that runs onto the next line, has a line nested under it, or is followed by
+        // anything but a field reads as one field ("Mode: agent" then "(human only)") whose value
+        // the parser cuts at the line end. develop's Mode lines are each followed by "- Owner:".
+        if (modeRunsOn(lines, i)) cur.modeWraps = true;
       }
     }
   }
@@ -379,6 +387,19 @@ function runsOn(lines, i) {
   let j = i + 1;
   while (j < lines.length && !lines[j].trim()) j++;
   return /^(?: {2}|[ ]?\t)/.test(lines[j] ?? "");
+}
+
+// Whether a reader takes what follows a Mode line of its own at lines[i] for part of it
+// (BL-2389): it runs on (runsOn), or the first line after it that is not blank is neither a
+// heading nor a field item ("- Owner: qa", "1. **Size:** S"). A sibling item with no label
+// ("- (human only)") or a paragraph after a blank line, one blank in or none, renders right under
+// "Mode: agent" with nothing to set it apart.
+const FIELD_ITEM = /^ ?(?:[-*+]|\d{1,9}[.)])[ \t]+[*_]{0,2}[A-Za-z][A-Za-z -]{0,30}[*_]{0,2}:/;
+function modeRunsOn(lines, i) {
+  if (runsOn(lines, i)) return true;
+  let j = i + 1;
+  while (j < lines.length && !lines[j].trim()) j++;
+  return j < lines.length && !/^ {0,3}#{1,6}(?:[ \t]|$)/.test(lines[j]) && !FIELD_ITEM.test(lines[j]);
 }
 
 // Whether the next line continues the current paragraph: not blank, and not one of the blocks that
@@ -679,6 +700,7 @@ export function unreadable(task) {
   if (task.statusInvisible) return "Status has an invisible character";
   if (task.statusLookalikes) return "a line reads as a Status or Mode line but is not one";
   if (task.statusWraps) return "Status line runs onto the next line";
+  if (task.modeWraps) return "Mode line runs onto the next line or is followed by a line that is not a field";
   if (task.statusText !== undefined && statusValue(task.statusText)?.split(" ")[0] !== task.status) {
     return "Status is not a listed value";
   }

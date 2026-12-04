@@ -58,6 +58,13 @@ export function checkStatuses(tasks, baseline = STATUS_BASELINE) {
       errors.push(clip(`${where}: has ${t.statusLookalikes === 1 ? "a line" : `${t.statusLookalikes} lines`} that a reader takes for a Status or Mode line but the dispatcher ignores (another bullet, case, markup or a lookalike letter in the label); keep exactly one line that starts "- Status:"`));
       continue;
     }
+    // A line after a Mode line of its own that runs on from it, sits under it or is no field reads
+    // to a person as part of the Mode, which the dispatcher cuts at the line end, so it fails for
+    // every row, as a Status line that runs on does (BL-2389).
+    if (t.modeWraps) {
+      errors.push(clip(`${where}: a Mode line runs onto the next line, has a line indented under it, or is followed by a line that is not a field (such as "- (human only)" or a paragraph), which a reader sees as part of the Mode but the dispatcher does not read; keep the Mode line on one line and follow it with a field line such as "- Owner: qa", or a blank line and the next heading`));
+      continue;
+    }
     if (t.statusText === undefined) continue; // no Status line at all: not this check's concern
     const fix = baseline.get(t.id);
     // A baselined row warns, with its fix after the message. The message is cut to fit first, so
@@ -121,7 +128,7 @@ export function checkStatuses(tasks, baseline = STATUS_BASELINE) {
     // show a reader a field the dispatcher never reads ("Size: S.<br>Mode: human", a small-capital
     // "Mode"). The dispatcher holds the row, so it fails, baselined or not (BL-2371).
     if (t.rowUnplain && (RUNS.has(t.status) || COUNTS_DONE.has(t.status))) {
-      errors.push(clip(`${where}: has ${t.rowUnplain === 1 ? "a line that is" : `${t.rowUnplain} lines that are`} not plain text (a character outside plain ASCII, an odd number of backticks, a line that starts with "<", a code fence or a quote, a Mode line that runs onto the next line or has a line indented under it, or outside code spans an HTML entity, comment, link, backslash escape, emoji shortcode, a tilde, GitHub math (a "$" pair, "$$", a "$" before a backslash or next to a code span, or a "$" on a line the next line continues) or "<" that is not a bare placeholder such as <name>, or the next section heading is not plain text with a letter or digit), so a reader can see a field the dispatcher does not; write the row in plain ASCII markdown`));
+      errors.push(clip(`${where}: has ${t.rowUnplain === 1 ? "a line that is" : `${t.rowUnplain} lines that are`} not plain text (a character outside plain ASCII, an odd number of backticks, a line that starts with "<", a code fence or a quote, or outside code spans an HTML entity, comment, link, backslash escape, emoji shortcode, a tilde, GitHub math (a "$" pair, "$$", a "$" before a backslash or next to a code span, or a "$" on a line the next line continues) or "<" that is not a bare placeholder such as <name>, or the next section heading is not plain text with a letter or digit), so a reader can see a field the dispatcher does not; write the row in plain ASCII markdown`));
       continue;
     }
     if (t.statusValue) {
