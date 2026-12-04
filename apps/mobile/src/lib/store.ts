@@ -1851,6 +1851,11 @@ export function discardFailures(id: string): number {
   return drafts.discardFailures(ctx(), id);
 }
 
+/** Ids of let-go drafts that failed `atLeast` deletes. Only the retry reads this; a screen asks `hasStuckLetGo`. */
+export function stuckLetGoIds(atLeast: number): string[] {
+  return drafts.stuckDiscardIds(ctx(), atLeast);
+}
+
 /**
  * Removes a draft's picture, the file first and then its row (photos/device.ts erasePictureOf). capture/erase.ts hands
  * it in when it loads, which the launch sweep does at every start; until then nothing is erased here, and the photo

@@ -243,6 +243,21 @@ export function discardFailures({ db }: RepoContext, id: string): number {
   return Number.isSafeInteger(n) && n > 0 ? n : 0;
 }
 
+/**
+ * Ids of let-go drafts whose delete has failed at least `atLeast` times (NS-09-R6). For the code that retries them;
+ * no screen may list or count these ids (the Storage line is one line, whatever the number).
+ */
+export function stuckDiscardIds({ db }: RepoContext, atLeast: number): string[] {
+  return db
+    .all<{ id: string }>(
+      `SELECT d.id AS id FROM drafts d JOIN settings s ON s.key = ? || d.id
+       WHERE d.state = 'discarding' AND CAST(s.value AS INTEGER) >= ? ORDER BY d.id`,
+      DISCARD_FAILURES_PREFIX,
+      atLeast,
+    )
+    .map((r) => r.id);
+}
+
 /** One more failed delete for a draft that is still marked `discarding`; a gone or other draft keeps no counter. Returns the new count. */
 export function noteDiscardFailure(ctx: RepoContext, id: string): number {
   const { db } = ctx;

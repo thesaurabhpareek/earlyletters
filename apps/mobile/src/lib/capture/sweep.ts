@@ -30,10 +30,12 @@ import {
   reattachOrphanAudio,
   rebaseAudioUri,
   reportOrphanAudio,
+  stuckLetGoIds,
 } from '../store';
 import { removeWholeFrameCopies } from './adts-file';
 import { purgeShelfAtLaunch } from './erase';
 import { letItGo } from './let-it-go.logic';
+import { hasStuck, removeNow, type StuckSteps } from './stuck-let-go.logic';
 import { probePlayable } from './probe';
 import { activeTakeId, hashAudioFile } from './recorder';
 import { erasableFiles, filesForRecording, listRecordingFiles } from './recordings';
@@ -192,4 +194,16 @@ function finishLetGo(id: string): void {
     finishDiscard,
     onFailure: noteDiscardFailure,
   });
+}
+
+const stuckSteps: StuckSteps = { stuckIds: stuckLetGoIds, retry: (id) => (finishLetGo(id), getDraft(id) === null) };
+
+/** Storage (NS-09-R6): whether a let-go recording is still on the phone after repeated tries. A yes or a no, never a list. */
+export function stuckLetGoShown(): boolean {
+  return hasStuck(stuckSteps);
+}
+
+/** Remove now (NS-09-R6): one more try for each stuck recording, the same let-go as the launch sweep. True if any is still stuck. */
+export function removeStuckNow(): boolean {
+  return removeNow(stuckSteps);
 }

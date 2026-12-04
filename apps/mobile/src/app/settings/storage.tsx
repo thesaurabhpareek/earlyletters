@@ -2,7 +2,7 @@ import { Stack } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Alert, ScrollView, View } from 'react-native';
 import { Button, ListRow, ListSection, Text, ToggleRow } from '@/components/ui';
-import { fill } from '@/lib/copy';
+import { copy, fill } from '@/lib/copy';
 import {
   allowCellular,
   cancelPack,
@@ -20,13 +20,16 @@ import { announce } from '@/lib/a11y';
 import { track } from '@/lib/analytics/track';
 import { languagesInUse, packsShownAsLanguages, SpeechRow } from '@/components/settings/speech-row';
 import { speechSettingsCopy } from '@/lib/models/copy';
+import { stuckLetGoShown, removeStuckNow } from '@/lib/capture/sweep';
 import { useWordsTick } from '@/lib/transcription-queue/use-words';
 
 /**
  * Settings > Storage (founder decision 15): what is downloaded, how big, and
  * a way to remove it. Downloads in progress show their state with Stop and
  * Try again. Letters and recordings never appear here and are never touched
- * (they live in Documents, not in the packs folder).
+ * (they live in Documents, not in the packs folder). One exception (NS-09-R6, BL-1446): a recording you let go whose
+ * delete has failed 3 times shows as one state line and Remove now, which tries once more. Never a list, a count, a
+ * name or a date: the line is the same for one recording or five.
  *
  * Reached from a Settings row (the coordinator adds it to settings/index.tsx).
  *
@@ -82,6 +85,7 @@ export default function Storage() {
   const { installed, progress } = usePacks();
   const [cellular, setCellular] = useState(allowCellular);
   const used = storageBytes();
+  const [stuck, setStuck] = useState(stuckLetGoShown);
   useWordsTick();
   const languages = languagesInUse();
   const asLanguages = packsShownAsLanguages(languages);
@@ -106,6 +110,19 @@ export default function Storage() {
       <Text variant="subhead" tone="muted">
         {t.intro}
       </Text>
+
+      {stuck && (
+        <ListSection>
+          <View className="flex-row items-center gap-3 px-4 py-3">
+            <View className="flex-1">
+              <Text variant="body">{copy.listen.letGoStuck}</Text>
+            </View>
+            <Button variant="quiet" size="sm" accessibilityHint={copy.listen.removeNowA11yHint} onPress={() => setStuck(removeStuckNow())}>
+              <Text>{copy.listen.removeNowButton}</Text>
+            </Button>
+          </View>
+        </ListSection>
+      )}
 
       <ListSection title={speechSettingsCopy.title} footer={speechSettingsCopy.footer}>
         {languages.map((lang) => (
