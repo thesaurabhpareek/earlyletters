@@ -11,12 +11,19 @@
  *  1. the person leaves Account during the wait, the wait ends early, and the line shows on the next visit;
  *  2. the line goes at the next sign-in;
  *  3. it is announced once, when it first shows on an open Account page, and not on a later visit.
+ * And two review follow-ups on #2239: the line does not follow the phone into a second account's session, and the
+ * lost-session end of the wait (SIGNED_OUT, no gate answer) is held through the provider as the gate end is.
  *
  * Mutants this file was written to catch, each made and shown to fail (PR body):
  *  M1 session-provider.tsx: the flag never moves (`setEndedEarly((held) => held)`), as when it was the page's own;
  *  M2 account-view.logic.ts heldEndedEarly: a shown flag is kept (`shown: step.shown || held.shown`), so sign-in keeps it;
  *  M3 use-early-end-line.ts: the count found on arrival is not taken as said (`useRef(0)`), so a later visit announces;
- *  M4 use-early-end-line.ts: the effect speaks on any run (`if (held.said === saidAtVisit.current) return;` removed).
+ *  M4 use-early-end-line.ts: the effect speaks on any run (`if (held.said === saidAtVisit.current) return;` removed);
+ *  M5 session-provider.tsx: the flag is kept while another account is signed in (the effect skips the step for a user
+ *     other than the one whose wait ended), so the co-parent sees the line after their own sign-out;
+ *  M6 session-provider.tsx: the effect skips a wait that goes straight to signed out (only a gate answer ends it early);
+ *  M7 account-view.logic.ts waitEndedEarly: a signed-out end of the wait is not early (its `signedOut` line removed);
+ *     the pure tests in account-view.test.ts catch it too, and M6 is the one only the provider test sees.
  * Fictional family "Asha" only. No entry text.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -28,6 +35,8 @@ import { SYNC_SETTING, writeSetting } from '../src/lib/sync/outbox';
 import { nodeDb } from './helpers/node-db';
 
 const ASHA = '0192f0aa-0000-7000-8000-0000000000a1';
+/** A second account on the same phone: Asha's co-parent signing in after Asha's wait ended early. */
+const ASHA_COPARENT = '0192f0aa-0000-7000-8000-0000000000a2';
 const NOW = '2026-11-27T09:00:00.000Z';
 const LINE = authCopy.account.signOutEarly;
 let n = 0;
@@ -249,6 +258,59 @@ describe('[BL-479][CPO-105] the early-end line is held by the auth provider', ()
     expect(visit.result.current).toBe(false);
     expect(h.spoken).toEqual([]);
     visit.unmount();
+  });
+
+  // [CPO-105] The line is about one account's letters, so it must not follow the phone into another account's session:
+  // signed in as the co-parent it is gone, and it is not shown (or said) when the co-parent signs out with nothing waiting.
+  it('a second account signs in after the early end: the line goes, and does not come back when that account signs out', async () => {
+    await launchSignedIn();
+    await signOutAndWait();
+    await gateTurnsSyncOff();
+    expect(api().endedEarly).toEqual({ shown: true, said: 1 });
+
+    h.onAuth!('SIGNED_IN', { user: { id: ASHA_COPARENT, email: null, app_metadata: { provider: 'email' } } });
+    await flush();
+    expect(api().state).toMatchObject({ status: 'checkingConsent', userId: ASHA_COPARENT });
+    expect(api().endedEarly.shown).toBe(false);
+    h.gateReads.at(-1)!.ok({ gate: DECLINED, sensitiveDeclined: true });
+    await flush();
+    expect(api().state).toMatchObject({ status: 'ready', userId: ASHA_COPARENT, sync: 'off' });
+    expect(api().endedEarly.shown).toBe(false);
+
+    // The co-parent signs out with sync off: nothing of theirs waits, so the sign-out closes at once.
+    expect(await api().signOut()).toBe('done');
+    await flush();
+    expect(api().state).toEqual({ status: 'signedOut' });
+    expect(api().endedEarly.shown).toBe(false);
+    const visit = openAccount();
+    expect(visit.result.current).toBe(false);
+    expect(h.spoken).toEqual([]);
+    visit.unmount();
+  });
+
+  // [BL-479][BL-451] The other early end: the session is lost during the wait (Supabase removes it, SIGNED_OUT), so the sign-out
+  // ends straight from the wait, with no gate answer between. Through the real provider, as the gate path above is.
+  it('the session is lost during the wait: the line is held, announced once on an open page, and not on a later visit', async () => {
+    await launchSignedIn();
+    const page = openAccount();
+    await signOutAndWait();
+    page.rerender();
+    expect(page.result.current).toBe(false);
+
+    h.onAuth!('SIGNED_OUT', null);
+    await flush();
+    expect(api().state).toEqual({ status: 'signedOut' });
+    expect(h.signOut).not.toHaveBeenCalled(); // ended by the lost session, not by the provider finishing the sign-out
+    expect(api().endedEarly).toEqual({ shown: true, said: 1 });
+    page.rerender();
+    expect(page.result.current).toBe(true);
+    expect(h.spoken).toEqual([LINE]);
+    page.unmount();
+
+    const later = openAccount();
+    expect(later.result.current).toBe(true);
+    expect(h.spoken).toEqual([LINE]); // not again
+    later.unmount();
   });
 
   it('Account open as the wait ends early: announced once there, and a later visit does not announce it again', async () => {
