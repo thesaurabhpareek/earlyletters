@@ -1243,7 +1243,8 @@ describe('[EXPERIENCE_PASS_2026-10 P8] every feature copy file has per-surface r
   // BL-462 point 2: the hand-kept button lists are pinned by size, so a label dropped from a list is a visible change.
   it('pins the size of the auth, family and deletion button lists', () => {
     const size = (f: string) => SURFACES.find((s) => s.feature === f)!.buttons.length;
-    expect(size('auth')).toBe(28);
+    // 37: the 28 of BL-462 point 2 and the nine labels CDesO-63's scan found on no list (BL-479 point 4).
+    expect(size('auth')).toBe(37);
     expect(size('family')).toBe(15);
     expect(size('accountDeletion')).toBe(8);
     for (const s of SURFACES) expect(new Set(s.buttons).size, s.name).toBe(s.buttons.length);

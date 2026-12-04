@@ -326,18 +326,9 @@ const AUTH_BUTTONS = [
   'account.removePasskey',
   // Shown inside a busy button.
   'sheet.busy',
-];
-
-/**
- * CDesO-63 (BL-479 point 4): `authCopy` labels on a pressable control that were on no list until the scan in
- * auth-pressable-labels.test.ts found them. That test holds each to 22 characters, as written and with the Asha
- * fixtures, the same rule rules.test.ts applies to `AUTH_BUTTONS`. They sit in their own list only because
- * rules.test.ts pins `AUTH_BUTTONS` at 28 keys (BL-462 point 2) and that file is another stream's; moving them into
- * `AUTH_BUTTONS` with the pin raised to 37 is the follow-up.
- */
-export const AUTH_PRESSABLE = [
-  // ListRows with onPress on Account; finishSetup is also the account gate's Button (lib/auth/ui.tsx) and the held
-  // screen's StateScreen primary (components/onboarding/new-phone-screens.tsx).
+  // CDesO-63 (BL-479 point 4): labels on a pressable control that were on no list until the scan in
+  // auth-pressable-labels.test.ts found them. ListRows with onPress on Account; finishSetup is also the account gate's
+  // Button (lib/auth/ui.tsx) and the held screen's StateScreen primary (components/onboarding/new-phone-screens.tsx).
   'account.finishSetup',
   'account.passkeyFallbackName',
   'account.addPasskey',
@@ -350,7 +341,7 @@ export const AUTH_PRESSABLE = [
   // The region-refused screen's two quiet Buttons, passed to StateScreen as `quiet` action objects.
   'region.terms',
   'region.contact',
-] as const;
+];
 
 /** Every label P8b's screens put on a button (the keys do not end in "Button", so they are listed). */
 const FAMILY_BUTTONS = [

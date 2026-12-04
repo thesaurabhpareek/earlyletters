@@ -5,22 +5,33 @@
  * to 22 (the Sync value row, and `signOutWaiting`, a sentence by design).
  *
  * The scan reads every `.tsx` file under apps/mobile/src that names `authCopy` (not `.ts` files, nor `Alert.alert`
- * buttons: support/pressable-labels.ts lists what it does not see). rules.test.ts holds the listed keys to 22;
- * this test makes sure the lists cannot fall behind the screens, and holds AUTH_PRESSABLE (the keys the scan found on
- * no list) to 22 itself. It lives here, not in rules.test.ts (stream 4's file).
+ * buttons: support/pressable-labels.ts lists what it does not see). rules.test.ts holds every key on `AUTH_BUTTONS`
+ * to 22 and pins the list's size; this test makes sure the list cannot fall behind the screens.
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { authCopy } from '../src';
-import { AUTH_PRESSABLE, get, SURFACES } from './support/copy-surfaces';
+import { SURFACES } from './support/copy-surfaces';
 import { expandSites, pressableAuthKeys, pressableProblems, type PressableSite } from './support/pressable-labels';
 
 const REPO = join(__dirname, '../../..');
 const MOBILE_SRC = join(REPO, 'apps/mobile/src');
 const AUTH = SURFACES.find((s) => s.copy === authCopy)!;
-/** The button lists for authCopy: AUTH_BUTTONS (held to 22 by rules.test.ts) and AUTH_PRESSABLE (held here). */
-const LISTED: readonly string[] = [...AUTH.buttons, ...AUTH_PRESSABLE];
+/** The button list for authCopy: AUTH_BUTTONS, held to 22 by rules.test.ts. */
+const LISTED: readonly string[] = AUTH.buttons;
+/** The nine labels the scan found on no list (CDesO-63), now on AUTH_BUTTONS. */
+const FOUND_BY_SCAN = [
+  'account.finishSetup',
+  'account.passkeyFallbackName',
+  'account.addPasskey',
+  'account.signOutOthers',
+  'consent.terms.termsLink',
+  'consent.terms.privacyLink',
+  'newPhone.recordingsElsewhereDismiss',
+  'region.terms',
+  'region.contact',
+] as const;
 
 function tsxFiles(dir: string, out: string[] = []): string[] {
   for (const n of readdirSync(dir).sort()) {
@@ -61,18 +72,9 @@ describe('[CDesO-63] every authCopy label on a pressable control is held to the 
     expect(pressableProblems(SITES, authCopy, LISTED, AUTH.vars)).toEqual([]);
   });
 
-  it('[CDesO-63] AUTH_PRESSABLE cannot go stale: each key is a string the scan finds, on one list only', () => {
-    expect(AUTH_PRESSABLE.filter((k) => !KEYS.has(k))).toEqual([]);
-    expect(AUTH_PRESSABLE.filter((k) => AUTH.buttons.includes(k))).toEqual([]);
-    expect(new Set(AUTH_PRESSABLE).size).toBe(AUTH_PRESSABLE.length);
-    // Held to 22 here whether or not a screen draws it today, as rules.test.ts holds AUTH_BUTTONS.
-    const fill = (t: string) => t.replace(/\{(\w+)\}/g, (m, k: string) => AUTH.vars[k] ?? m);
-    for (const k of AUTH_PRESSABLE) {
-      const t = get(authCopy, k);
-      expect(typeof t, k).toBe('string');
-      expect((t as string).length, k).toBeLessThanOrEqual(22);
-      expect(fill(t as string).length, k).toBeLessThanOrEqual(22);
-    }
+  it('[CDesO-63] the nine labels the scan found are on AUTH_BUTTONS, and the scan still finds each on a screen', () => {
+    expect(FOUND_BY_SCAN.filter((k) => !AUTH.buttons.includes(k))).toEqual([]);
+    expect(FOUND_BY_SCAN.filter((k) => !KEYS.has(k))).toEqual([]);
   });
 
   // The ruling's mutant: a 23-character pressable row label on no list must fail.
