@@ -15,12 +15,18 @@
 -- that records counsel's confirmation; then a new migration replaces this function (never edit this file).
 --
 -- Who: service_role only (execute revoked from public, anon, authenticated). Not reachable from any client.
--- A repeat for a person with an open request returns that request, with already_open true, and writes nothing new.
+-- A repeat for a person with an open request, including one the person made in the app, returns that request with
+-- already_open true, creates no request and no step, and writes one audit row of its own (marked repeat), so every
+-- support touch is on record. A race with an in-app request that inserts first (unique index
+-- deletion_requests_one_active) is caught and answered the same way, never as a raw 23505.
 -- Reasons accepted: under_13, under_18_closure (CR-40), verified_request, safety_removal; anything else is 22023.
 -- Audit: one ops.audit_log row (runbook under_13, safety_removal or deletion; ids and counts only) and two
 -- audit_events rows (support_access, account_deletion_requested; actor_kind 'support'). No entry text, no child name,
 -- no email, no free text from the caller: the ticket is a reference matching ^[A-Za-z0-9][A-Za-z0-9_.:#-]{0,79}$.
 -- Not limited by the 5-a-day rate cap that protects a person's own account: support acts on verified requests.
+--
+-- The reason is kept in the ops.audit_log row (detail.request_id); 20261204110500 reads it so cancel_account_deletion
+-- can refuse the person on under_13, under_18_closure and safety_removal (CR-176).
 --
 -- Ordering: after 20261127110000 (newest) and after 20261111010000 (audit_events support rows) and 20261005000000.
 -- Adds one function; no table, column or new data. grants.mjs and APPLY.md carry its line.
@@ -36,6 +42,7 @@ declare
   v_entries int;
   v_books int;
   v_runbook text;
+  v_repeat boolean := false;
 begin
   if p_skip_grace is true then
     raise exception 'skipping the grace period is not available' using errcode = '0A000';
@@ -54,15 +61,31 @@ begin
 
   select d.id, d.scheduled_for into v_id, v_when from public.deletion_requests d
     where d.profile_id = p_profile and d.kind = 'account' and d.status in ('scheduled', 'held', 'executing');
-  if found then
+  if not found then
+    begin
+      v_when := now() + interval '30 days';
+      insert into public.deletion_requests (kind, profile_id, status, source, scheduled_for)
+        values ('account', p_profile, 'scheduled', 'support', v_when)
+        returning id into v_id;
+    exception when unique_violation then
+      -- The person's own request landed between the check and the insert: answer with theirs.
+      select d.id, d.scheduled_for into v_id, v_when from public.deletion_requests d
+        where d.profile_id = p_profile and d.kind = 'account' and d.status in ('scheduled', 'held', 'executing');
+      if not found then raise; end if;
+      v_repeat := true;
+    end;
+  else
+    v_repeat := true;
+  end if;
+
+  if v_repeat then
+    perform public.ops_audit_write('support', case p_reason when 'under_13' then 'under_13' when 'safety_removal' then 'safety_removal' else 'deletion' end,
+      p_reason, p_ticket, p_profile, null, null, jsonb_build_object('request_id', v_id, 'repeat', true));
+    insert into public.audit_events (actor_id, actor_kind, action, subject_type, subject_id, detail)
+    values (null, 'support', 'support_access', 'deletion_request', v_id, jsonb_build_object('reason_code', p_reason, 'repeat', true));
     return query select v_id, v_when, true;
     return;
   end if;
-
-  v_when := now() + interval '30 days';
-  insert into public.deletion_requests (kind, profile_id, status, source, scheduled_for)
-    values ('account', p_profile, 'scheduled', 'support', v_when)
-    returning id into v_id;
 
   update public.entries set deleted_at = now(), deleted_reason = 'account_deletion'
     where author_id = p_profile and deleted_at is null;

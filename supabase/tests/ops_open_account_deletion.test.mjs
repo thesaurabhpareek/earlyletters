@@ -75,16 +75,23 @@ check('[BL-551] the in-app and support steps agree otherwise', (await stepsOf(rt
   === (await stepsOf(inApp.id)).replace(',contributor_export_notice', '').split(',').sort().join());
 
 // 6. Idempotence: a repeat returns the open request and writes nothing new.
-const before = { d: (await rows(`select count(*)::int n from deletion_requests`))[0].n, a: (await rows(`select count(*)::int n from ops.audit_log`))[0].n,
-  e: (await rows(`select count(*)::int n from audit_events`))[0].n, s: (await rows(`select count(*)::int n from deletion_request_steps`))[0].n };
+const counts = async () => ({ d: (await rows(`select count(*)::int n from deletion_requests`))[0].n, s: (await rows(`select count(*)::int n from deletion_request_steps`))[0].n,
+  a: (await rows(`select count(*)::int n from ops.audit_log`))[0].n, e: (await rows(`select count(*)::int n from audit_events`))[0].n });
+const before = await counts();
 const again = (await sys(call(A, 'verified_request', 'SUP-5'))).rows[0];
 check('[BL-551] a repeat returns the same request and the same date, already_open true', again.request_id === r.request_id && again.already_open === true
   && new Date(again.scheduled_for).getTime() === new Date(r.scheduled_for).getTime());
-const after = { d: (await rows(`select count(*)::int n from deletion_requests`))[0].n, a: (await rows(`select count(*)::int n from ops.audit_log`))[0].n,
-  e: (await rows(`select count(*)::int n from audit_events`))[0].n, s: (await rows(`select count(*)::int n from deletion_request_steps`))[0].n };
-check('[BL-551] a repeat adds no request, step, ops audit row or audit event', JSON.stringify(before) === JSON.stringify(after));
+const after = await counts();
+check('[BL-551] a repeat adds no request and no step', before.d === after.d && before.s === after.s);
+check('[BL-551] a repeat writes exactly one ops audit row and one support_access event, both marked repeat',
+  after.a === before.a + 1 && after.e === before.e + 1
+  && (await rows(`select 1 from ops.audit_log where ticket = 'SUP-5' and detail->>'repeat' = 'true' and detail->>'request_id' = $1`, [r.request_id])).length === 1
+  && (await rows(`select 1 from audit_events where subject_id = $1 and action = 'support_access' and detail->>'repeat' = 'true'`, [r.request_id])).length === 1);
 const inAppFirst = (await sys(call(S, 'verified_request', 'SUP-6'))).rows[0];
-check('[BL-551] a person who already asked in the app is returned that request, not a second one', inAppFirst.request_id === inApp.id && inAppFirst.already_open === true);
+check('[BL-551] a person who already asked in the app is returned that request, not a second one (no raw 23505)', inAppFirst.request_id === inApp.id && inAppFirst.already_open === true);
+check('[BL-551] that clash is audited as a repeat and the in-app request keeps source ios',
+  (await rows(`select 1 from ops.audit_log where ticket = 'SUP-6' and detail->>'repeat' = 'true'`)).length === 1
+  && (await rows(`select source from deletion_requests where id = $1`, [inApp.id]))[0].source === 'ios');
 
 // 7. Audit: ids, counts and codes only.
 const au = (await rows(`select * from ops.audit_log where target_profile = $1`, [A]))[0];
@@ -95,11 +102,40 @@ check('[BL-551] an under_13 request is logged under the under_13 runbook', await
   await sys(call('99999999-9999-9999-9999-999999999991', 'under_13', 'SUP-7'));
   return (await rows(`select runbook from ops.audit_log where ticket = 'SUP-7'`))[0]?.runbook === 'under_13';
 })());
-const ev = await rows(`select action, actor_kind, actor_id, subject_type, detail from audit_events where subject_id = $1 and actor_kind = 'support' order by action`, [r.request_id]);
+const ev = await rows(`select action, actor_kind, actor_id, subject_type, detail from audit_events where subject_id = $1 and actor_kind = 'support' and not (detail ? 'repeat') order by action`, [r.request_id]);
 check('[BL-551] audit_events has support_access and account_deletion_requested, actor_kind support, no actor id', ev.map((x) => x.action).join() === 'account_deletion_requested,support_access'
   && ev.every((x) => x.actor_id === null && x.subject_type === 'deletion_request'));
 const text = JSON.stringify([au, ev]);
 check('[BL-551] the audit rows hold no entry text, no child name, no ticket words', !/Asha|hummed|window/.test(text));
+
+// 7b. CR-176: the person cannot cancel what support opened for under_13, under_18_closure or safety_removal;
+// they can cancel verified_request (they asked for it) and their own in-app request.
+const mk = async (id) => { await sys(`insert into auth.users values ('${id}')`); await consent(id); return id; };
+const X = { safety: await mk('99999999-9999-9999-9999-999999999a01'), asked: await mk('99999999-9999-9999-9999-999999999a02'),
+  u13: await mk('99999999-9999-9999-9999-999999999a03'), u18: await mk('99999999-9999-9999-9999-999999999a04') };
+const open = (u, reason, t) => sys(call(u, reason, t)).then((x) => x.rows[0]);
+const xs = { safety: await open(X.safety, 'safety_removal', 'SUP-10'), asked: await open(X.asked, 'verified_request', 'SUP-11'),
+  u13: await open(X.u13, 'under_13', 'SUP-12'), u18: await open(X.u18, 'under_18_closure', 'SUP-13') };
+for (const [k, why] of [['safety', 'safety_removal'], ['u13', 'under_13'], ['u18', 'under_18_closure']]) {
+  const st0 = JSON.stringify(await rows(`select status, cancelled_at from deletion_requests where id = $1`, [xs[k].request_id]));
+  const steps0 = await stepsOf(xs[k].request_id);
+  let msg = '';
+  const code = await codeOf(() => as(X[k], `select public.cancel_account_deletion()`).catch((e) => { msg = String(e.message); throw e; }));
+  check(`[CR-176] a ${why} deletion opened by support cannot be cancelled by the person (42501)`, code === '42501');
+  check(`[CR-176] the ${why} refusal changes nothing: same status, steps, letters and no cancel audit event`,
+    JSON.stringify(await rows(`select status, cancelled_at from deletion_requests where id = $1`, [xs[k].request_id])) === st0
+    && (await stepsOf(xs[k].request_id)) === steps0
+    && (await rows(`select 1 from audit_events where subject_id = $1 and action = 'account_deletion_cancelled'`, [xs[k].request_id])).length === 0);
+  check(`[CR-176] the ${why} refusal says nothing about why`, !/support|under|safety|age|child|13|18/i.test(msg) && msg.includes('cannot be cancelled'));
+}
+check('[CR-176] a verified_request deletion can still be cancelled by the person', (await one(X.asked, `select public.cancel_account_deletion() ok`)).ok === true
+  && (await rows(`select status from deletion_requests where id = $1`, [xs.asked.request_id]))[0].status === 'cancelled');
+check('[CR-176] an in-app request is still cancellable (no behaviour change)', (await one(S, `select public.cancel_account_deletion() ok`)).ok === true);
+check('[CR-176] a person with nothing open still gets false, not an error', (await one(C, `select public.cancel_account_deletion() ok`)).ok === false);
+// A repeat call with a different reason does not change the lock: the creating row decides.
+await sys(call(X.safety, 'verified_request', 'SUP-14'));
+check('[CR-176] a later repeat with another reason does not unlock a safety_removal deletion', (await codeOf(() => as(X.safety, `select public.cancel_account_deletion()`))) === '42501');
+check('[CR-176] the person cannot read the audit table that holds the reason', (await codeOf(() => as(X.safety, `select * from ops.audit_log`))) !== null);
 
 // 8. Same purge path: the worker takes the support request at day 30 and finishes it; the person cannot come back.
 check('[BL-551] the request soft-deleted the author\'s letter', (await rows(`select 1 from entries where author_id = $1 and deleted_reason = 'account_deletion'`, [A])).length === 1);
