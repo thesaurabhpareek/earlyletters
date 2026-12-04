@@ -5,8 +5,8 @@
  * repo lives in `apps/mobile/src/lib/analytics/posthog-sdk.ts` (ADR 0008 lint
  * rule).
  *
- * Verified 3 Oct 2026 against the installed source of `posthog-react-native`
- * 4.78.4 (MIT) and `@posthog/core` 1.55.3: option names, defaults, the
+ * Verified against the source of `posthog-react-native` and `@posthog/core`
+ * at the versions in POSTHOG_SDK below (both MIT): option names, defaults, the
  * `before_send` event shape (`{uuid, event, properties, $set, $set_once,
  * timestamp}`), that `optOut()` does not clear the queue, and that `reset()`
  * keeps it. Re-verify when the SDK version changes (POSTHOG_SDK below).
@@ -22,7 +22,7 @@ import { sanitizeOutgoing, type OutgoingEvent, type Violation } from './validate
 /** The SDK version the options below were checked against. */
 /**
  * Re-verified 20 Nov 2026 against the published packages `posthog-react-native` 4.87.1 and `@posthog/core`
- * 1.69.2 (both MIT; optional native plugin `@posthog/react-native-plugin` 2.13.3, MIT): option names, the
+ * 1.69.2 (both MIT; crash capture is PostHog Error Tracking, one switch in crash.ts): option names, the
  * `errorTracking.autocapture` keys (`uncaughtExceptions`, `unhandledRejections`, `console`, `nativeCrashes`), the
  * `$exception_list` event shape and `persistence: 'memory' | 'file'`.
  */
@@ -163,7 +163,7 @@ export function createLazyPostHogAdapter(opts: LazyPostHogAdapterOptions): LazyP
 }
 
 /**
- * Required constructor options, checked against posthog-react-native 4.78.4.
+ * Required constructor options, checked against the posthog-react-native version in POSTHOG_SDK.
  * CI (LEGAL-REQ-017) asserts these values. `buildPostHogOptions` spreads them
  * LAST so nothing can override them.
  */

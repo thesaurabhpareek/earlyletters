@@ -5,8 +5,8 @@
  * SDK is built with exception autocapture off.
  *
  * Only uncaught exceptions and unhandled rejections; no console capture; no
- * native crashes (those need `@posthog/react-native-plugin` and symbol upload,
- * a later decision). Whatever the SDK captures goes through `reduceExceptionEvent`
+ * native crashes (those need a native module and symbol upload, a later
+ * decision, FH-13). Whatever the SDK captures goes through `reduceExceptionEvent`
  * in `before_send` (validate.ts, only while `enabled` is true): an error class, frames from our
  * own bundle only, app version and OS fields.
  * The message text and anything the caller attached are dropped, because an
