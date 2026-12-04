@@ -633,7 +633,12 @@ test("BL-2277: no hint option makes a row run when its author's value never runs
   for (const v of libNs.STATUS_VALUES) {
     for (const s of misreads(v)) {
       const errs = statusErrors(checkWithBacklog(["## M1", row("BL-500", s)].join("\n")));
-      if (v === "partly done") { assert.deepEqual(errs, [], s); continue; } // read as "partly": passes
+      if (v === "partly done") {
+        // Read as "partly": passes, unless a character a reader cannot see is in it.
+        if (s.includes("\u200b")) assert.match(errs.join("\n"), /^backlog BL-500 .*has a control, format or invisible character/, s);
+        else assert.deepEqual(errs, [], s);
+        continue;
+      }
       assert.equal(errs.length, 1, `${JSON.stringify(s)}: ${errs.join("\n")}`);
       const options = hintOptions(errs[0], "BL-100");
       assert.ok(options.length >= 1, errs[0]);
@@ -1002,8 +1007,8 @@ test("Status line hardening: a line end or a second Status line cannot hide the 
   assert.equal(eligibility(byId.get("BL-1303"), byId).ok, false);
   const errs = statusErrors(checkWithBacklog(rows.join("\n")));
   assert.equal(errs.length, 3, errs.join("\n"));
-  assert.match(errs[0], /^backlog BL-1300 .*a second "Status:", or a control, format or line separator character/);
-  assert.match(errs[1], /^backlog BL-1301 .*a second "Status:", or a control, format or line separator character/);
+  assert.match(errs[0], /^backlog BL-1300 .*a second "Status:", or a control, format, invisible or line separator character/);
+  assert.match(errs[1], /^backlog BL-1301 .*a second "Status:", or a control, format, invisible or line separator character/);
   assert.match(errs[2], /^backlog BL-1302 .*has 2 Status lines, and the dispatcher reads only the last; keep one$/);
   // A baseline does not soften these either.
   const res = checkWithBacklog(["## M1", "#### BL-348 Baselined\n- Status: ready \u2028. Mode: human. Owner: qa. Status: ready. Mode: agent.\n"].join("\n"));
@@ -1047,7 +1052,7 @@ test("Status line hardening: an invisible character, a stray label or a second S
     ["BL-1310", "BL-1311", "BL-1315", "BL-1316", "BL-1317"],
     errs.join("\n"),
   );
-  for (const e of errs) assert.match(e, /a second "Status:", or a control, format or line separator character/);
+  for (const e of errs) assert.match(e, /a second "Status:", or a control, format, invisible or line separator character/);
 });
 
 test("Status line hardening: an error message is capped at 500 characters", () => {
@@ -1109,4 +1114,48 @@ test("Status line hardening: a baselined warning is at most 500 characters, keep
     assert.ok(out?.endsWith("...") && out.length <= 12, `${n}: ${out}`);
     assert.match(out.slice(0, -3), /^a*(?:\\u202e)?b*$/, `${n}: ${out}`);
   }
+});
+
+test("Status line hardening: an invisible character anywhere on an accepted Status line fails, and a held row says why", () => {
+  const line = (id, rest) => `#### ${id} Asha's row\n- Status: ${rest}\n`;
+  const rows = [
+    "## M1",
+    // Inside a valid Status value, a reader sees "Mode: human" where the dispatcher sees no Mode.
+    line("BL-1400", "ready (Mo\u200bde: human). Mode: agent. Owner: qa. Size: S."),
+    // U+034F and U+3164 are default-ignorable but not Cc or Cf.
+    line("BL-1401", "ready. Size: S. Mo\u034fde: human. Mode: agent. Owner: qa."),
+    line("BL-1402", "ready. Size: S. Mode: agent. Owner: qa. \u3164"),
+    line("BL-1403", "done (shipped\u202e). Mode: agent. Owner: qa. Size: S."),
+    line("BL-1404", "blocked (Apple review\u2060). Mode: agent. Owner: qa. Size: S."),
+    // Held back by a stray label: no error, a warning that says why.
+    line("BL-1405", "ready. Size: S, mode: human. Mode: agent. Owner: qa."),
+    line("BL-1406", "ready (Owner: founder). Owner: qa. Mode: agent. Size: S."),
+    // A tab stays allowed, and a plain row has no warning.
+    line("BL-1407", "ready.\tMode: agent. Owner: qa. Size: S."),
+    row("BL-1408", "ready"),
+  ];
+  const tasks = parseBacklog(rows.join("\n"));
+  const byId = new Map(tasks.map((t) => [t.id, t]));
+  assert.equal(byId.get("BL-1400").statusHidden, false);
+  assert.equal(byId.get("BL-1400").statusInvisible, true);
+  for (const id of ["BL-1401", "BL-1402"]) assert.equal(byId.get(id).statusHidden, true, id);
+  assert.deepEqual(byId.get("BL-1405").heldBy, ["mode"]);
+  assert.deepEqual(byId.get("BL-1406").heldBy, ["owner"]);
+  assert.deepEqual(byId.get("BL-1407").heldBy, []);
+  assert.equal(byId.get("BL-1407").statusInvisible, false);
+  const res = checkWithBacklog(rows.join("\n"));
+  const errs = statusErrors(res);
+  assert.deepEqual(errs.map((e) => e.match(/^backlog (BL-\d+)/)[1]), ["BL-1400", "BL-1401", "BL-1402", "BL-1403", "BL-1404"], errs.join("\n"));
+  for (const id of ["BL-1400", "BL-1403", "BL-1404"]) assert.match(errs.find((e) => e.includes(id)), /has a control, format or invisible character, so a reader sees a word the dispatcher does not/);
+  assert.match(errs.find((e) => e.includes("BL-1400")), /Mo\\u200bde: human/);
+  for (const id of ["BL-1401", "BL-1402"]) assert.match(errs.find((e) => e.includes(id)), /a control, format, invisible or line separator character/);
+  for (const e of errs) assert.ok(/^[\x20-\x7e]*$/.test(e) && e.length <= 500, e);
+  const warns = statusWarnings(res).filter((w) => !/the row is not in docs\/BACKLOG\.md/.test(w));
+  assert.deepEqual(warns, [
+    'backlog BL-1405 (docs/BACKLOG.md line 17): a "mode: human" outside the Mode field holds this row back from the dispatcher; put it in the Mode field or remove it',
+    'backlog BL-1406 (docs/BACKLOG.md line 20): an "Owner:" outside the Owner field routes this row to no agent; keep one Owner field after the Status value',
+  ]);
+  // A baseline does not soften the invisible-character error.
+  const based = checkWithBacklog(["## M1", line("BL-348", "ready (Mo\u200bde: human). Mode: agent. Owner: qa.")].join("\n"));
+  assert.equal(statusErrors(based).length, 1, statusErrors(based).join("\n"));
 });

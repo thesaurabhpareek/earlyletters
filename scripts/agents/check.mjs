@@ -62,7 +62,7 @@ export function checkStatuses(tasks, baseline = STATUS_BASELINE) {
       continue;
     }
     if (t.statusHidden) {
-      errors.push(clip(`${where}: the Status line has a second "Status:", or a control, format or line separator character (such as CR, NEL, U+2028, a zero-width space or a bidi mark) that can hide or move a field; write one plain Status line`));
+      errors.push(clip(`${where}: the Status line has a second "Status:", or a control, format, invisible or line separator character (such as CR, NEL, U+2028, a zero-width space or a bidi mark) that can hide or move a field; write one plain Status line`));
       continue;
     }
     // "blocked" with no "(...)" has no blockers, so the dispatcher runs it at once, whatever the
@@ -75,6 +75,13 @@ export function checkStatuses(tasks, baseline = STATUS_BASELINE) {
     if (t.statusValue) {
       const first = t.statusValue.split(" ")[0];
       if (t.status === first) {
+        // An accepted value with a character a reader cannot see ("ready (Mo<U+200B>de: human)")
+        // reads to a person as something the dispatcher does not, so it fails, baselined or not.
+        if (t.statusInvisible) {
+          errors.push(clip(`${where}: Status "${echo(t.statusText)}" has a control, format or invisible character, so a reader sees a word the dispatcher does not; write the Status in plain text`));
+          continue;
+        }
+        heldNote(t, where, warnings);
         if (fix) warnings.push(`${where}: baseline entry no longer needed, its status "${t.statusValue}" is listed; delete ${t.id} from STATUS_BASELINE in scripts/agents/check.mjs`);
         continue;
       }
@@ -93,6 +100,18 @@ export function checkStatuses(tasks, baseline = STATUS_BASELINE) {
     if (!ids.has(id)) warnings.push(`backlog ${id}: baseline entry no longer needed, the row is not in docs/BACKLOG.md; delete it from STATUS_BASELINE in scripts/agents/check.mjs`);
   }
   return { errors, warnings };
+}
+
+// A "mode:" or "Owner:" outside its own field holds a row back (lib.mjs heldBy): say so, since the
+// row's Mode and Owner fields alone would let it run or route it.
+function heldNote(t, where, warnings) {
+  for (const by of t.heldBy ?? []) {
+    warnings.push(
+      by === "mode"
+        ? `${where}: a "mode: ${echo(t.mode, WORD_MAX)}" outside the Mode field holds this row back from the dispatcher; put it in the Mode field or remove it`
+        : `${where}: an "Owner:" outside the Owner field routes this row to no agent; keep one Owner field after the Status value`,
+    );
+  }
 }
 
 // What a listed value the dispatcher misreads costs (checkStatuses).

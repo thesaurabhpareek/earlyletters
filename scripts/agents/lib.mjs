@@ -152,14 +152,17 @@ function parseStatusLine(task, line) {
   // check compare it with single words. `statusValue` is the listed value, for check.mjs.
   // check.mjs fails the row (statusHidden) when the line could be read two ways: a second
   // "Status:" in any case, a CR, U+2028 or U+2029 anywhere but a trailing CR, or after the Status
-  // value any other control or format character but a tab (NEL, zero-width and bidi marks can
-  // hide or move a field). Inside the Status value check.mjs names such characters itself.
+  // value any other control, format or default-ignorable character but a tab (NEL, zero-width and
+  // bidi marks, U+034F, U+3164 can hide or move a field). Inside the Status value check.mjs names
+  // such characters itself where the value is misread, and fails an accepted value that holds one
+  // (statusInvisible), since "ready (Mo<U+200B>de: human)" reads to a person as a Mode it is not.
   const plain = body.replace(/\r$/, "");
   task.statusHidden =
     (status !== undefined && status[2] !== firstLabel) ||
     countOf(plain, /status:/gi) > 1 ||
     /[\r\u2028\u2029]/.test(plain) ||
-    /(?!\t)[\p{Cc}\p{Cf}]/u.test(plain.slice(fields));
+    INVISIBLE.test(plain.slice(fields));
+  task.statusInvisible = INVISIBLE.test(plain);
   task.status = task.statusText.split(/[\s(]/)[0].toLowerCase();
   task.statusValue = statusValue(task.statusText);
   // Mode counts only as a field after the Status value: a "." and whitespace, then "Mode:". A
@@ -175,10 +178,13 @@ function parseStatusLine(task, line) {
   // Any other "mode:" on the line, in any case and wherever it sits (inside the Status, the
   // Owner, after a comma, glued to a "."), that does not say agent also holds the row back, so
   // text that is not a field can only make a row run later.
+  // `heldBy` records which of these held the row back, so check.mjs can say why.
+  task.heldBy = [];
   if (task.mode === "agent") {
     for (const m of plain.matchAll(/mode:[ \t]*([a-z]*)/gi)) {
       if (m[1].toLowerCase() !== "agent") {
         task.mode = m[1].toLowerCase() || "unset";
+        task.heldBy.push("mode");
         break;
       }
     }
@@ -193,7 +199,10 @@ function parseStatusLine(task, line) {
   task.owners = owner ? stripParens(body.slice(owner[0], owner[1])).split(",").map((s) => s.trim().toLowerCase()).filter(Boolean) : [];
   // An "Owner:" that is not a field (inside the Status, say) routes the row to no agent, as the
   // old regex did when it read that text, rather than to the field's owner.
-  if (countOf(body, /Owner:/g) !== ownerAt.size) task.owners = [];
+  if (countOf(body, /Owner:/g) !== ownerAt.size) {
+    if (task.owners.length) task.heldBy.push("owner");
+    task.owners = [];
+  }
   // Every "Depends on:" on the line counts, each up to the next "." or the end of the line, so
   // text in the Status can add a dependency but never hide the field's, and a missing "." after
   // the field no longer drops it. On a line with one "Depends on:" followed by a "." this is the
@@ -257,6 +266,10 @@ function fieldStarts(s, label, from, anyCase = false) {
 }
 
 /** s.replace(/\s*\([^)]*\)/g, ""), in linear time: the regex is quadratic on a run of "(" or whitespace. */
+// A control, format or default-ignorable character other than a tab: none of these shows, so each
+// can hide or split a word or label from a reader.
+const INVISIBLE = /(?!\t)[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/u;
+
 function countOf(s, re) {
   let n = 0;
   for (const _ of s.matchAll(re)) n++;
