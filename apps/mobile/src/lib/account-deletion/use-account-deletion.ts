@@ -3,7 +3,7 @@
  * Wires the pure parts (logic.ts, api.ts) to the app's auth session, local
  * store, analytics and Plus state. Network only on the screen, never at launch.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { analyticsIdsForDeletion, forgetAnalyticsIds, forgetAnalyticsIdsSome, withdrawAnalytics } from '@/lib/analytics';
 import { authUserId } from '@/lib/auth/machine.logic';
 import { useAuth } from '@/lib/auth/session-provider';
@@ -69,13 +69,26 @@ export function useAccountDeletion() {
   // The session an answer that arrives later is judged against: a read or a cancel asked in one session and answered after
   // a sign-out (and perhaps a sign-in) belongs to the session that ended, so it changes nothing here. Without this, a late
   // `failed` drew "Nothing has changed" under the new session's date, or a late `executing` moved the new session's page
-  // (review Shoulds on #2217). Moved here in the render that sees the new user, with the reset below, and not in an effect:
-  // React runs effects after the commit, so an answer that landed in between was judged against the old session and still
-  // wrote the note under whoever is signed in by then (review Should 2 and Nit 1 on #2231).
-  const live = useRef<Session>({ of: userId, n: 0 });
+  // (review Shoulds on #2217).
+  // Moved in a layout effect, not in a passive effect and not in render. A passive effect runs after the commit, so an
+  // answer that landed in between was judged against the old session and still wrote the note under whoever is signed in
+  // by then (review Should 2 and Nit 1 on #2231). A layout effect runs in the same synchronous task as the commit of the
+  // render that sees the new user, and an awaited answer resumes only in a later task or microtask, so no answer can land
+  // between that render and this write. Writing the ref in render (#2258 at first) made React Compiler skip the whole hook
+  // ("Cannot access refs during render", review A Should 1 on #2258), and a render React threw away left the ref ahead of
+  // the committed session (review B Nit 2 on #2258).
+  const live = useRef<Session>(session);
+  useLayoutEffect(() => {
+    live.current = session;
+  }, [session]);
+  // The state drawn for one session goes when it ends, the read's status and books included: on a Delete account page that
+  // stays mounted through a sign-out and another account's sign-in, the other account saw the first account's deletion
+  // date, its book lines and Cancel deletion until a read of its own went through, and for as long as it was offline
+  // (review B Must 1 on #2258). The new session's read draws its own.
   if (session.of !== userId) {
-    live.current = { of: userId, n: session.n + 1 };
     setSession({ of: userId, n: session.n + 1 });
+    setStatus(null);
+    setBooks(null);
     setError(null);
     setCancelled(false);
     setOutcomeUnknown(false);
@@ -154,7 +167,11 @@ export function useAccountDeletion() {
     const pressed = stamp(live.current, seq);
     lastPress.current = pressed.seq;
     const r = await cancelDeletion(client, userId);
-    setBusy(false);
+    // Only the newest press's answer ends the wait. An older press that answers while a newer one is still out must not
+    // let go of `busy`, or Cancel deletion stops spinning (and the buttons come back) under a press nobody has heard from.
+    // The newest press ends it even when its answer is dropped below for a session that has ended: otherwise Cancel
+    // deletion spun in the new session until the page left (review A Should 2 on #2258).
+    if (lastPress.current === pressed.seq) setBusy(false);
     // An answer for a session that has ended is dropped whole, the phone's note included: the note is only the phone's
     // memory of the request, and the new session's own read puts it right. So is the answer to a press that a newer press
     // followed: the page shows the newer press's answer, and an older success must not turn its line into a cancel that

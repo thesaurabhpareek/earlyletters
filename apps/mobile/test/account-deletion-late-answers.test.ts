@@ -6,8 +6,11 @@
  *  - a status read (`refresh`) that lands after a sign-out, an account switch, a newer read, or a Cancel deletion press
  *    that started after it;
  *  - a Cancel deletion answer that lands after the session moved or a newer press started.
- * The session the stamps are judged against moves in the render that sees the new user, not in an effect after it, so an
- * answer that lands between that render and its effects is judged against the right user.
+ * The session the stamps are judged against moves in a layout effect of the render that sees the new user (the commit),
+ * not in a passive effect after it and not in render (React Compiler skips a hook that writes a ref in render; review A
+ * Should 1 on #2258), so an answer that lands before that render's passive effects is judged against the right user.
+ * The state drawn for a session (the read's status and books too) goes when the session ends (review B Must 1 on #2258).
+ * Only the newest Cancel deletion press ends `busy` (review A Should 2 on #2258).
  * Fictional family "Asha" only.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -29,8 +32,9 @@ const h = vi.hoisted(() => ({
   loadStatus: vi.fn(),
   loadBooks: vi.fn(),
   auth: null as unknown,
-  // React runs passive effects after the commit, not at once as the test stand-in does. While `hold` is true, every effect
-  // waits in `queue` until the test flushes it, so an answer can land in that gap.
+  // React runs passive effects after the commit, not at once as the test stand-in does. While `hold` is true, every passive
+  // effect waits in `queue` until the test flushes it, so an answer can land in that gap. Layout effects are not held: React
+  // runs them in the commit, in the same synchronous task as the render.
   passive: { hold: false, queue: [] as Array<() => void> },
 }));
 
@@ -229,12 +233,35 @@ describe('[review Shoulds on #2231] a Cancel deletion answer is dropped once a n
     // The later press is the one the page shows; the earlier answer does not turn its line into a cancel that went through.
     expect(run.result.current.cancelled).toBe(false);
     expect(run.result.current.error).toBe('failed');
+    expect(run.result.current.busy).toBe(false);
     expect(recordCancelled).not.toHaveBeenCalled();
+    run.unmount();
+  });
+
+  it('[review A Should 2 on #2258] an older press that answers while a newer one is still out leaves the page busy', async () => {
+    const first = stalled();
+    const second = stalled();
+    h.cancelDeletion.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    const run = renderHook(() => useAccountDeletion());
+    await settled();
+    const older = run.result.current.cancel();
+    const newer = run.result.current.cancel();
+    expect(run.result.current.busy).toBe(true);
+    first.answer({ ok: true, value: true });
+    expect(await older).toBe(false);
+    // Without the check, the dropped answer ended the wait: Cancel deletion stopped spinning and the buttons came back
+    // while the newer press was still out.
+    expect(run.result.current.busy).toBe(true);
+    expect(run.result.current.cancelled).toBe(false);
+    second.answer({ ok: false, reason: 'failed' });
+    expect(await newer).toBe(false);
+    expect(run.result.current.busy).toBe(false);
+    expect(run.result.current.error).toBe('failed');
     run.unmount();
   });
 });
 
-describe('[review Should 2 and Nit 1 on #2231] the session moves in the render that sees the new user, not in an effect', () => {
+describe('[review Should 2 and Nit 1 on #2231; review A Should 1 on #2258] the session moves in the commit of the render that sees the new user, not in a passive effect', () => {
   it('a cancel answer that lands after the switch\'s render but before its effects is dropped', async () => {
     for (const late of [
       { ok: true, value: true },
@@ -260,7 +287,11 @@ describe('[review Should 2 and Nit 1 on #2231] the session moves in the render t
       expect(run.result.current.cancelled, JSON.stringify(late)).toBe(false);
       expect(run.result.current.error, JSON.stringify(late)).toBeNull();
       expect(run.result.current.outcomeUnknown, JSON.stringify(late)).toBe(false);
-      expect(run.result.current.status, JSON.stringify(late)).toEqual(ASHA);
+      // Asha's request went with her session (review B Must 1 on #2258), and the dropped answer does not bring it back.
+      expect(run.result.current.status, JSON.stringify(late)).toBeNull();
+      // The dropped answer was the newest press's, so the wait ends: Cancel deletion does not spin on in the other
+      // account's session (review A Should 2 on #2258).
+      expect(run.result.current.busy, JSON.stringify(late)).toBe(false);
       expect(recordCancelled, JSON.stringify(late)).not.toHaveBeenCalled();
       expect(recordStatus, JSON.stringify(late)).not.toHaveBeenCalled();
       h.passive.hold = false;
@@ -269,6 +300,26 @@ describe('[review Should 2 and Nit 1 on #2231] the session moves in the render t
       expect(run.result.current.status).toEqual(OTHER);
       run.unmount();
     }
+  });
+
+  it('an answer already in when the switch renders resumes only after that render\'s layout effect, so it is dropped', async () => {
+    // An awaited answer resumes in a microtask, never inside the synchronous render and commit, so the layout effect has
+    // always moved the session by the time it is judged.
+    const press = stalled();
+    h.cancelDeletion.mockReturnValueOnce(press.promise);
+    const run = renderHook(() => useAccountDeletion());
+    await settled();
+    const pressed = run.result.current.cancel();
+    vi.mocked(recordCancelled).mockClear();
+    h.passive.hold = true;
+    h.auth = signedIn('user-other');
+    press.answer({ ok: true, value: true });
+    run.rerender();
+    expect(await pressed).toBe(false);
+    expect(run.result.current.cancelled).toBe(false);
+    expect(run.result.current.status).toBeNull();
+    expect(recordCancelled).not.toHaveBeenCalled();
+    run.unmount();
   });
 
   it('a status read that lands in the same gap is dropped too', async () => {
@@ -289,4 +340,35 @@ describe('[review Should 2 and Nit 1 on #2231] the session moves in the render t
     expect(run.result.current.status).toEqual(OTHER);
     run.unmount();
   });
+});
+
+describe('[review B Must 1 on #2258] another account that signs in on the open page never sees the first account\'s request or books', () => {
+  const reads: Array<[string, () => Promise<unknown>]> = [
+    ['still on its way', () => new Promise(() => undefined)],
+    ['offline', () => Promise.resolve({ ok: false, reason: 'offline' })],
+  ];
+  for (const [name, read] of reads) {
+    it(`while the other account's own read is ${name}`, async () => {
+      h.loadBooks.mockResolvedValueOnce({ ok: true, value: ASHA_BOOK });
+      const run = renderHook(() => useAccountDeletion());
+      await settled();
+      expect(run.result.current.status).toEqual(ASHA);
+      expect(namesAsha(run.result.current.lines)).toBe(true);
+      // The signed-out view sends the person to /settings/account, so the Delete account page stays mounted.
+      h.auth = SIGNED_OUT;
+      run.rerender();
+      expect(run.result.current.status).toBeNull();
+      expect(run.result.current.lines).toBeNull();
+      h.loadStatus.mockImplementation(read);
+      h.loadBooks.mockImplementation(read);
+      h.auth = signedIn('user-other');
+      run.rerender();
+      await settled();
+      // Without the reset, the other account saw Asha's deletion date, Cancel deletion and the line naming her book until
+      // a read of its own went through.
+      expect(run.result.current.status).toBeNull();
+      expect(run.result.current.lines).toBeNull();
+      run.unmount();
+    });
+  }
 });
