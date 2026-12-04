@@ -1742,6 +1742,7 @@ test("BL-2371: on the develop backlog no row reads differently, and every new ch
   const tasks = parseBacklog(text);
   for (const t of tasks) {
     assert.ok(!t.statusLookalikes, `${t.id} has a line read as a lookalike Status line`);
+    assert.ok(!t.modeWraps, `${t.id} has a Mode line a reader takes for more than it says`);
     if (["ready", "blocked", "done"].includes(t.status)) assert.notEqual(t.statusPlain, false, t.id);
   }
   const big = 2 * 1024 * 1024;
@@ -1751,5 +1752,88 @@ test("BL-2371: on the develop backlog no row reads differently, and every new ch
   assert.ok(huge[0].modeLines.includes("human"), String(huge[0].modeLines));
   assert.ok(huge[0].statusLookalikes >= 3, String(huge[0].statusLookalikes));
   // Generous for a busy machine: a quadratic check takes minutes here, not seconds.
+  assert.ok(Date.now() - start < 10000, `${Date.now() - start} ms`);
+});
+
+test("BL-2389: a Mode line followed by no field, and a field heading after a row, hold the row", { timeout: 30000 }, () => {
+  const real = "- Status: ready. Mode: agent. Owner: qa. Size: S.";
+  const rowWith = (id, lines, status = real) => ["## M1", `#### ${id} A row`, status, ...lines, ""].join("\n");
+  const errorsFor = (id, text) => statusErrors(checkWithBacklog(text)).filter((x) => x.startsWith(`backlog ${id} `));
+  // A sibling item with no label, or a paragraph after a blank line, renders right under the Mode.
+  for (const [i, lines] of [
+    ["- Mode: agent", "- (human only)"],
+    ["- Mode: agent", " - (human only)"],
+    ["- Mode: agent", "", " - (human only)"],
+    ["- Mode: agent", "", "- (human only)"],
+    ["- Mode: agent", "", " (human only)"],
+    ["- Mode: agent", "", "(human only)"],
+    ["- Mode: agent", "* human only"],
+    ["- Mode: agent", "1. human only"],
+    ["- Mode: agent", "", "---"],
+    ["- Mode: agent", "- Owner: qa", "- Mode: agent", "", " (human only)"],
+  ].entries()) {
+    const id = `BL-${430 + i}`;
+    const text = rowWith(id, lines);
+    const m = new Map(parseBacklog(text).map((t) => [t.id, t]));
+    assert.match(eligibility(m.get(id), m).reason ?? "", /Mode line runs onto the next line or is followed by a line that is not a field/, lines.join(" / "));
+    const errs = errorsFor(id, text);
+    assert.equal(errs.length, 1, lines.join(" / "));
+    assert.match(errs[0], /a Mode line runs onto the next line/, lines.join(" / "));
+  }
+  // A field item or a heading after the Mode line, or nothing, leaves the row as it was.
+  for (const [i, lines] of [
+    ["- Mode: agent"],
+    ["- Mode: agent", "- Owner: qa", "- Size: S"],
+    ["- Mode: agent", "", "- Owner: qa"],
+    ["- Mode: agent", " - Owner: qa"],
+    ["- Mode: agent", "- **Size:** S"],
+    ["- Mode: agent", "* Depends on: BL-200"],
+    ["- Mode: agent", "1. Owner: qa"],
+    ["- Mode: agent", "", "### Notes"],
+    ["- Mode: agent", "- Mode: agent"],
+  ].entries()) {
+    const id = `BL-${450 + i}`;
+    const text = ["## M1", "#### BL-200 Done\n- Status: done. Mode: agent. Owner: qa. Size: S.\n", `#### ${id} A row`, real, ...lines, ""].join("\n");
+    const m = new Map(parseBacklog(text).map((t) => [t.id, t]));
+    assert.deepEqual(eligibility(m.get(id), m), { ok: true }, lines.join(" / "));
+    assert.equal(errorsFor(id, text).length, 0, lines.join(" / "));
+  }
+  // A Mode line that runs on fails the check whatever the row's status, as a Status line that runs on does.
+  for (const [i, status] of ["proposed", "needs-decision (founder)", "in-review (PR #9)", "superseded (BL-200)", "deferred", "done"].entries()) {
+    const id = `BL-${470 + i}`;
+    const text = rowWith(id, ["- Mode: agent", "  (human only)"], `- Status: ${status}. Mode: agent. Owner: qa. Size: S.`);
+    const errs = errorsFor(id, text);
+    assert.equal(errs.length, 1, status);
+    assert.match(errs[0], /a Mode line runs onto the next line/, status);
+  }
+  // As does one in a row with no Status line at all.
+  const bare = ["## M1", "#### BL-479 A row", "- Mode: agent", "(human only)", ""].join("\n");
+  assert.equal(errorsFor("BL-479", bare).length, 1);
+  // A section heading right after a row that reads as a Status or Mode field holds the row.
+  for (const [i, heading] of ["## Status: blocked (BL-999)", "## **Status**: blocked", "## St@tus: blocked", "## status : done", "##  Status: blocked"].entries()) {
+    const id = `BL-${480 + i}`;
+    const text = ["## M1", `#### ${id} A row`, real, heading, "#### BL-489 Next section's row", real, ""].join("\n");
+    const m = new Map(parseBacklog(text).map((t) => [t.id, t]));
+    assert.match(eligibility(m.get(id), m).reason ?? "", /reads as a Status or Mode line/, heading);
+    assert.equal(errorsFor(id, text).length, 1, heading);
+    assert.deepEqual(eligibility(m.get("BL-489"), m), { ok: true }, heading);
+  }
+  const mh = ["## M1", "#### BL-486 A row", real, "## Mode: human", ""].join("\n");
+  const mm = new Map(parseBacklog(mh).map((t) => [t.id, t]));
+  assert.match(eligibility(mm.get("BL-486"), mm).reason, /mode human/);
+  // Section titles, as on develop, and a heading that says agent do not.
+  for (const [i, heading] of ["## Status at a glance (verified 3 Oct 2026)", "## Status sync of 23 Nov 2026 (BL-1952 to BL-1956; filed by the product agent, docs only)", "## Mode: agent", "## M2. Next: the Status work", "## Notes: Status"].entries()) {
+    const id = `BL-${490 + i}`;
+    const text = ["## M1", `#### ${id} A row`, real, heading, ""].join("\n");
+    const m = new Map(parseBacklog(text).map((t) => [t.id, t]));
+    assert.deepEqual(eligibility(m.get(id), m), { ok: true }, heading);
+    assert.equal(errorsFor(id, text).length, 0, heading);
+  }
+  // Linear: long headings and long runs of blank lines after a Mode line.
+  const big = 2 * 1024 * 1024;
+  const start = Date.now();
+  const huge = parseBacklog(["## M1", "#### BL-100 A", real, `## ${" ".repeat(big)}x`, "#### BL-101 B", real, `## ${"x".repeat(big)}`, "#### BL-102 C", real, `## ${":".repeat(big)}`, "#### BL-103 D", real, `## Status${" ".repeat(big)}x`, "#### BL-104 E", real, "- Mode: agent", ..."\n".repeat(big / 4).split(""), " x", ""].join("\n"));
+  assert.equal(huge.length, 5);
+  assert.ok(huge[4].modeWraps);
   assert.ok(Date.now() - start < 10000, `${Date.now() - start} ms`);
 });
