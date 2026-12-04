@@ -284,7 +284,7 @@ describe('[B5-5] the sweep never runs on a Keychain read that failed or was unav
     }
   });
 
-  it('[BL-1199] a blob with a string user id behaves as before: found, and that account keeps its file', async () => {
+  it('[BL-1199] a blob with a UUID user id behaves as before: found, and that account keeps its file', async () => {
     const { readStoredSession, backupSweepFor } = await import('../src/lib/auth/stored-session.logic');
     const { deleteBackupFilesExcept } = await import('../src/lib/backup/files');
     const BEE_FILE = 'backup-7a1c9d2e-0b3f-4a5d-8e6c-2f1a0b9c8d7e.db';
@@ -318,6 +318,10 @@ describe('[B5-5] the sweep never runs on a Keychain read that failed or was unav
     `../${U}`,
     '-'.repeat(36),
     'g'.repeat(8) + U.slice(8),
+    `${U.slice(0, 9)}z${U.slice(10)}`,
+    `${U.slice(0, 14)}z${U.slice(15)}`,
+    `${U.slice(0, 19)}z${U.slice(20)}`,
+    `${U.slice(0, -1)}g`,
   ];
 
   it('[BL-1199] a stored user id that is a string but not a UUID is no_user_id, carries nothing, and deletes nothing', async () => {
@@ -336,12 +340,12 @@ describe('[B5-5] the sweep never runs on a Keychain read that failed or was unav
     }
   });
 
-  it('[BL-1199] a signed-in id that is not a UUID never sweeps, even after a live sign-out of another user', async () => {
+  it('[BL-1199] a signed-in id that is not a UUID, empty included, never sweeps, whatever user came before', async () => {
     const { backupSweepFor } = await import('../src/lib/auth/stored-session.logic');
     const { deleteBackupFilesExcept } = await import('../src/lib/backup/files');
     put(h.disk, at(FILE), 64);
     put(h.disk, at(`${FILE}-wal`), 64);
-    for (const id of NOT_IDS.filter(Boolean)) {
+    for (const id of NOT_IDS) {
       for (const before of [null, U]) {
         const plan = backupSweepFor(id, before, { kind: 'found', userId: id });
         expect(plan, `${JSON.stringify(id)} after ${before}`).toEqual({ run: false });

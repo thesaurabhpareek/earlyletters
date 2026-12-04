@@ -40,7 +40,8 @@ export function backupSweepFor(
   _read: StoredSessionRead,
 ): { run: true; keep: string | null } | { run: false } {
   // A user id that is not a UUID names no backup file, so keeping it would delete the real one: do nothing (BL-1199).
-  if (sessionUser) return USER_ID.test(sessionUser) ? { run: true, keep: sessionUser } : { run: false };
+  // An empty id is one of those, not a sign-out, so test for null rather than for a falsy value.
+  if (sessionUser !== null) return USER_ID.test(sessionUser) ? { run: true, keep: sessionUser } : { run: false };
   if (before !== null) return { run: true, keep: null };
   return { run: false };
 }
