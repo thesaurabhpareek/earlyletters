@@ -15,6 +15,7 @@
 import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, View } from 'react-native';
+import { RegionRefusedScreen } from '@/components/onboarding/region-refused-screen';
 import { Button } from '@/components/ui/button';
 import { authCopy } from '@/lib/auth/copy';
 import type { AuthErrorKind } from '@/lib/auth/machine.logic';
@@ -49,6 +50,10 @@ export default function VerifyLink() {
     // auth changes identity on every state change; this runs once per opened link.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // FP-6 (NS-40-R9, BL-1945): a link that would make an account the sign-up hook refuses shows the same refused-region screen
+  // as the code step, never a line with Type the code or a new email (both would be a way to try again).
+  if (error === 'region_refused') return <RegionRefusedScreen />;
 
   // The way forward the error line names comes first, filled: a new email for an expired link, else the code.
   const typeCode = () => router.replace('/sign-in/code');

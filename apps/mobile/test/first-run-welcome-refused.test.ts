@@ -7,7 +7,8 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { authErrorKind } from '../src/lib/auth/errors.logic';
+import { AuthApiError } from '@supabase/supabase-js';
+import { authErrorKind, SIGNUP_REGION_REFUSED } from '../src/lib/auth/errors.logic';
 import { authReducer, type AuthMethod, type AuthState } from '../src/lib/auth/machine.logic';
 import { firstRunGate, gateInputsFromAuth } from '../src/lib/first-run/gate.logic';
 import { firstRunScreen, inlineErrorKind, regionRefusedShown } from '../src/lib/first-run/welcome.logic';
@@ -19,7 +20,7 @@ const welcome = () => code(raw('components/onboarding/welcome-sign-in.tsx'));
 
 /** What providerSignIn does when the provider call throws: START, then FAILED with the mapped kind. */
 function refusedAfter(method: AuthMethod): AuthState {
-  const refusal = Object.assign(new Error('refused'), { code: 'region_refused', status: 403 });
+  const refusal = new AuthApiError(SIGNUP_REGION_REFUSED, 403, 'unknown');
   const started = authReducer({ status: 'signedOut' }, { type: 'START', method });
   return authReducer(started, { type: 'FAILED', error: authErrorKind(refusal, 'provider') });
 }

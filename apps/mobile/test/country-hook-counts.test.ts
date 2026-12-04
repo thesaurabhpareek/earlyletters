@@ -10,7 +10,8 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { authErrorKind } from '../src/lib/auth/errors.logic';
+import { AuthApiError } from '@supabase/supabase-js';
+import { authErrorKind, SIGNUP_REGION_REFUSED } from '../src/lib/auth/errors.logic';
 import { authReducer, type AuthMethod } from '../src/lib/auth/machine.logic';
 
 const REPO = join(__dirname, '..', '..', '..');
@@ -28,7 +29,8 @@ const bumpBody = (t: string) => section(sql(t), /create or replace function ops\
 const PERSON = /\b(ip|ip_address|inet|email|user_id|uid|auth\.uid|user_agent|device|session|name)\b/i;
 
 describe('[NS-40-R10] every sign-in method meets the country check', () => {
-  const refusal = Object.assign(new Error('refused'), { code: 'region_refused', status: 403 });
+  // The hook's real wire shape (docs/regulatory/signup-geo-block-alignment.md section 1): 403, code 'unknown', the message.
+  const refusal = new AuthApiError(SIGNUP_REGION_REFUSED, 403, 'unknown');
 
   it('[NS-40-R10] Apple, Google and email are refused by one hook that never asks which method made the account', () => {
     const body = hookBody(migration());
@@ -37,13 +39,14 @@ describe('[NS-40-R10] every sign-in method meets the country check', () => {
     expect(body).not.toMatch(/provider|identities|app_metadata|apple|google|'email'/i);
   });
 
-  it('[NS-40-R10] the refusal becomes the same kind for each method on its own path (Apple and Google: provider; email: code)', () => {
+  it('[NS-40-R10] the refusal becomes the same kind for each method on its own path (Apple and Google: provider; email: code; never at Send, E62)', () => {
     for (const method of ['apple', 'google'] as const satisfies AuthMethod[]) {
       const state = authReducer(authReducer({ status: 'signedOut' }, { type: 'START', method }), { type: 'FAILED', error: authErrorKind(refusal, 'provider') });
       expect(state, method).toEqual({ status: 'signedOut', error: 'region_refused' });
     }
     expect(authErrorKind(refusal, 'code')).toBe('region_refused');
-    expect(authErrorKind(refusal, 'send')).toBe('region_refused');
+    // E62: never shown at Send (a new and a known address look the same there); it stays the ordinary unknown error.
+    expect(authErrorKind(refusal, 'send')).toBe('unknown');
   });
 
   it('[NS-40-R10] each sign-in call site hands its error to the one mapper before it reports it', () => {
