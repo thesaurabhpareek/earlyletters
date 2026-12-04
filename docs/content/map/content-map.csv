@@ -2827,6 +2827,7 @@ strings.en.ts#en.settings.delete.eraseNowBody,app screen,in-app,packages/content
 strings.en.ts#en.settings.delete.restoredToast,app screen,in-app,packages/content/src/strings.en.ts,en,Back in {child}'s book.,23,,,,,,content,live on develop,content
 strings.en.ts#en.settings.delete.restoredToastNoName,app screen,in-app,packages/content/src/strings.en.ts,en,Back in the book.,17,,,,,,content,live on develop,content
 strings.en.ts#en.settings.delete.restoreRefusedToast,app screen,in-app,packages/content/src/strings.en.ts,en,That letter wasn't restored. Its book is one you left.,54,,,,,,content,live on develop,content
+strings.en.ts#en.settings.delete.restoreFailedToast,app screen,in-app,packages/content/src/strings.en.ts,en,That letter wasn't restored.,28,,,,,,content,live on develop,content
 strings.en.ts#en.settings.delete.openButton,app screen,in-app,packages/content/src/strings.en.ts,en,Open,4,,,,,,content,live on develop,content
 strings.en.ts#en.settings.delete.erasedToast,app screen,in-app,packages/content/src/strings.en.ts,en,Letter erased.,14,,,,,,content,live on develop,content
 strings.en.ts#en.settings.delete.eraseFailedToast,app screen,in-app,packages/content/src/strings.en.ts,en,That letter wasn't erased. It's still in Recently deleted.,58,,,,,,content,live on develop,content
