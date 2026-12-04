@@ -25,8 +25,11 @@ export interface DaysFile {
 }
 export type ParsedDays = { kind: 'ok' | 'newer'; file: DaysFile } | { kind: 'corrupt' };
 
-/** A short plain slug, so a file can never carry free text (NS-47-R2: only ticks are stored). */
-export const DAY_ID = /^[a-z0-9][a-z0-9.-]{0,63}$/;
+/**
+ * A short plain slug, so a file can never carry free text (NS-47-R2: only ticks are stored). The underscore is allowed
+ * because the library's own ids and authority slugs use it (`new_years_day`, `us_5usc6103`; BL-1322).
+ */
+export const DAY_ID = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 const OWNER = /^(local|[0-9a-f]{16})$/;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const isYear = (x: unknown): x is number => typeof x === 'number' && Number.isInteger(x) && x >= 1900 && x <= 2200;

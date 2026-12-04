@@ -35,7 +35,7 @@ const letter = (id: string, occurredOn: string, over: Partial<Entry> = {}): Entr
 // 31 days before TODAY, inside the past letter's 28 to 35 day window.
 const MONTH_AGO = letter('0199a5b0-0000-7000-8000-0000000000e1', '2026-09-29');
 
-const state = (over: Partial<SlipState> = {}): SlipState => ({ cards: [], window: [MONTH_AGO], today: TODAY, quiet: false, ...over });
+const state = (over: Partial<SlipState> = {}): SlipState => ({ cards: [], window: [MONTH_AGO], today: TODAY, quiet: false, included: true, ...over });
 const stub = (type: string, shows = true): SlipRule =>
   ({ type, show: () => (shows ? ({ type: 'waiting', rows: [] } as never) : null) }) as unknown as SlipRule;
 
@@ -115,5 +115,41 @@ describe('[NS-23-R6] slip order', () => {
   it('shows nothing from a quieted book, and nothing when the window is empty', () => {
     expect(chooseSlip(state({ quiet: true }))).toBeNull();
     expect(chooseSlip(state({ window: [] }))).toBeNull();
+  });
+});
+
+describe('[NS-50-R8] a quiet book shows no day slip', () => {
+  // The day slip (rank 2b) is not built yet (BL-942, BL-1014). A stand-in day rule that is always due shows the rule
+  // lives in chooseSlip, so the row added later cannot forget it.
+  const daySlip: SlipRule = { type: 'day', show: () => ({ type: 'waiting', rows: [] }) };
+  const rules = [...SLIP_REGISTRY, daySlip];
+
+  it('shows the day slip for an open book that is included and not quiet', () => {
+    expect(chooseSlip(state({ window: [] }), rules)).not.toBeNull();
+  });
+
+  it('shows no day slip for a book this person quieted', () => {
+    expect(chooseSlip(state({ window: [], quiet: true }), rules)).toBeNull();
+  });
+
+  it('shows no day slip when Include in my reminders is off for the book', () => {
+    expect(chooseSlip(state({ window: [], included: false }), rules)).toBeNull();
+  });
+
+  it('lets the next due rank show in its place, never the day slip', () => {
+    const asked: string[] = [];
+    const spy = rules.map((r) => ({ ...r, show: (s: SlipState) => (asked.push(r.type), r.show(s)) }));
+    const slip = chooseSlip(state({ included: false }), spy);
+    expect(asked).not.toContain('day');
+    expect(slip?.type).toBe('pastLetter');
+  });
+
+  it('Home passes the open book\'s quiet and Include in my reminders, and its book is a visible one', () => {
+    const home = code('app/(tabs)/index.tsx');
+    expect(home).toMatch(/quiet: getActiveChild\(\)\?\.quiet === true/);
+    expect(home).toMatch(/included: getActiveChild\(\)\?\.remindersOn === true/);
+    expect(home).toMatch(/chooseSlip\(\{[^}]*quiet: !!room\?\.quiet, included: !!room\?\.included \}\)/);
+    // A hidden book is never the open one: the active id is read from the visible books only.
+    expect(code('lib/store.ts')).toMatch(/export function getActiveChildId\(\)[^}]*const all = listChildren\(\);/);
   });
 });
