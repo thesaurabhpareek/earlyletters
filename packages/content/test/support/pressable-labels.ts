@@ -49,7 +49,10 @@
  * - a parameter default, a `let` assigned later, a namespace import of the content package, a renamed re-export, a
  *   module const declared below its use;
  * - `Alert.alert` buttons, a toast action passed to `show(...)`, and `.ts` files (only `.tsx` files that name
- *   `authCopy` are read).
+ *   `authCopy` are read);
+ * - children passed as an attribute (`children=` on the button, on a `Text` inside it, or in a spread object), and a
+ *   child component that draws its own words (`<Button><Words /></Button>`, `<Label text={...} />`);
+ * - a renamed `Button` import (`import { Button as B }`) or a member tag such as `UI.Button`.
  * Nothing in this file is a test, so vitest does not run it on its own.
  */
 import ts from 'typescript';
