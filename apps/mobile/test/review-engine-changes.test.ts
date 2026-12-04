@@ -56,12 +56,24 @@ function sources(dir: string): string[] {
 /**
  * A control that keeps, accepts or applies every fix at once: in code, a handler or test id named so (read as one
  * name split into words, so `keepAll` and `review.keep_all` match and `keepAllowed` does not); in words, a label that
- * says so, with "all" or "every" or about the fixes as a group ("Use these fixes", "Keep the fixes"). A status line
+ * says so, with "all", "every" or "everything", or about the fixes as a group ("Use these fixes", "Keep the fixes"). A status line
  * ("Every fix put back.") and one fix's own control ("Put it back") are not keep-all controls and do not match.
  */
 const KEEP_ALL_NAME = /\b(?:keep|accept|apply|approve|confirm) all\b|\ball fixes\b/;
 const KEEP_ALL_WORDS =
   /\b(?:keep|accept|apply|approve|use|confirm)\s+(?:all|every)\b|\b(?:keep|accept|apply|approve|use|confirm)\s+(?:(?:the|these|those|my|your|our|both)\s+)?(?:\w+\s+)?(?:fixes|changes|edits|corrections)\b|\ball (?:the )?(?:small )?fixes\b/i;
+/** "Keep everything", "Accept everything", "Use everything": a keep-all label anywhere but the keys below. */
+const KEEP_EVERYTHING = /\b(?:keep|accept|apply|approve|use|confirm)\s+everything\b/i;
+/** Keys where "keep everything" means something other than fixes, each with its reason. Pinned to today's words below. */
+export const KEEP_EVERYTHING_ALLOWED: Record<string, { text: string; reason: string }> = {
+  'en.settings.erase.back': { text: 'Keep everything', reason: "the erase screen's way back: keeps the letters on the phone, not a fix" },
+  'billingEmails.plus-quiet.body.0': {
+    text: 'You have {planName} at {price} {billingPeriod}. If you are not using it right now, you can cancel and keep everything you made.',
+    reason: 'a billing email: keeps what the family made after cancelling, not a fix',
+  },
+};
+const keepAllLabel = (w: { path: string; text: string }) =>
+  KEEP_ALL_WORDS.test(w.text) || (KEEP_EVERYTHING.test(w.text) && !Object.hasOwn(KEEP_EVERYTHING_ALLOWED, w.path));
 const nameWords = (name: string) =>
   name
     .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
@@ -71,7 +83,7 @@ const keepAllName = (code: string) => (code.match(/[A-Za-z_$][\w$.-]*/g) ?? []).
 export function keepAllFindings(files: readonly { path: string; text: string }[], words: readonly { path: string; text: string }[]): string[] {
   return [
     ...files.filter((f) => keepAllName(f.text)).map((f) => `${f.path}: a keep-all control in the code`),
-    ...words.filter((w) => KEEP_ALL_WORDS.test(w.text)).map((w) => `${w.path}: a keep-all label`),
+    ...words.filter(keepAllLabel).map((w) => `${w.path}: a keep-all label`),
   ];
 }
 
@@ -155,6 +167,9 @@ describe('[FR-AIS-56] no screen offers a keep-all control that hides the origina
         { path: 'review.keepThese', text: 'Keep these fixes' },
         { path: 'review.keepThe', text: 'Keep the fixes' },
         { path: 'review.acceptSmall', text: 'Accept the small fixes' },
+        { path: 'review.keepEverything', text: 'Keep everything' },
+        { path: 'review.acceptEverything', text: 'Accept everything' },
+        { path: 'review.useEverything', text: 'Use everything' },
         { path: 'review.noChangesAfterUndo', text: 'Every fix put back.' },
         { path: 'review.undoEditButton', text: 'Put it back' },
         { path: 'review.oneFix', text: 'Keep this fix' },
@@ -171,6 +186,9 @@ describe('[FR-AIS-56] no screen offers a keep-all control that hides the origina
       'review.keepThese: a keep-all label',
       'review.keepThe: a keep-all label',
       'review.acceptSmall: a keep-all label',
+      'review.keepEverything: a keep-all label',
+      'review.acceptEverything: a keep-all label',
+      'review.useEverything: a keep-all label',
     ]);
   });
 
@@ -181,6 +199,11 @@ describe('[FR-AIS-56] no screen offers a keep-all control that hides the origina
     const words = strings(content);
     expect(words.length).toBeGreaterThan(2000);
     expect(keepAllFindings(files, words)).toEqual([]);
+  });
+
+  it('[FR-AIS-56] each "keep everything" allowance still names today\'s words, so a reworded key is read again', () => {
+    const words = new Map(strings(content).map((w) => [w.path, w.text]));
+    for (const [key, { text }] of Object.entries(KEEP_EVERYTHING_ALLOWED)) expect(words.get(key), key).toBe(text);
   });
 
   it('[FR-AIS-56] no Review word calls the result "cleaned"', () => {

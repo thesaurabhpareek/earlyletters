@@ -288,7 +288,7 @@ describe('[FR-AIS-35] the golden and regression corpora are fictional', () => {
   it('[FR-AIS-35] the corpus check reads every golden and regression file and finds no string on the real-family hash list', () => {
     const tracked = trackedFiles();
     const corpus = tracked.filter(isCorpusFile);
-    for (const f of ['packages/core/test/golden/cases.ts', 'packages/core/test/regression/engine-corpus.ts', 'packages/core/test/regression/snapshots/engine-v8.json']) {
+    for (const f of ['packages/core/test/golden/cases.ts', 'packages/core/test/golden.test.ts', 'packages/core/test/regression/engine-corpus.ts', 'packages/core/test/regression/snapshots/engine-v8.json']) {
       expect(corpus, f).toContain(f);
     }
     expect(corpus.length).toBeGreaterThanOrEqual(15);

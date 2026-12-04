@@ -8,8 +8,9 @@
  * The recorded gates here are fingerprints taken from today's code; no recording, transcript or name is involved.
  * Where an input is a plain object (a model's hash, the voice detector settings, the planner defaults, a prompt seed),
  * the test changes the live object and puts it back, so the real fingerprint code sees the change. Where it is a
- * function or a constant (the clean-up, ENGINE_VERSION, the near-silence skip), the module is replaced with
- * `vi.doMock` and gate-lib is loaded again, so the change still goes through the live fingerprint code.
+ * function or a constant (the prompt rendering, the voice detector windows, the chunk planner, the clean-up,
+ * ENGINE_VERSION, the near-silence skip), the module is replaced with `vi.doMock` and gate-lib is loaded again, so the
+ * change goes through the live fingerprint code, and a fingerprint that stopped calling that function fails here.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
@@ -19,7 +20,9 @@ import { SPEECH_LANGUAGES, SPEECH_MODELS, VAD_MODEL_ID, asrModelFor, type Speech
 import { PLAN_DEFAULTS } from '../apps/mobile/src/lib/transcribe-plan';
 import { DEFAULT_PROMPT_SEEDS } from '../apps/mobile/src/lib/transcribe-prompt';
 import * as energy from '../apps/mobile/src/lib/transcribe-energy';
+import * as plan from '../apps/mobile/src/lib/transcribe-plan';
 import * as post from '../apps/mobile/src/lib/transcribe-post';
+import * as prompt from '../apps/mobile/src/lib/transcribe-prompt';
 import { VAD_OPTIONS } from '../apps/mobile/src/lib/transcribe-run';
 import { fingerprintFor, loadPack, recordedFingerprints, staleness, type Fingerprint } from './gate-lib';
 
@@ -108,10 +111,26 @@ describe('[FR-AIS-39] a recorded gate goes stale on a change to what it measured
     expect(staleAll(evidence, bumped)).toEqual(['es full: pack', 'es compact: pack']);
   });
 
-  it('[FR-AIS-39] a prompt rendering change marks that language stale and no other', () => {
+  it('[FR-AIS-39] a prompt seed change marks that language stale and no other', () => {
     const evidence = recordAll();
     change(DEFAULT_PROMPT_SEEDS, 'fr', `${DEFAULT_PROMPT_SEEDS.fr} Asha.`);
     expect(staleAll(evidence)).toEqual(['fr full: prompt', 'fr compact: prompt']);
+  });
+
+  it('[FR-AIS-39] a prompt rendering change (chunkPrompt) marks that language stale and no other', async () => {
+    const evidence = recordAll();
+    // French only: the seed is rendered before the dictionary instead of after it; the seed and the cap are unchanged.
+    const seedFirst = await gateLibWith({
+      '../apps/mobile/src/lib/transcribe-prompt': async (orig) => {
+        const p = (await orig()) as typeof prompt;
+        return {
+          ...p,
+          chunkPrompt: (d: Parameters<typeof p.chunkPrompt>[0], l: SpeechLanguage, seed?: string, cap?: number) =>
+            l === 'fr' ? [p.chunkPrompt([], l, seed, cap), p.dictionaryPrompt(d)].filter(Boolean).join(' ') : p.chunkPrompt(d, l, seed, cap),
+        };
+      },
+    });
+    expect(staleWith(seedFirst, evidence)).toEqual(['fr full: prompt', 'fr compact: prompt']);
   });
 
   it('[FR-AIS-39] a voice detector change, its settings or its model file, marks every language stale', () => {
@@ -123,10 +142,33 @@ describe('[FR-AIS-39] a recorded gate goes stale on a change to what it measured
     expect(staleAll(evidence)).toEqual(every('vad'));
   });
 
-  it('[FR-AIS-39] a chunk planner change marks every language stale', () => {
+  it('[FR-AIS-39] a voice detector windowing change (vadWindows) marks every language stale', async () => {
+    const evidence = recordAll();
+    const shorter = await gateLibWith({
+      '../apps/mobile/src/lib/transcribe-plan': async (orig) => {
+        const p = (await orig()) as typeof plan;
+        return { ...p, vadWindows: (durationMs: number) => p.vadWindows(durationMs, 4 * 60_000) };
+      },
+    });
+    expect(staleWith(shorter, evidence)).toEqual(every('vadSettings'));
+  });
+
+  it('[FR-AIS-39] a chunk planner defaults change marks every language stale', () => {
     const evidence = recordAll();
     change(PLAN_DEFAULTS, 'maxChunkMs', PLAN_DEFAULTS.maxChunkMs - 1_000);
     expect(staleAll(evidence)).toEqual(every('planner'));
+  });
+
+  it('[FR-AIS-39] a chunk planner change (planChunks) marks every language stale', async () => {
+    const evidence = recordAll();
+    // Cuts inside continuous speech share no audio; PLAN_DEFAULTS itself is unchanged.
+    const noOverlap = await gateLibWith({
+      '../apps/mobile/src/lib/transcribe-plan': async (orig) => {
+        const p = (await orig()) as typeof plan;
+        return { ...p, planChunks: (spans: plan.SpeechSpan[], durationMs: number, o: Partial<plan.PlanOptions> = {}) => p.planChunks(spans, durationMs, { overlapMs: 0, ...o }) };
+      },
+    });
+    expect(staleWith(noOverlap, evidence)).toEqual(every('planner'));
   });
 
   it('[FR-AIS-39] the module replacement reaches the live code: with nothing changed, a reloaded gate-lib finds the gate current', async () => {
@@ -168,6 +210,26 @@ describe('[FR-AIS-39] a recorded gate goes stale on a change to what it measured
       },
     });
     expect(staleWith(skipOnly, evidence)).toEqual(every('vadSettings'));
+  });
+
+  it('[FR-AIS-39] a near-silence skip that measures a window another way (a whole-window average, another frame size) marks every language stale', async () => {
+    const evidence = recordAll();
+    // One RMS over the whole window: a few seconds of quiet speech in a long window would read as silence.
+    const average = await gateLibWith({
+      '../apps/mobile/src/lib/transcribe-energy': async (orig) => {
+        const e = (await orig()) as typeof energy;
+        return { ...e, isNearSilent: (pcm: Int16Array, t = e.SILENCE_DBFS) => pcm.length === 0 || e.frameDbfs(pcm, 0, pcm.length) < t };
+      },
+    });
+    expect(staleWith(average, evidence)).toEqual(every('vadSettings'));
+    // 300 ms frames in place of 30 ms.
+    const wideFrames = await gateLibWith({
+      '../apps/mobile/src/lib/transcribe-energy': async (orig) => {
+        const e = (await orig()) as typeof energy;
+        return { ...e, isNearSilent: (pcm: Int16Array, t = e.SILENCE_DBFS) => pcm.length === 0 || e.peakFrameDbfs(pcm, 4_800) < t };
+      },
+    });
+    expect(staleWith(wideFrames, evidence)).toEqual(every('vadSettings'));
   });
 
   it('[FR-AIS-39] gate --check exits non-zero when any recorded gate is stale (gate.ts, read as source)', () => {

@@ -4,8 +4,9 @@
  * FR-AIS-39 in experiments/gate-stale.test.ts, the strings half of FR-AIS-54 in
  * packages/content/test/machine-writes.test.ts, FR-AIS-56 in apps/mobile/test/review-engine-changes.test.ts.
  *
- * Each scan is proved on planted files that sit beside the real tree in memory and are never written to disk, then
- * run over the real tree. Fictional family only. Widening an allowance here is a constitution question for the
+ * Each scan is proved on planted files that sit beside the real tree in memory, then run over the real tree. One test
+ * writes files to disk: the tracked-only test puts two under the git-ignored experiments/results/ and removes them,
+ * and the folder too if it made it, before it ends, pass or fail. Fictional family only. Widening an allowance here is a constitution question for the
  * speech engineer and the founder code owner, never a test edit to make a change pass.
  */
 import { execFileSync } from 'node:child_process';
@@ -101,12 +102,19 @@ const entry = (text: string, rejected: string[] = []) => ({ text, applied: [], r
 
 describe('[FR-AIS-40] a change to packages/core/src carries the drift report and a dated ENGINE_VERSION comment', () => {
   it('[FR-AIS-40] the drift report names every item that changed, came or went between two engine versions', () => {
-    const from = snap(8, { keep: entry('Asha slept.'), moved: entry('Asha ran to Nani.'), gone: entry('Asha waved.') });
-    const to = snap(9, { keep: entry('Asha slept.'), moved: entry('Asha ran Nani.', ['punctuation:meaning']), fresh: entry('Asha sang.') });
+    // `guarded` keeps its text and gains a refusal only: a weakened or added guard shows in the report, not only new text.
+    const from = snap(8, { keep: entry('Asha slept.'), moved: entry('Asha ran to Nani.'), guarded: entry('Asha hid.'), gone: entry('Asha waved.') });
+    const to = snap(9, {
+      keep: entry('Asha slept.'),
+      moved: entry('Asha ran Nani.', ['punctuation:meaning']),
+      guarded: entry('Asha hid.', ['punctuation:meaning']),
+      fresh: entry('Asha sang.'),
+    });
     const d = diffSnapshots(from, to);
-    expect([d.changed, d.added, d.removed]).toEqual([['moved'], ['fresh'], ['gone']]);
-    expect(d.report.split('\n')[0]).toBe('Drift report: engine 8 -> 9. 4 items: 1 changed, 1 new, 1 removed, 1 unchanged.');
+    expect([d.changed, d.added, d.removed]).toEqual([['moved', 'guarded'], ['fresh'], ['gone']]);
+    expect(d.report.split('\n')[0]).toBe('Drift report: engine 8 -> 9. 5 items: 2 changed, 1 new, 1 removed, 1 unchanged.');
     expect(d.report).toContain('CHANGED moved');
+    expect(d.report).toContain('CHANGED guarded\n  rejected: (none) -> punctuation:meaning');
     expect(diffSnapshots(from, from).changed).toEqual([]);
   });
 
@@ -143,15 +151,20 @@ describe('[FR-AIS-40] a change to packages/core/src carries the drift report and
 // ---------------------------------------------------------------------------------------------------------------------
 
 /**
- * Names that mean telling voices apart or keeping one, in either word order (`speakerIdentification`,
- * `identifySpeaker`). Matched in path names and code, with identifiers split into words.
+ * Names that mean telling voices apart or keeping one, in either word order and with "voice" or "speaker"
+ * (`speakerIdentification`, `identifySpeaker`, `speakerMatch`, `matchSpeakers`, `voiceCompare`), and the near synonyms
+ * (`voiceFingerprint`, `speakerVector`, `clusterSpeakers`, an x-vector or ECAPA model). Matched in path names and code,
+ * with identifiers split into words.
  */
 export const VOICE_DENY: Record<string, RegExp> = {
   voiceprint: /\bvoice ?prints?\b/,
   'speaker embedding': /\bspeaker ?embed|\bembed\w* ?speakers?\b/,
   'voice embedding': /\bvoice ?embed|\bembed\w* ?voices?\b/,
   diarization: /diari[sz]/,
-  'voice matching': /\bvoice ?match|\b(?:match\w*|compar\w*) ?voices?\b/,
+  'voice matching': /\b(?:voice|speaker) ?(?:match|compar)|\b(?:match\w*|compar\w*) ?(?:voices?|speakers?)\b/,
+  'voice likeness': /\b(?:voice|speaker) ?(?:fingerprint|template|similarit|vector)|\bsimilar\w* ?(?:voices?|speakers?)\b/,
+  'speaker clustering': /\b(?:voice|speaker) ?cluster|\bcluster\w* ?(?:voices?|speakers?)\b/,
+  'speaker model': /\b[xd] ?vectors?\b|\becapa/,
   'speaker identification': /\bspeaker ?(?:identif\w*|recogni[sz]\w*|verif\w*)\b|\b(?:identif\w*|recogni[sz]\w*|verif\w*) ?(?:speakers?|voices?)\b/,
   'voice signature': /\bvoice ?(?:signatures?|identif\w*)\b/,
   'same speaker or voice': /\bsame ?(?:speakers?|voices?)\b/,
@@ -242,6 +255,40 @@ describe('[FR-AIS-45] the source has no voiceprint, speaker embedding, diarizati
     ]);
   });
 
+  it('[FR-AIS-45] "speaker" as well as "voice" in either order (speakerMatch, matchSpeakers, compareSpeakers, voiceCompare) and the near synonyms fail', () => {
+    const planted = [
+      { path: 'apps/mobile/src/lib/speaker-match.ts', text: 'export function matchSpeakers(a: Float32Array, b: Float32Array) { return a.length === b.length; }' },
+      { path: 'apps/mobile/src/lib/g.ts', text: 'export const speakerMatch = (a: number, b: number) => a === b;' },
+      { path: 'apps/mobile/src/lib/h.ts', text: 'export const compareSpeakers = (a: number, b: number) => a - b;' },
+      { path: 'apps/mobile/src/lib/i.ts', text: 'export const voiceCompare = (a: number, b: number) => a - b;' },
+      { path: 'apps/mobile/src/lib/j.ts', text: 'export const voiceFingerprint = new Float32Array(192);' },
+      { path: 'apps/mobile/src/lib/k.ts', text: 'export const voiceTemplate = new Float32Array(192);' },
+      { path: 'apps/mobile/src/lib/l.ts', text: 'export const voiceSimilarity = (a: number, b: number) => a * b;' },
+      { path: 'apps/mobile/src/lib/m.ts', text: 'export const speakerVector = new Float32Array(192);' },
+      { path: 'apps/mobile/src/lib/n.ts', text: 'export const speakerSimilarity = (a: number, b: number) => a * b;' },
+      { path: 'apps/mobile/src/lib/o.ts', text: 'export function clusterSpeakers(takes: number[]) { return takes; }' },
+      { path: 'apps/mobile/src/lib/p.ts', text: 'export const xvector = new Float32Array(512);' },
+      { path: 'apps/mobile/src/lib/q.ts', text: "export const MODEL = 'ECAPA-TDNN';" },
+      { path: 'apps/mobile/src/lib/voice-similarity.ts', text: 'export const x = 1;' },
+    ];
+    expect(voiceFindings(planted)).toEqual([
+      'apps/mobile/src/lib/speaker-match.ts: voice matching in the name',
+      'apps/mobile/src/lib/speaker-match.ts: voice matching in the code',
+      'apps/mobile/src/lib/g.ts: voice matching in the code',
+      'apps/mobile/src/lib/h.ts: voice matching in the code',
+      'apps/mobile/src/lib/i.ts: voice matching in the code',
+      'apps/mobile/src/lib/j.ts: voice likeness in the code',
+      'apps/mobile/src/lib/k.ts: voice likeness in the code',
+      'apps/mobile/src/lib/l.ts: voice likeness in the code',
+      'apps/mobile/src/lib/m.ts: voice likeness in the code',
+      'apps/mobile/src/lib/n.ts: voice likeness in the code',
+      'apps/mobile/src/lib/o.ts: speaker clustering in the code',
+      'apps/mobile/src/lib/p.ts: speaker model in the code',
+      'apps/mobile/src/lib/q.ts: speaker model in the code',
+      'apps/mobile/src/lib/voice-similarity.ts: voice likeness in the name',
+    ]);
+  });
+
   it('[FR-AIS-45] native C, C++ and Objective-C files are read, and tdrz_enable turned on in native code or config fails', () => {
     const planted = [
       { path: 'apps/mobile/modules/scribe-audio/cpp/run.cpp', text: 'void go(whisper_full_params &params) { params.tdrz_enable = true; }' },
@@ -291,7 +338,9 @@ describe('[FR-AIS-45] the source has no voiceprint, speaker embedding, diarizati
 
   it('[FR-AIS-45] the scans read tracked files only: an ignored folder on a set-up Mac is never read', () => {
     // experiments/results/ is ignored (root .gitignore), as whisper.cpp, the venvs, hf, recordings and models are.
-    const dir = join(REPO, 'experiments', 'results', `bl1348-probe-${process.pid}`);
+    const results = join(REPO, 'experiments', 'results');
+    const madeResults = !existsSync(results);
+    const dir = join(results, `bl1348-probe-${process.pid}`);
     try {
       mkdirSync(join(dir, 'speechbrain'), { recursive: true });
       writeFileSync(join(dir, 'speechbrain', '__init__.py'), 'from speechbrain.inference.speaker import SpeakerRecognition\n');
@@ -305,6 +354,8 @@ describe('[FR-AIS-45] the source has no voiceprint, speaker embedding, diarizati
       expect(tracked(['experiments']).some((p) => p.includes('bl1348-probe'))).toBe(false);
     } finally {
       rmSync(dir, { recursive: true, force: true });
+      // Leave the tree as found: the results folder goes too if this test made it and nothing else is in it.
+      if (madeResults && existsSync(results) && readdirSync(results).length === 0) rmSync(results, { recursive: true });
     }
   });
 

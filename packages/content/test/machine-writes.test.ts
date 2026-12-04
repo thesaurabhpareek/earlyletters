@@ -84,9 +84,9 @@ const NEVER = new Set<string>(['translate', 'improve']);
  * A refusal governs a word only when the negation stands directly before it, with at most "ever" between ("never
  * rewrite", "do not rewrite", "won't ever polish"), or when the word continues a list that a governed word started
  * ("We do not summarize, polish or paraphrase"). "No" is not a refusal here, and neither is a negation elsewhere in
- * the sentence ("If you're not sure, we suggest a first line").
+ * the sentence ("If you're not sure, we suggest a first line"), nor one after "why", which offers ("Why not polish it?").
  */
-const NEGATION_BEFORE = /\b(?:never|not|don'?t|doesn'?t|won'?t|can'?t|cannot)\s+(?:ever\s+)?$/i;
+const NEGATION_BEFORE = /(?<!\bwhy\s+)\b(?:never|not|don'?t|doesn'?t|won'?t|can'?t|cannot)\s+(?:ever\s+)?$/i;
 const LIST_ON = /^(?:,\s*|,?\s+(?:or|and|nor)\s+)$/i;
 const DENY_AT = new RegExp(`\\b(${DENY_WORDS.join('|')})\\w*`, 'gi');
 
@@ -152,7 +152,7 @@ describe('[FR-AIS-54] parent-facing strings never say the machine writes, shapes
     ]);
   });
 
-  it('[FR-AIS-54] a negation elsewhere in the sentence is no refusal: only one directly before the word counts', () => {
+  it('[FR-AIS-54] a negation elsewhere in the sentence, or a "why not" offer, is no refusal: only one directly before the word counts', () => {
     const planted: Leaf[] = [
       { path: 'a', text: "If you're not sure, we suggest a first line." },
       { path: 'b', text: "Don't worry, we polish every letter for you." },
@@ -163,8 +163,24 @@ describe('[FR-AIS-54] parent-facing strings never say the machine writes, shapes
       { path: 'g', text: 'We never shorten your words, and we polish them.' },
       { path: 'h', text: 'We never rewrite your words, but we rewrite the title.' },
       { path: 'i', text: 'We do not ask, we summarize.' },
+      { path: 'j', text: 'Why not polish it?' },
+      { path: 'k', text: 'Why not suggest a first line?' },
+      { path: 'l', text: "Stuck? Why don't we rewrite it together." },
     ];
-    expect(machineWritesFindings(planted)).toEqual(['a: suggest', 'b: polish', 'c: rewrite', 'd: suggest', 'e: tone', 'f: rewrite', 'g: polish', 'h: rewrite', 'i: summar']);
+    expect(machineWritesFindings(planted)).toEqual([
+      'a: suggest',
+      'b: polish',
+      'c: rewrite',
+      'd: suggest',
+      'e: tone',
+      'f: rewrite',
+      'g: polish',
+      'h: rewrite',
+      'i: summar',
+      'j: polish',
+      'k: suggest',
+      'l: rewrite',
+    ]);
   });
 
   it('[FR-AIS-54] a refusal, a placeholder, the parent editing their own words and "said" pass', () => {
