@@ -9,6 +9,11 @@
 //   node scripts/release/phase-switch-bundle-check.mjs --changed-since <base> <head>
 //   options: --root <repo root> (default: the working directory), --keep <dir> (keep the bundles there)
 //
+// Warning (BL-2394): --bundle runs JavaScript from the file it is given, in this process (a node:vm context is not a
+// sandbox; the bundle's code can reach the host's process, env and files). Point it only at a bundle this checkout's
+// own build made. Never point it at a file from anywhere else (an EAS artifact, a download, someone's attachment) on a
+// machine or job that holds credentials: a laptop signed in to gh or eas, or a release job with EXPO_TOKEN.
+//
 // Why a bundle check: PR #2124's tests read the source, and a static scan cannot prove what the bundler emits. Its
 // reviews named four ways past it: a custom Babel transformer (`transformer.babelTransformerPath` in metro.config.js),
 // a local config plugin that writes code at prebuild (`withDangerousMod`), a dotenv file loaded from outside the app
@@ -62,7 +67,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
-import { BUNDLE_PATHS, changedSince, exportEnv, profileEnv, storeProfiles } from '../../.github/scripts/seam-guard.mjs';
+import { changedSince, exportEnv, profileEnv, storeProfiles } from '../../.github/scripts/seam-guard.mjs';
 
 /**
  * The seven switches, in the order of NX-39 section 3 (apps/mobile/src/lib/capabilities.ts, MEDIA_PHASE_SWITCHES).
@@ -82,8 +87,13 @@ export const PHASE_SWITCHES = Object.freeze([
 /** The switch --control turns on alone. P3 needs P0, so the run proves the `needs` probe on the real emitted code. */
 export const CONTROL_SWITCH = 'EXPO_PUBLIC_VIDEO';
 
-/** The paths whose change can alter a store bundle (seam-guard's list) or this check. */
-export const CHECK_PATHS = [...BUNDLE_PATHS, /^scripts\/release\/phase-switch-bundle-check(\.bundles)?(\.test)?\.mjs$/];
+/**
+ * --changed-since skips the exports only when every changed file is under docs/ (BL-2394). It does not reuse
+ * seam-guard's BUNDLE_PATHS: metro.config.js, a Babel config or app.config.ts can read any file in the tree, so a list
+ * of paths cannot say which files reach a bundle. A loader merged first and a root-level env file it reads (say
+ * config/phases.env) changed later would skip the exports under such a list.
+ */
+export const SKIP_ONLY_PATHS = [/^docs\//];
 
 const EAS_JSON = 'apps/mobile/eas.json';
 
@@ -336,7 +346,17 @@ export function checkTexts({ canary, target, unset, on }, canaryOf, label) {
   if (!aligned.ok) {
     fail(`the bundle is not the canary export with one literal at each switch site; it differs at byte ${aligned.at} (${where(target, aligned.at)}): expected ${aligned.expected}, found ${aligned.found}. Something besides the switch values changed the code (a transformer or plugin that reacts to the value, a stale Metro cache, another tree or env).`);
   } else {
-    for (const s of aligned.sites) if (isOn(literalValue(s.literal))) fail(`${s.env} is on in the emitted code (${s.literal} at byte ${s.at}, ${where(target, s.at)})`);
+    for (const s of aligned.sites) {
+      let value;
+      try {
+        value = literalValue(s.literal);
+      } catch {
+        // An escape JSON does not have (\x6f, octal, \u{...}): fail closed with a finding, not a stack trace (BL-2394).
+        fail(`${s.env} holds ${s.literal} at byte ${s.at} (${where(target, s.at)}), a string this check cannot read (an escape JSON does not have), so it is not proven off`);
+        continue;
+      }
+      if (isOn(value)) fail(`${s.env} is on in the emitted code (${s.literal} at byte ${s.at}, ${where(target, s.at)})`);
+    }
   }
   for (const [name, text, want] of [['unset', unset, 'undefined'], ['on', on, '"on"']]) {
     if (text === undefined) continue;
@@ -429,7 +449,8 @@ export function exportEmbed(root, env, out, run = spawnSync) {
     const bundle = join(out, 'main.jsbundle');
     const r = run(
       'npx',
-      ['expo', 'export:embed', '--platform', 'ios', '--dev', 'false', '--minify', 'false', '--reset-cache', '--entry-file', entryFile(root), '--bundle-output', bundle, '--assets-dest', join(out, 'assets')],
+      // --no-install: fail closed if expo is missing from node_modules, rather than fetch whatever npm serves (BL-2394).
+      ['--no-install', 'expo', 'export:embed', '--platform', 'ios', '--dev', 'false', '--minify', 'false', '--reset-cache', '--entry-file', entryFile(root), '--bundle-output', bundle, '--assets-dest', join(out, 'assets')],
       { cwd, env: runEnv, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
     );
     const output = `${r.stdout ?? ''}\n${r.stderr ?? ''}`;
@@ -506,8 +527,8 @@ export async function main(argv, { root = process.cwd(), log = (s) => console.lo
       log('run=true');
       return 0;
     }
-    const hits = files.filter((f) => CHECK_PATHS.some((re) => re.test(f)));
-    log(hits.length ? `BL-2272: ${hits.length} of ${files.length} changed files can reach a store bundle or change this check; the exports run.` : `BL-2272: none of the ${files.length} changed files can reach a store bundle or change this check; the exports are skipped.`);
+    const hits = files.filter((f) => !SKIP_ONLY_PATHS.some((re) => re.test(f)));
+    log(hits.length ? `BL-2272: ${hits.length} of ${files.length} changed files are outside docs/, and any of them can reach a store bundle through a config that reads it; the exports run.` : `BL-2272: all ${files.length} changed files are under docs/; the exports are skipped.`);
     log(`run=${hits.length ? 'true' : 'false'}`);
     return 0;
   }

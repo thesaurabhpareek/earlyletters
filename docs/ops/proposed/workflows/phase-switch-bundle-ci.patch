@@ -11,8 +11,8 @@
 +    # other export checks (this job, seam-guard, and size-gate once pasted), runs on the same lane as seam-guard, and
 +    # is advisory: it is not in the needs of `required` until Karma adds it. The check's own tests run on every pull
 +    # request; the exports (four per store profile, twelve in all, about 40 s each on 4 cores; each profile's all-on
-+    # export is its positive control) run only when base...head touches a path that can reach a store bundle or
-+    # change the check. No secrets.
++    # export is its positive control) run unless every file base...head changes is under docs/ (a Metro, Babel or app
++    # config can read any other file, a root config/phases.env say). No secrets.
 +    name: phase switches off in store bundles (BL-2272)
 +    needs: install
 +    if: needs.install.outputs.heavy == 'true'

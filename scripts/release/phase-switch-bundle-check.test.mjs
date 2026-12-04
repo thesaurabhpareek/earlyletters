@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { align, buildEnv, CACHE_PROBE, canaries, census, checkProfile, checkTexts, CHECK_PATHS, exportEmbed, isOn, literalValue, loadBundle, main, PHASE_SWITCHES, readerValues } from './phase-switch-bundle-check.mjs';
+import { align, buildEnv, CACHE_PROBE, canaries, census, checkProfile, checkTexts, exportEmbed, isOn, literalValue, loadBundle, main, PHASE_SWITCHES, readerValues } from './phase-switch-bundle-check.mjs';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const caps = await import(pathToFileURL(join(REPO, 'apps/mobile/src/lib/capabilities.ts')).href);
@@ -247,19 +247,34 @@ test('[BL-2272] usage: --set refuses a phase switch, --bundle takes one profile,
   assert.equal(await main(['--profile', 'nope'], { root: REPO, log: quiet }), 2);
 });
 
-test('[BL-2272] --changed-since runs the exports for app, package and check paths, and when git cannot answer', async () => {
+test('[BL-2272] [BL-2394] --changed-since skips the exports only when every changed file is under docs/, and runs them when git cannot answer', async () => {
   const fake = (files, status = 0) => () => ({ status, stdout: files.join('\n'), stderr: 'bad revision' });
   const decide = async (files, status) => {
     const log = [];
     assert.equal(await main(['--changed-since', 'a1', 'b2'], { root: REPO, log: (s) => log.push(s), run: fake(files, status) }), 0);
     return log.at(-1);
   };
-  assert.equal(await decide(['docs/x.md', 'supabase/tests/a.mjs']), 'run=false');
-  assert.equal(await decide(['apps/mobile/metro.config.js']), 'run=true');
-  assert.equal(await decide(['packages/core/src/x.ts']), 'run=true');
-  assert.equal(await decide(['scripts/release/phase-switch-bundle-check.mjs']), 'run=true');
+  assert.equal(await decide(['docs/x.md', 'docs/ops/proposed/y.md']), 'run=false');
+  assert.equal(await decide([]), 'run=false', 'an empty diff changes no bundle');
+  for (const f of [
+    'apps/mobile/metro.config.js',
+    'apps/mobile/babel.config.js',
+    'apps/mobile/app.config.ts',
+    'packages/core/src/x.ts',
+    'scripts/release/phase-switch-bundle-check.mjs',
+    // Root-level files a merged loader can read (Review A 2, Review B 4): none is in seam-guard's BUNDLE_PATHS.
+    'config/phases.env',
+    '.env',
+    '.env.production',
+    'babel.config.js',
+    'metro.config.js',
+    'app.config.ts',
+    'supabase/tests/a.mjs',
+  ]) {
+    assert.equal(await decide([f]), 'run=true', f);
+    assert.equal(await decide(['docs/x.md', f]), 'run=true', `docs/x.md and ${f}`);
+  }
   assert.equal(await decide([], 128), 'run=true');
-  assert.ok(CHECK_PATHS.some((re) => re.test('scripts/release/phase-switch-bundle-check.bundles.test.mjs')));
 });
 
 // BL-2393: with CI set, export:embed drops --reset-cache, and Metro's transform cache ignores EXPO_PUBLIC_* values, so
@@ -371,6 +386,81 @@ test('[BL-2393] an export never takes __EXPO_EAGER_BUNDLE_OPTIONS, with which ex
   assert.equal(env.CI, '1');
 });
 
+// BL-2394 (e): the four branches of the census and the unset and all-on comparisons that Review A's mutants showed no
+// test covered. Each fixture is off everywhere in the target, so only the branch under test can fail it.
+const withId = (module, from, to) => module.replace(`},${from},[]);`, `},${to},[]);`);
+
+test('[BL-2394] capabilities.ts holding one switch value twice fails the census', () => {
+  const twice = capsModule(CANARY).replace('  function mediaPhaseBuilt(phase) {', `  var again = parseServerFeatures(${lit(CANARY.EXPO_PUBLIC_VIDEO)});\n  function mediaPhaseBuilt(phase) {`);
+  const canary = PRELUDE + twice + flagModule(CANARY.EXPO_PUBLIC_PHOTOS) + nativeOnly + screen + TAIL;
+  const offTwice = capsModule(Object.fromEntries(PHASE_SWITCHES.map((s) => [s.env, 'off']))).replace('  function mediaPhaseBuilt(phase) {', '  var again = parseServerFeatures("off");\n  function mediaPhaseBuilt(phase) {');
+  const target = PRELUDE + offTwice + flagModule('off') + nativeOnly + screen + TAIL;
+  const r = checkTexts({ canary, target }, CANARY, 'twice');
+  assert.equal(r.ok, false, r.lines.join('\n'));
+  assert.match(r.lines.join('\n'), /capabilities\.ts \(module 10\) must hold each switch value exactly once; it holds .*EXPO_PUBLIC_VIDEO x2.*, so EXPO_PUBLIC_VIDEO is not read from the build env there/);
+});
+
+test('[BL-2394] two capabilities-shaped modules fail the census, even when each holds every value once', () => {
+  const off = Object.fromEntries(PHASE_SWITCHES.map((s) => [s.env, 'off']));
+  const canary = PRELUDE + capsModule(CANARY) + withId(capsModule(CANARY), 10, 11) + flagModule(CANARY.EXPO_PUBLIC_PHOTOS) + nativeOnly + screen + TAIL;
+  const target = PRELUDE + capsModule(off) + withId(capsModule(off), 10, 11) + flagModule('off') + nativeOnly + screen + TAIL;
+  const r = checkTexts({ canary, target }, CANARY, 'two');
+  assert.equal(r.ok, false, r.lines.join('\n'));
+  assert.match(r.lines.join('\n'), /expected one capabilities\.ts module \(exports MEDIA_PHASE_SWITCHES and mediaPhaseBuilt\), found 2/);
+});
+
+test('[BL-2394] lib/photos/flag.ts holding a second switch value fails the census', () => {
+  const flagAlso = (photos, video) => flagModule(photos).replace('  var testOverride = null;', `  var videoToo = parsePhotosFlag(${lit(video)});\n  var testOverride = null;`);
+  const canary = PRELUDE + capsModule(CANARY) + flagAlso(CANARY.EXPO_PUBLIC_PHOTOS, CANARY.EXPO_PUBLIC_VIDEO) + nativeOnly + screen + TAIL;
+  const target = PRELUDE + capsModule(Object.fromEntries(PHASE_SWITCHES.map((s) => [s.env, 'off']))) + flagAlso('off', 'off') + nativeOnly + screen + TAIL;
+  const r = checkTexts({ canary, target }, CANARY, 'flag holds two');
+  assert.equal(r.ok, false, r.lines.join('\n'));
+  assert.match(r.lines.join('\n'), /lib\/photos\/flag\.ts \(module 20\) must hold EXPO_PUBLIC_PHOTOS exactly once and no other switch; it holds EXPO_PUBLIC_PHOTOS, EXPO_PUBLIC_VIDEO/);
+});
+
+test('[BL-2394] a switch site the build env does not reach fails in the unset and all-on exports', () => {
+  // The unset export ships "off" at P3 (a loader wrote a default): off, so nothing but this comparison sees it.
+  const unset = checkTexts({ ...texts(), unset: bundle({ fill: undefined, values: { EXPO_PUBLIC_VIDEO: 'off' } }) }, CANARY, 'unset reached');
+  assert.equal(unset.ok, false, unset.lines.join('\n'));
+  assert.match(unset.lines.join('\n'), /with every phase switch unset, a switch site holds undefined, "off", not only undefined: the build env does not reach every read/);
+  const on = checkTexts({ ...texts(), on: bundle({ fill: 'on', values: { EXPO_PUBLIC_OCCASIONS: ' on' } }) }, CANARY, 'on reached');
+  assert.equal(on.ok, false, on.lines.join('\n'));
+  assert.match(on.lines.join('\n'), /with every phase switch on, a switch site holds "on", " on", not only "on"/);
+});
+
+// BL-2394 (f, g): a fake Metro that inlines the env it is given into the shaped bundle, so main() runs end to end with
+// no real export: it answers the cache probe with one store and writes a cache entry where TMPDIR says.
+const shapedMetro = (calls = []) => (cmd, args, opts) => {
+  calls.push({ cmd, args, env: opts.env });
+  if (cmd === process.execPath) return { status: 0, stdout: '{"stores":["FileStore"]}\n', stderr: '' };
+  mkdirSync(join(opts.env.TMPDIR, 'metro-cache'), { recursive: true });
+  writeFileSync(join(opts.env.TMPDIR, 'metro-cache', 'entry'), 'x');
+  writeFileSync(args[args.indexOf('--bundle-output') + 1], bundle({ fill: undefined, values: Object.fromEntries(PHASE_SWITCHES.filter((s) => s.env in opts.env).map((s) => [s.env, opts.env[s.env]])) }));
+  return { status: 0, stdout: '', stderr: '' };
+};
+
+test('[BL-2394] a site literal with a \\x escape is a finding with exit 1, not a stack trace', async () => {
+  const file = join(tmp('xesc'), 'main.jsbundle');
+  // The escaped literal reads as "on"; JSON.parse cannot read it.
+  writeFileSync(file, bundle({ values: { EXPO_PUBLIC_VIDEO: 'XESC' } }).replace('"XESC"', '"\\x6fn"'));
+  const log = [];
+  const code = await main(['--profile', 'production', '--bundle', file], { root: REPO, log: (l) => log.push(l), run: shapedMetro(), nonce: NONCE });
+  assert.equal(code, 1, log.join('\n'));
+  const text = log.join('\n');
+  assert.match(text, /EXPO_PUBLIC_VIDEO holds "\\x6fn" at byte \d+ \(module 10, .*\), a string this check cannot read \(an escape JSON does not have\), so it is not proven off/);
+  assert.match(text, /EXPO_PUBLIC_VIDEO is on: the emitted capabilities\.ts says so when run/);
+  assert.doesNotMatch(text, /SyntaxError|\n\s+at /);
+});
+
+test('[BL-2394] exports run expo with npx --no-install, so a missing expo fails closed instead of coming from npm', async () => {
+  const calls = [];
+  const code = await main(['--profile', 'production'], { root: REPO, log: quiet, run: shapedMetro(calls), nonce: NONCE });
+  assert.equal(code, 0);
+  const exports = calls.filter((c) => c.cmd === 'npx');
+  assert.equal(exports.length, 4);
+  for (const c of exports) assert.deepEqual(c.args.slice(0, 3), ['--no-install', 'expo', 'export:embed']);
+});
+
 // The two workflow proposals (docs/ops/proposed/phase-switch-bundle-check.md) are patches, so
 // scripts/ci/proposed-patch-applies.test.mjs already fails when they stop applying. These tests read what the ci.yml
 // patch adds, paste it at its point in memory with size-gate's proposal pasted too, and check the job, so a paste that
@@ -420,4 +510,48 @@ test('[BL-2272] the ios-compile proposal checks the JavaScript hermesc compiled,
   const ios = readFileSync(join(REPO, '.github/workflows/ios-compile.yml'), 'utf8');
   assert.match(ios, /build\.testflight\.env/, 'ios-compile builds from the testflight profile');
   assert.match(ios, /env\.EXPO_PUBLIC_SERVER_FEATURES = "off";/, 'with server features off');
+  assert.match(ios, /log="\$RUNNER_TEMP\/xcodebuild-release\.log"/, 'the build step writes the log the new step dates the bundle by');
+});
+
+// BL-2394 (b, c): the ios-compile step has a timeout, and refuses a main.jsbundle older than this build. The step's
+// shell runs here with a stand-in for macOS's BSD stat (`-f %B` birth time, `-f %m` mtime, read from side files) and
+// for node, so the date check is run, not only read. That BSD stat behaves so on the macOS runner is not verified here.
+test('[BL-2394] the ios-compile step has a timeout and fails closed on a main.jsbundle older than this build', () => {
+  const [step] = parseYaml(added('phase-switch-bundle-ios-compile.patch').join('\n'));
+  assert.equal(step['timeout-minutes'], 15);
+  const runStep = (files) => {
+    const temp = tmp('ios');
+    const bin = join(temp, 'bin');
+    mkdirSync(bin);
+    writeFileSync(join(bin, 'stat'), '#!/bin/sh\n[ "$1" = -f ] || exit 64\ncase "$2" in %B) cat "$3.birth" ;; %m) cat "$3.mtime" ;; *) exit 64 ;; esac\n', { mode: 0o755 });
+    writeFileSync(join(bin, 'node'), '#!/bin/sh\necho "check ran: $*"\n', { mode: 0o755 });
+    const products = join(temp, 'DerivedData/Build/Products/Release-iphonesimulator');
+    mkdirSync(products, { recursive: true });
+    const js = join(products, 'main.jsbundle');
+    const log = join(temp, 'xcodebuild-release.log');
+    if (files.js) {
+      writeFileSync(js, '__d(function () {}, 0, []);');
+      writeFileSync(`${js}.mtime`, `${files.js}\n`);
+    }
+    if (files.log !== undefined) {
+      writeFileSync(log, 'build log');
+      writeFileSync(`${log}.birth`, `${files.log}\n`);
+    }
+    return spawnSync('bash', ['-c', step.run], { env: { PATH: `${bin}:${process.env.PATH}`, RUNNER_TEMP: temp }, encoding: 'utf8' });
+  };
+  const fresh = runStep({ js: 1700000600, log: 1700000000 });
+  assert.equal(fresh.status, 0, fresh.stdout + fresh.stderr);
+  assert.match(fresh.stdout, /check ran: scripts\/release\/phase-switch-bundle-check\.mjs --profile testflight/);
+  for (const [files, error] of [
+    [{ js: 1690000000, log: 1700000000 }, /was written at 1690000000, before this build started at 1700000000: a restored file/],
+    [{ js: 1700000000, log: 1700000000 }, /before this build started/],
+    [{ js: 1700000600, log: 0 }, /no birth time for .*xcodebuild-release\.log/],
+    [{ js: 1700000600 }, /no xcodebuild log at/],
+    [{ log: 1700000000 }, /no JavaScript bundle at/],
+  ]) {
+    const r = runStep(files);
+    assert.equal(r.status, 1, JSON.stringify(files));
+    assert.match(r.stdout, error);
+    assert.doesNotMatch(r.stdout, /check ran/);
+  }
 });
