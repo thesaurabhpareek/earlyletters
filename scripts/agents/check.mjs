@@ -56,15 +56,25 @@ export function checkStatuses(tasks, baseline = STATUS_BASELINE) {
       const tail = ` (baselined, BL-2277); the backlog owner changes it to ${fix}`;
       warnings.push(clip(`${where}: ${clip(msg, MESSAGE_MAX - where.length - 2 - tail.length)}${tail}`));
     };
+    // These three let a row run that its author meant to hold, so a baseline never softens them.
+    if (t.statusLines > 1) {
+      errors.push(clip(`${where}: has ${t.statusLines} Status lines, and the dispatcher reads only the last; keep one`));
+      continue;
+    }
+    if (t.statusHidden) {
+      errors.push(clip(`${where}: the Status line has a line break character (CR, U+2028 or U+2029) or a second "Status:" the dispatcher reads instead of the first; write one plain Status line`));
+      continue;
+    }
+    // "blocked" with no "(...)" has no blockers, so the dispatcher runs it at once, whatever the
+    // spelling (a Kelvin sign lower-cases to "k"). One whose parenthesis names anything but backlog
+    // ids never runs (lib.mjs blockers null): it passes.
+    if (t.status === "blocked" && Array.isArray(t.blockers) && !t.blockers.length) {
+      errors.push(clip(`${where}: Status "${echo(t.statusText)}" names no blocker in a parenthesis, so the dispatcher runs it at once; ${hint(t.statusText, "blocked")}`));
+      continue;
+    }
     if (t.statusValue) {
       const first = t.statusValue.split(" ")[0];
       if (t.status === first) {
-        // "blocked" with no "(...)" has no blockers, so the dispatcher runs it at once. One whose
-        // parenthesis names anything but backlog ids never runs (lib.mjs blockers null): it passes.
-        if (first === "blocked" && Array.isArray(t.blockers) && !t.blockers.length) {
-          report(`Status "${echo(t.statusText)}" names no blocker in a parenthesis, so the dispatcher runs it at once; ${hint(t.statusText, "blocked")}`);
-          continue;
-        }
         if (fix) warnings.push(`${where}: baseline entry no longer needed, its status "${t.statusValue}" is listed; delete ${t.id} from STATUS_BASELINE in scripts/agents/check.mjs`);
         continue;
       }

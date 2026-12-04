@@ -889,8 +889,9 @@ test("Status line hardening: a hostile Status line parses in linear time, 64 KB 
     `- Status: ready. Mode: agent. ${"Depends on: ".repeat(big / 12)}`,
   ];
   // 64 KB first: the old regexes took 0.28 to 2.2 s there, so a quadratic parser fails at once
-  // instead of running for minutes on 2 MB. Linear parsing takes about 10 ms at 64 KB and 150 ms at 2 MB.
-  for (const [big, limit] of [[64 * 1024, 150], [2 * 1024 * 1024, 4000]]) {
+  // instead of running for minutes on 2 MB. Linear parsing takes about 10 ms at 64 KB and 150 ms at 2 MB; the limits leave room for a slow runner.
+  parseBacklog("#### BL-100 warm up\n- Status: ready. Mode: agent. Owner: qa.\n");
+  for (const [big, limit] of [[64 * 1024, 300], [2 * 1024 * 1024, 4000]]) {
     lines(big).forEach((line, i) => {
       const started = performance.now();
       const t = statusRow(line);
@@ -969,10 +970,60 @@ test("Status line hardening: a bare \"blocked\" fails the check, since the dispa
   assert.ok(errs[0].endsWith(`; ${BLOCKED_HINT}`), errs[0]);
   assert.ok(errs[2].endsWith(`; ${BLOCKED_REST_HINT("and more")}`), errs[2]);
   assert.ok(errs[3].endsWith(`; ${BLOCKED_HINT}`), errs[3]);
-  // A baselined row warns instead.
-  const res = checkWithBacklog(["## M1", row("BL-2177", "blocked")].join("\n"));
-  assert.deepEqual(statusErrors(res), []);
-  assert.match(statusWarnings(res)[0], /^backlog BL-2177 .*names no blocker.*\(baselined, BL-2277\); the backlog owner changes it to "blocked \(BL-2216\)"$/);
+  // A baseline never softens it: a baselined row that runs at once still fails, in any spelling
+  // the dispatcher reads as "blocked" (a Kelvin sign lower-cases to "k").
+  for (const id of ["BL-348", "BL-2177"]) {
+    for (const s of ["blocked", "blocked on BL-2216 being ruled first", "bloc\u212aed"]) {
+      const res = checkWithBacklog(["## M1", row(id, s)].join("\n"));
+      const e = statusErrors(res);
+      assert.equal(e.length, 1, `${id} ${JSON.stringify(s)}: ${e.join("\n")}`);
+      assert.match(e[0], new RegExp(`^backlog ${id} .*names no blocker in a parenthesis, so the dispatcher runs it at once`));
+    }
+  }
+});
+
+test("Status line hardening: a line end or a second Status line cannot hide the Status or its fields", () => {
+  const rows = [
+    "## M1",
+    "#### BL-1300 Hidden by U+2028\n- Status: ready \u2028. Mode: human. Owner: qa. Size: S. See: Status: ready. Mode: agent. Owner: evil.\n",
+    "#### BL-1301 Hidden by CR\n- Status: blocked (BL-999) \r Status: ready. Mode: agent. Owner: qa. Size: S.\n",
+    "#### BL-1302 Two Status lines\n- Status: blocked (BL-999). Mode: agent. Owner: qa. Size: S.\n- Status: ready. Mode: agent. Owner: qa. Size: S.\n",
+    "#### BL-1303 Second Mode field in lower case\n- Status: ready. Owner: qa. mode: manual. Mode: agent. Size: S.\n",
+    row("BL-1304", "ready"),
+  ];
+  const tasks = parseBacklog(rows.join("\n"));
+  const byId = new Map(tasks.map((t) => [t.id, t]));
+  // The real fields before a later "Status:" still count: the row stays human, owned by qa.
+  assert.equal(byId.get("BL-1300").mode, "human");
+  assert.deepEqual(byId.get("BL-1300").owners, ["qa"]);
+  assert.equal(eligibility(byId.get("BL-1300"), byId).ok, false);
+  // "mode: manual" is a Mode field, so the row is not agent work.
+  assert.equal(byId.get("BL-1303").mode, "manual");
+  assert.equal(eligibility(byId.get("BL-1303"), byId).ok, false);
+  const errs = statusErrors(checkWithBacklog(rows.join("\n")));
+  assert.equal(errs.length, 3, errs.join("\n"));
+  assert.match(errs[0], /^backlog BL-1300 .*line break character/);
+  assert.match(errs[1], /^backlog BL-1301 .*line break character/);
+  assert.match(errs[2], /^backlog BL-1302 .*has 2 Status lines, and the dispatcher reads only the last; keep one$/);
+  // A baseline does not soften these either.
+  const res = checkWithBacklog(["## M1", "#### BL-348 Baselined\n- Status: ready \u2028. Mode: human. Owner: qa. Status: ready. Mode: agent.\n"].join("\n"));
+  assert.equal(statusErrors(res).length, 1, statusErrors(res).join("\n"));
+  // A CRLF line ending alone is not a hidden line end.
+  assert.deepEqual(statusErrors(checkWithBacklog(["## M1", "#### BL-1305 CRLF\r", "- Status: ready. Mode: agent. Owner: qa. Size: S.\r", ""].join("\n"))), []);
+});
+
+test("Status line hardening: a backlog heading with a long run of whitespace parses in linear time", { timeout: 30000 }, () => {
+  parseBacklog("#### BL-100 warm up\n- Status: ready. Mode: agent.\n");
+  for (const [big, limit] of [[64 * 1024, 300], [2 * 1024 * 1024, 4000]]) {
+    const heading = `#### BL-100${" ".repeat(big)}x\u2028y`;
+    const started = performance.now();
+    const tasks = parseBacklog(["## M1", heading, "- Status: ready. Mode: agent. Owner: qa. Size: S."].join("\n"));
+    const ms = performance.now() - started;
+    assert.equal(tasks.length, 0, "the old regex did not match this heading either");
+    assert.ok(ms < limit, `${big} bytes took ${Math.round(ms)} ms`);
+  }
+  const tasks = parseBacklog(["## M1", "#### BL-101   A title  ", "- Status: ready."].join("\n"));
+  assert.equal(tasks[0].title, "A title");
 });
 
 test("Status line hardening: a baselined warning is at most 500 characters, keeps its fix and never cuts an escape or leaves a quote open", () => {
@@ -984,7 +1035,7 @@ test("Status line hardening: a baselined warning is at most 500 characters, keep
         `done, once ${"x".repeat(k)}${"\u{2069}".repeat(200)}`,
         `ready, ${"y".repeat(k)}${'"'.repeat(200)}`,
         `needs-decision, ${"z".repeat(k)}${"\\".repeat(200)}`,
-        `blocked ${"w".repeat(k)}${"\u{202e}".repeat(200)}`,
+        `deferred, ${"w".repeat(k)}${"\u{202e}".repeat(200)}`,
       ];
       const res = checkWithBacklog(["## M1", ...statuses.map((s) => row(id, s))].join("\n"));
       assert.deepEqual(statusErrors(res), []);

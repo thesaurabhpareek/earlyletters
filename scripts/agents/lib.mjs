@@ -73,13 +73,19 @@ export function parseBacklog(text) {
       section = line.replace(/^## /, "").trim();
       continue;
     }
-    const h = line.match(/^#### (BL-\d{3,4})\s+(.*)$/);
+    // (?=(\s+))\2 takes the whitespace atomically: /^#### (BL-\d{3,4})\s+(.*)$/ backtracked through a
+    // long run of it before a line end, which is quadratic (2.5 s for a 64 KB heading).
+    const h = line.match(/^#### (BL-\d{3,4})(?=(\s+))\2(.*)$/);
     if (h) {
       flush(i);
-      cur = { id: h[1], title: h[2].trim(), section, start: i, line: i + 1 };
+      cur = { id: h[1], title: h[3].trim(), section, start: i, line: i + 1 };
       continue;
     }
-    if (cur && /^- Status:/.test(line)) parseStatusLine(cur, line);
+    if (cur && /^- Status:/.test(line)) {
+      // The last Status line wins, as before; check.mjs fails a row with more than one.
+      cur.statusLines = (cur.statusLines ?? 0) + 1;
+      parseStatusLine(cur, line);
+    }
   }
   flush(lines.length);
   return tasks;
@@ -126,10 +132,14 @@ function parseStatusLine(task, line) {
   // line, as /Status:\s*(.+?)\.\s+(?:Mode:|Owner:|Milestone:|Depends on:|Size:|$)/ found it, and
   // without one to the first "." (/Status:\s*([^.]*)/). `fields` is where the value ends.
   const status = lazyMatch(body, "Status:", (e) => endsStatus(body, e));
+  const firstLabel = body.indexOf("Status:");
   let fields;
   if (status) {
     task.statusText = body.slice(status[0], status[1]).trim();
-    fields = status[1];
+    // A line end (CR, U+2028, U+2029) in the first Status value makes the match fall through to a
+    // later "Status:". Fields are then read from the first "Status:", so the real fields before
+    // the later one still count; check.mjs fails the row (statusHidden).
+    fields = status[2] === firstLabel ? status[1] : firstLabel + "Status:".length;
   } else {
     const at = body.indexOf("Status:");
     let start = at + "Status:".length;
@@ -140,12 +150,14 @@ function parseStatusLine(task, line) {
   }
   // `status` stays the first word ("partly" for "partly done"): the dispatcher, brief and rank
   // check compare it with single words. `statusValue` is the listed value, for check.mjs.
+  task.statusHidden = (status !== undefined && status[2] !== firstLabel) || /[\r\u2028\u2029]/.test(body.replace(/\r$/, ""));
   task.status = task.statusText.split(/[\s(]/)[0].toLowerCase();
   task.statusValue = statusValue(task.statusText);
   // Mode counts only as a field after the Status value: a "." and whitespace, then "Mode:". A
   // "Mode: agent" inside the Status is ignored, and a row runs only if every Mode field says agent,
   // so a second Mode field cannot make it runnable either.
-  const modes = fieldStarts(body, "Mode:", fields).map((at) => {
+  // The label is matched in any case, as /Mode:\s*(\w+)/i did, so "mode: manual" still counts.
+  const modes = fieldStarts(body, "Mode:", fields, true).map((at) => {
     const m = /\s*([a-z]+)/iy;
     m.lastIndex = at;
     return m.exec(body)?.[1].toLowerCase();
@@ -171,7 +183,8 @@ function parseStatusLine(task, line) {
 }
 
 /**
- * The first match of /<label>\s*(.+?)<end>/ in `s`, as [start, end) of the capture, where
+ * The first match of /<label>\s*(.+?)<end>/ in `s`, as [start, end) of the capture and the
+ * label's position, where
  * isEnd(e) says whether <end> matches at e and needs a non-space character there. Same result
  * as the regex, in linear time: the regex is quadratic on a long run of whitespace after the
  * label, or on many labels, with no <end> after them. Only labels at a position `at` accepts are
@@ -187,9 +200,9 @@ function lazyMatch(s, label, isEnd, at = () => true) {
     if (start < failedBefore) continue;
     // \s* takes all the whitespace; (.+?) then takes the fewest characters, none a line end.
     let e = start + 1;
-    for (; e < s.length && !isLineEnd(s, e); e++) if (isEnd(e)) return [start, e];
+    for (; e < s.length && !isLineEnd(s, e); e++) if (isEnd(e)) return [start, e, p];
     // \s* gives back one whitespace character, which (.+?) takes, when <end> matches right after.
-    if (start > q && start < s.length && !isLineEnd(s, start - 1) && isEnd(start)) return [start - 1, start];
+    if (start > q && start < s.length && !isLineEnd(s, start - 1) && isEnd(start)) return [start - 1, start, p];
     failedBefore = e;
   }
   return undefined;
@@ -203,10 +216,16 @@ function endsStatus(s, e) {
   return i > e + 1 && (i === s.length || STATUS_END_LABELS.some((l) => s.startsWith(l, i)));
 }
 
-/** Where the value of each `label` field after `from` starts: the label follows a "." and whitespace. */
-function fieldStarts(s, label, from) {
+/**
+ * Where the value of each `label` field after `from` starts: the label follows a "." and
+ * whitespace. With anyCase the label matches in any ASCII case.
+ */
+function fieldStarts(s, label, from, anyCase = false) {
   const out = [];
-  for (let p = s.indexOf(label, from); p >= 0; p = s.indexOf(label, p + label.length)) {
+  const re = new RegExp(label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), anyCase ? "gi" : "g");
+  re.lastIndex = Math.max(0, from);
+  for (let m = re.exec(s); m; m = re.exec(s)) {
+    const p = m.index;
     let j = p;
     while (j > from && isSpace(s, j - 1)) j--;
     if (j < p && j - 1 >= from && s[j - 1] === ".") out.push(p + label.length);
