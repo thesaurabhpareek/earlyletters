@@ -304,8 +304,21 @@ function firstWordAt(s) {
 // the dispatcher reads it: "&#45; Status:", "Size: S.<br>Mode: human", "<!-- -->". develop's
 // backlog has none outside code spans, and no character outside plain ASCII at all.
 const CODE_SPAN = /`[^`]*`/g;
-const RENDERS_DIFFERENTLY =
-  /&#\d|&#x[0-9a-f]|&[a-z][a-z0-9]{0,31};|&(?:nbsp|amp|lt|gt|quot|shy|copy|reg)(?![a-z0-9])|<!--|<\/?(?:br|p|li|ul|ol|div|hr|h[1-6]|tr|td|th|table|thead|tbody|pre|blockquote|details|summary|section|dl|dt|dd)(?![a-z0-9])/i;
+// Where single backticks may not pair the way CommonMark pairs code spans: an escaped backtick, a
+// run of two or more, or a backtick inside what could be a tag (a tag wins over a code span). On
+// such a line no span is exempt and the whole line is checked.
+const SPANS_UNCLEAR = /\\`|``|<[a-z/!?][^<>`]*`/i;
+// The HTML block tags of CommonMark (start conditions 1 and 6) and <br>: each starts a new line
+// or block, or hides text, when rendered.
+const BLOCK_TAGS =
+  "address|article|aside|base|basefont|blockquote|body|br|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|" +
+  "fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|" +
+  "menuitem|nav|noframes|ol|optgroup|option|p|param|pre|script|search|section|style|summary|table|tbody|td|textarea|" +
+  "tfoot|th|thead|title|tr|track|ul";
+const RENDERS_DIFFERENTLY = new RegExp(
+  `&#\\d|&#x[0-9a-f]|&[a-z][a-z0-9]{0,31};|&(?:nbsp|amp|lt|gt|quot|shy|copy|reg)(?![a-z0-9])|<!--|<\\/?(?:${BLOCK_TAGS})(?![a-z0-9])`,
+  "i",
+);
 /**
  * Whether a backlog line reads the same to a person and to the dispatcher (BL-2371): only tab
  * and printable ASCII, and none of the markup above outside code spans. A row with any other
@@ -314,7 +327,8 @@ const RENDERS_DIFFERENTLY =
  */
 export function plainRowLine(line) {
   const text = line.endsWith("\r") ? line.slice(0, -1) : line; // a CRLF line end is not a character
-  return /^[\t\x20-\x7e]*$/.test(text) && !RENDERS_DIFFERENTLY.test(text.replace(CODE_SPAN, ""));
+  if (!/^[\t\x20-\x7e]*$/.test(text)) return false;
+  return !RENDERS_DIFFERENTLY.test(SPANS_UNCLEAR.test(text) ? text : text.replace(CODE_SPAN, ""));
 }
 
 const ENTITY = /&#(\d{1,7});?|&#x([0-9a-f]{1,6});?|&([a-z][a-z0-9]{1,31});/gi;

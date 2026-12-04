@@ -1402,13 +1402,26 @@ test("BL-2371: a line a reader takes for a Status or Mode line but the parser ig
   assert.deepEqual(eligibility(byId.get("BL-399"), byId), { ok: true });
   assert.deepEqual(statusErrors(checkWithBacklog(backlog)), []);
   // Any other line that is not plain text holds a row that would run, and fails the check.
-  for (const [i, other] of ["- Caf\u00e9: notes", "- Size: S.<br>Mode: human", "- Size: S.<BR/>Status: blocked (founder)", "- Notes: x</li><li>Status: blocked", "- Owner: qa.<!-- hidden -->", "- See &#45; this", "- See &nbsp this", "- See &rarr; that", `${real}<br>**Status**: blocked (founder)`.replace(real, "- Notes: a"), "- [x] Status: blocked (founder)", "- [X] St\u0430tus: blocked", "- \u1d0d\u1d0f\u1d05\u1d07: human", "\ua4df\ua4f3\ua4d3\ua4f0: human", "- \ua731\u1d1b\u1d00\u1d1b\u1d1c\ua731: blocked"].entries()) {
+  for (const [i, other] of ["- Caf\u00e9: notes", "- Size: S.<br>Mode: human", "- Size: S.<BR/>Status: blocked (founder)", "- Notes: x</li><li>Status: blocked", "- Owner: qa.<!-- hidden -->", "- See &#45; this", "- See &nbsp this", "- See &rarr; that", `${real}<br>**Status**: blocked (founder)`.replace(real, "- Notes: a"), "- [x] Status: blocked (founder)", "- [X] St\u0430tus: blocked", "- \u1d0d\u1d0f\u1d05\u1d07: human", "\ua4df\ua4f3\ua4d3\ua4f0: human", "- \ua731\u1d1b\u1d00\u1d1b\u1d1c\ua731: blocked",
+    // Backticks that do not pair as code spans, so the markup between them renders.
+    "- Notes: see \\`<br>- Mode: human `", "- Notes: see ```x<br>- Mode: human `", "<a title=\"`\"><br>- Mode: human <a title=\"`\">",
+    "- Note: x.<span title='`'></span><br><span title='`'></span>Status: blocked (needs founder).", "- Notes: `` x `<br>``Status: blocked ``",
+    // Other HTML block tags.
+    "- Note: x<figure>Status: blocked (needs founder).</figure>", "- Note: x<figcaption>Mode: human</figcaption>", "- Note: <style>x</style>", "- Note: <script>x</script>"].entries()) {
     const id = `BL-${380 + i}`;
     const text = ["## M1", `#### ${id} A row`, real, other, ""].join("\n");
     const m = new Map(parseBacklog(text).map((t) => [t.id, t]));
     assert.equal(eligibility(m.get(id), m).ok, false, other);
     assert.equal(statusErrors(checkWithBacklog(text)).length, 1, other);
   }
+  // Code spans stay exempt where backticks pair plainly, as on develop.
+  const spans = ["## M1", "#### BL-393 A row", real, "- Notes: `<br>`, `&nbsp;`, `<!-- founder -->` and `<name>` in code", ""].join("\n");
+  const sm = new Map(parseBacklog(spans).map((t) => [t.id, t]));
+  assert.deepEqual(eligibility(sm.get("BL-393"), sm), { ok: true });
+  assert.deepEqual(statusErrors(checkWithBacklog(spans)), []);
+  // Two such lines are counted, and the message says so.
+  const two = ["## M1", "#### BL-394 A row", real, "- a<br>b", "- c<br>d", ""].join("\n");
+  assert.match(statusErrors(checkWithBacklog(two))[0], /has 2 lines that are not plain text/);
   // So does the heading.
   const head = ["## M1", "#### BL-392 A row<br>Status: blocked (founder)", real, ""].join("\n");
   const hm = new Map(parseBacklog(head).map((t) => [t.id, t]));
@@ -1509,7 +1522,7 @@ test("BL-2371: on the develop backlog no row reads differently, and every new ch
   }
   const big = 2 * 1024 * 1024;
   const start = Date.now();
-  const huge = parseBacklog(["## M1", "#### BL-100 A", `- Status: blocked (BL-101) ${"(".repeat(big)}`, `- ${"*".repeat(big)}Status: x`, `${" ".repeat(40)}${":".repeat(big)}`, `${"- ".repeat(big)}Mode: human`, `- ${"&#".repeat(big)}`, `- St${"&#97;".repeat(big)}`, `${"<!--".repeat(big / 4)}`, `${"](".repeat(big / 2)}`, `${"< a".repeat(big / 3)}`, `${"\u2022".repeat(big)}Status: x`, `- Mode${"\u2022".repeat(big)}human`, `<!--${"x".repeat(big)}`, `<a${"x".repeat(big)}>Status`, `[x](${"y".repeat(big)}`, `${"\u200b".repeat(big)}Status`, `${"1.".repeat(big / 2)} Status`, ""].join("\n"));
+  const huge = parseBacklog(["## M1", "#### BL-100 A", `- Status: blocked (BL-101) ${"(".repeat(big)}`, `- ${"*".repeat(big)}Status: x`, `${" ".repeat(40)}${":".repeat(big)}`, `${"- ".repeat(big)}Mode: human`, `- ${"&#".repeat(big)}`, `- St${"&#97;".repeat(big)}`, `${"<!--".repeat(big / 4)}`, `${"](".repeat(big / 2)}`, `${"< a".repeat(big / 3)}`, `${"\u2022".repeat(big)}Status: x`, `- Mode${"\u2022".repeat(big)}human`, `<!--${"x".repeat(big)}`, `<a${"x".repeat(big)}>Status`, `[x](${"y".repeat(big)}`, `${"\u200b".repeat(big)}Status`, `${"1.".repeat(big / 2)} Status`, `- ${"<a`".repeat(big / 3)}`, `- ${"\\`".repeat(big / 2)}<br>`, `- ${"`<br>".repeat(big / 5)}`, ""].join("\n"));
   assert.deepEqual(huge[0].blockers, ["BL-101"]);
   assert.ok(huge[0].modeLines.includes("human"), String(huge[0].modeLines));
   assert.ok(huge[0].statusLookalikes >= 3, String(huge[0].statusLookalikes));

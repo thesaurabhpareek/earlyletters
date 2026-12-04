@@ -115,7 +115,7 @@ export function checkStatuses(tasks, baseline = STATUS_BASELINE) {
     // show a reader a field the dispatcher never reads ("Size: S.<br>Mode: human", a small-capital
     // "Mode"). The dispatcher holds the row, so it fails, baselined or not (BL-2371).
     if (t.rowUnplain && (RUNS.has(t.status) || COUNTS_DONE.has(t.status))) {
-      errors.push(clip(`${where}: has ${t.rowUnplain === 1 ? "a line" : `${t.rowUnplain} lines`} that is not plain text (a character outside plain ASCII, or outside code spans an HTML entity, comment or line-breaking tag), so a reader can see a field the dispatcher does not; write the row in plain ASCII markdown`));
+      errors.push(clip(`${where}: has ${t.rowUnplain === 1 ? "a line that is" : `${t.rowUnplain} lines that are`} not plain text (a character outside plain ASCII, or outside code spans an HTML entity, comment or line-breaking tag), so a reader can see a field the dispatcher does not; write the row in plain ASCII markdown`));
       continue;
     }
     if (t.statusValue) {
