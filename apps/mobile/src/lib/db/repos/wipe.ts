@@ -25,14 +25,15 @@ import type { SqlDb, SqlParam } from '../sql';
 import { forgetDraftFromName } from './drafts';
 import { SIGN_AS_DRAFT_SETTING } from '../../capture/sign-as-other.logic';
 import { dropSearchIndex, reconcileSearch, SEARCH_TABLE } from '../../find/lifecycle';
+import { BOOK_DELETED_PREFIX, bookDeletedSql, bookNotDeletedSql } from './book-deleted';
 
-export const BOOK_DELETED_PREFIX = 'book.deletedAt.';
+export { BOOK_DELETED_PREFIX };
 export const BOOK_ERASING_PREFIX = 'book.erasing.';
 export const ERASE_EVERYTHING_SETTING = 'erase.everything.pending';
 export const ERASE_EVERYTHING_SCOPE = 'erase.everything.scope';
 
-/** SQL test for "this book is deleted", for a query that names the book `c` (children.ts LISTED). */
-export const BOOK_NOT_DELETED_SQL = `NOT EXISTS (SELECT 1 FROM settings s WHERE s.key = '${BOOK_DELETED_PREFIX}' || c.id)`;
+/** SQL test that the book is not deleted, for a query that names the book `c` (children.ts LISTED; book-deleted.ts). */
+export const BOOK_NOT_DELETED_SQL = bookNotDeletedSql('c.id');
 
 /**
  * Erase this phone only (F17-REQ-026, BL-559): how many things this phone holds that the account on the server does not,
@@ -73,7 +74,7 @@ export interface DeletedBook {
 }
 
 export function isDeleted({ db }: RepoContext, id: string): boolean {
-  return db.get<{ n: number }>('SELECT 1 AS n FROM settings WHERE key = ?', BOOK_DELETED_PREFIX + id) !== null;
+  return db.get<{ n: number }>(`SELECT 1 AS n WHERE ${bookDeletedSql('?')}`, id) !== null;
 }
 
 /** Marks a book deleted. False when there is no such book or it is already deleted. */

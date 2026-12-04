@@ -12,7 +12,7 @@
  * its held drafts. It leaves the phone only if the person restores it (`claimRestoredBook`); otherwise the 30-day purge
  * or Erase now removes it from the phone, and it never reached the server.
  */
-import { BOOK_DELETED_PREFIX } from '../db/repos/wipe';
+import { bookNotDeletedSql as notDeleted } from '../db/repos/book-deleted';
 import type { SqlDb } from '../db/sql';
 import {
   SYNC_SETTING,
@@ -36,9 +36,6 @@ export class AccountMismatchError extends Error {
     this.name = 'AccountMismatchError';
   }
 }
-
-/** SQL test that the book named by `col` is not in Recently deleted on this phone (wipe.ts BOOK_NOT_DELETED_SQL, by column). */
-const notDeleted = (col: string) => `NOT EXISTS (SELECT 1 FROM settings s WHERE s.key = '${BOOK_DELETED_PREFIX}' || ${col})`;
 
 const UUID7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const FIRST_RUN_MAX = 6;
