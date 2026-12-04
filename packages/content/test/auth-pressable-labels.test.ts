@@ -45,7 +45,8 @@ describe('[CDesO-63] every authCopy label on a pressable control is held to the 
     expect(SCREENS.map((f) => f.file)).toContain('apps/mobile/src/app/settings/account.tsx');
     // The four pressable Account rows CDesO-63 found on no list, and two that already were: if the scan stops seeing
     // them, it has stopped working, and this fails before the list can quietly fall behind.
-    for (const key of ['account.finishSetup', 'account.passkeyFallbackName', 'account.addPasskey', 'account.signOutOthers', 'account.signOut', 'account.signIn']) {
+    // The region-refused screen's quiet Buttons are action objects passed to StateScreen (Review B on #2256, M3).
+    for (const key of ['account.finishSetup', 'account.passkeyFallbackName', 'account.addPasskey', 'account.signOutOthers', 'account.signOut', 'account.signIn', 'region.terms', 'region.contact']) {
       expect([...KEYS], key).toContain(key);
     }
   });
@@ -113,5 +114,61 @@ describe('[CDesO-63] every authCopy label on a pressable control is held to the 
       'const C = () => <ListRow title="Literal" value={copyA.account.sync["on"]} onPress={go} />;',
     ].join('\n');
     expect(pressableAuthKeys(source, 'x.tsx').map((s) => s.key)).toEqual(['sheet.busy', 'code.verify', 'email.send', 'consent.terms.termsLink', 'account.sync.on']);
+  });
+
+  it('[CDesO-63] reads the labels wrappers draw on a Button: StateScreen action objects, closeLabel, AgeAnswers, a ternary held in a const', () => {
+    const source = [
+      "import { authCopy } from '@/lib/auth/copy';",
+      'const t = authCopy.region;',
+      'function A({ more, busy }: { more: boolean; busy: boolean }) {',
+      '  const held = [{ label: t.held, onPress: go }, ...(more ? [{ label: t.spread, onPress: go }] : [])];',
+      '  const pick = busy ? authCopy.code.busy : authCopy.code.idle;',
+      '  return (<>',
+      '    <StateScreen kind="error" title="x" primary={{ label: t.primary, onPress: go }} quiet={[{ label: t.quiet, onPress: go }, { label: other.text, onPress: go }]} />',
+      '    <StateScreenView kind="empty" title="x" primary={busy ? { label: t.either, onPress: go } : undefined} quiet={held} />',
+      '    <InlineState kind="error" title="x" quiet={more && [{ label: t.inline, onPress: go }]} />',
+      '    <SheetFrame closeLabel={authCopy.sheet.later}>x</SheetFrame>',
+      '    <AgeAnswers adult={null} onChoose={go} label={authCopy.consent.age.body} yes={authCopy.consent.age.yes} no={authCopy.consent.age.no} />',
+      '    <Button label={pick} onPress={go} />',
+      '  </>);',
+      '}',
+    ].join('\n');
+    expect(pressableAuthKeys(source, 'x.tsx').map((s) => `${s.tag}: ${s.key}`)).toEqual([
+      'StateScreen primary: region.primary',
+      'StateScreen quiet: region.quiet',
+      'StateScreenView primary: region.either',
+      'StateScreenView quiet: region.held',
+      'StateScreenView quiet: region.spread',
+      'InlineState quiet: region.inline',
+      'SheetFrame: sheet.later',
+      'AgeAnswers: consent.age.yes',
+      'AgeAnswers: consent.age.no',
+      'Button: code.busy',
+      'Button: code.idle',
+    ]);
+  });
+
+  it('[CDesO-63] a label that reads authCopy in a form the scan cannot resolve fails with its file and line', () => {
+    const source = [
+      "import { authCopy } from '@/lib/auth/copy';",
+      'const a = authCopy.account;',
+      'export function Page({ n }: { n: number }) {',
+      '  const shout = a.signOut.toUpperCase();',
+      '  return (<>',
+      '    <Button label={`${a.signIn} now`} onPress={go} />',
+      '    <Button label={shout} onPress={go} />',
+      '    <StateScreen kind="error" title="x" quiet={actionsFor(a)} />',
+      '    <Button label={n > 1 ? a.signOut : other.text} onPress={go} />',
+      '  </>);',
+      '}',
+    ].join('\n');
+    const sites = pressableAuthKeys(source, 'odd.tsx');
+    expect(pressableProblems(sites, authCopy, LISTED, AUTH.vars)).toEqual([
+      'odd.tsx:6 <Button> reads authCopy in a form the scan cannot resolve: `${a.signIn} now`',
+      'odd.tsx:7 <Button> reads authCopy in a form the scan cannot resolve: shout',
+      'odd.tsx:8 <StateScreen quiet> reads authCopy in a form the scan cannot resolve: actionsFor(a)',
+    ]);
+    // The branch it can read is still checked; the one that reads no authCopy is not this rule's.
+    expect(sites.filter((s) => s.unresolved === undefined).map((s) => s.key)).toEqual(['account.signOut']);
   });
 });
