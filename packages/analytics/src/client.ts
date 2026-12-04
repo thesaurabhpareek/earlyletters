@@ -109,6 +109,8 @@ export interface Analytics {
   queueLength(): number;
   /** Current and retired ids the server can forget, each once, for the account-deletion request (PRD-REQ-018, BL-2239). */
   analyticsIds(): string[];
+  /** Whether this phone stores any id at all, forgettable or not (BL-2288): deletion wipes them when none is forgettable. */
+  holdsAnalyticsIds(): Promise<boolean>;
   /** After deletion is requested upstream: forget all ids locally. */
   forgetIds(): Promise<void>;
   /** Forget only these ids locally (the ones the server acknowledged); the rest stay for a retry. */
@@ -317,6 +319,7 @@ export function createAnalytics(options: AnalyticsOptions): Analytics {
     flush,
     queueLength: () => queue.length,
     analyticsIds: () => store.allIds(),
+    holdsAnalyticsIds: () => store.holdsIds(),
     forgetIds: () => store.forgetAllIds(),
     forgetSomeIds: (ids) => store.forgetSomeIds(ids),
     violationCounts: () => ({ ...counts }),

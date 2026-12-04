@@ -202,6 +202,11 @@ export function analyticsIdsForDeletion(): string[] {
   return analytics.analyticsIds();
 }
 
+/** Whether this phone stores any analytics id at all, forgettable or not (BL-2288). */
+export function analyticsHoldsIds(): Promise<boolean> {
+  return analytics.holdsAnalyticsIds();
+}
+
 /** After the deletion request is accepted upstream. */
 export async function forgetAnalyticsIds(): Promise<void> {
   await analytics.forgetIds();

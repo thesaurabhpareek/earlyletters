@@ -249,6 +249,26 @@ export class ConsentStore {
     return cleanRetiredIds([...(this.snap.id ? [this.snap.id] : []), ...this.snap.retired]).ids;
   }
 
+  /**
+   * True when storage holds any id entry, current or retired, whether or not the server could forget it (BL-2288).
+   * Read from storage too, not only from memory: after a no `load` keeps a stored current id out of memory, and it keeps
+   * any string. Account deletion asks this when `allIds()` is empty, so a phone whose ids are all malformed is still wiped.
+   */
+  async holdsIds(): Promise<boolean> {
+    await this.idWrite.catch(() => undefined);
+    if (this.snap.id || this.snap.retired.length) return true;
+    if (await this.storage.get(STORAGE_KEYS.id)) return true;
+    const raw = await this.storage.get(STORAGE_KEYS.retired);
+    if (!raw) return false;
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      return !Array.isArray(parsed) || parsed.length > 0;
+    } catch {
+      // A damaged row is still something stored under the ids' key.
+      return true;
+    }
+  }
+
   async load(): Promise<ConsentSnapshot> {
     const raw = await this.storage.get(STORAGE_KEYS.consent);
     const status: ConsentStatus = raw === 'granted' || raw === 'denied' ? raw : 'unknown';

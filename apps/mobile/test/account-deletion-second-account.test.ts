@@ -38,6 +38,7 @@ vi.mock('@/lib/billing', () => ({ usePlan: () => ({ details: { status: 'none' } 
 vi.mock('@/lib/analytics', () => ({
   analytics: { track: () => undefined },
   analyticsIdsForDeletion: () => [],
+  analyticsHoldsIds: () => Promise.resolve(false),
   forgetAnalyticsIds: () => undefined,
   forgetAnalyticsIdsSome: () => undefined,
   withdrawAnalytics: () => Promise.resolve(),
