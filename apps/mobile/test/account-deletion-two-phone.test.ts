@@ -112,7 +112,7 @@ function writeLetter(p: Phone, childId: string, text: string): string {
 }
 
 /** What the person's own request does to the server, as the screen's Delete account press does (api.ts requestDeletion). */
-const requestDeletion = async (uid: string) => (await server.userSql(uid, `select * from public.request_account_deletion('ios', false)`)).rows[0] as { request_id: string; scheduled_for: string };
+const requestDeletion = async (uid: string) => (await server.userSql(uid, `select * from public.request_account_deletion('ios', false)`, [], { fresh: true })).rows[0] as { request_id: string; scheduled_for: string };
 const cancelDeletion = async (uid: string) => (await server.userSql(uid, `select public.cancel_account_deletion() as ok`)).rows[0].ok as boolean;
 const openStatus = async (uid: string) => (await server.userSql(uid, `select id, status, scheduled_for from deletion_requests where kind = 'account' and status in ('scheduled', 'held', 'executing')`)).rows;
 const bookDeletedAt = async (id: string) => (await server.sys('select deleted_at from children where id = $1', [id])).rows[0].deleted_at as string | null;

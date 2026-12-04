@@ -119,8 +119,10 @@ export async function createDb(files, options = {}) {
       await db.exec('reset role');
       await db.query(`insert into auth.sessions (id, user_id) values ($1, $2)`, [session, uid]);
     }
-    await signIn(uid, !!opts.anonymous, session);
-    try { return await db.query(sql, params); } finally {
+    try {
+      await signIn(uid, !!opts.anonymous, session);
+      return await db.query(sql, params);
+    } finally {
       await signOut();
       if (session) await db.query(`delete from auth.sessions where id = $1`, [session]);
     }

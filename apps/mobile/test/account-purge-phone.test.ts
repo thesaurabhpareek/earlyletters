@@ -176,7 +176,7 @@ describe('After the day-30 account purge: what the phone hears, and what it does
   });
 
   it('[what.onThisPhone] after the request the next pull moves both letters to Recently deleted on both phones; the closed book leaves the list', async () => {
-    requestId = (await server.userSql(MAMA, `select * from public.request_account_deletion('ios', false)`)).rows[0].request_id as string;
+    requestId = (await server.userSql(MAMA, `select * from public.request_account_deletion('ios', false)`, [], { fresh: true })).rows[0].request_id as string;
     await first.sync();
     await second.sync();
     for (const p of [first, second]) {

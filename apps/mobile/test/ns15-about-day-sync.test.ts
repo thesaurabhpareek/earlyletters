@@ -200,7 +200,7 @@ describe('NS-15 across phones and on the server (protocol v1)', () => {
     await mama.sync();
     expect((await server.sys('select occurred_on::text as d from held_drafts where id = $1', [held.id])).rows[0]?.d).toBe('2026-07-04');
 
-    const requestId = (await server.userSql(MAMA, `select * from public.request_account_deletion('ios', false)`)).rows[0].request_id as string;
+    const requestId = (await server.userSql(MAMA, `select * from public.request_account_deletion('ios', false)`, [], { fresh: true })).rows[0].request_id as string;
     await server.sys(`update deletion_requests set status = 'executing', executing_at = now() where id = $1`, [requestId]);
     await server.sys('select public.prepare_account_purge($1)', [requestId]);
     await server.sys('delete from auth.users where id = $1', [MAMA]);
