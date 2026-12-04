@@ -31,6 +31,7 @@ vi.mock('expo-router', () => ({
   usePathname: () => '/onboarding',
   useIsFocused: () => true,
 }));
+vi.mock('phosphor-react-native/src/icons/Eye', () => ({ EyeIcon: () => null }));
 vi.mock('phosphor-react-native/src/icons/LockSimple', () => ({ LockSimpleIcon: () => null }));
 vi.mock('phosphor-react-native/src/icons/Microphone', () => ({ MicrophoneIcon: () => null }));
 vi.mock('phosphor-react-native/src/icons/Plus', () => ({ PlusIcon: () => null }));

@@ -29,9 +29,9 @@
  * joining brings a book to this phone, first run is over and the person lands on the Book, never on Tonight.
  */
 import { router, usePathname, type Href } from 'expo-router';
+import { EyeIcon } from 'phosphor-react-native/src/icons/Eye';
 import { LockSimpleIcon } from 'phosphor-react-native/src/icons/LockSimple';
 import { MicrophoneIcon } from 'phosphor-react-native/src/icons/Microphone';
-import { PencilSimpleLineIcon } from 'phosphor-react-native/src/icons/PencilSimpleLine';
 import { PlusIcon } from 'phosphor-react-native/src/icons/Plus';
 import { WarningCircleIcon } from 'phosphor-react-native/src/icons/WarningCircle';
 import { XIcon } from 'phosphor-react-native/src/icons/X';
@@ -478,10 +478,12 @@ function FirstRunSteps({ localStartChosen: chosenOnOutage = false, onPastWelcome
                      * icon size); before, the first was body type and the other two muted callout, so two read as fine
                      * print. The words are unchanged. The first row stays straight after the title, in the layout and in
                      * VoiceOver order, because the title and that line together are the sentence the founder signed off.
-                     * Its icon is the pencil with a line, the app's mark for changed words on a letter.
+                     * Its icon is the eye, for "every word we change is marked": you can see each change. Not a pencil,
+                     * which in this app marks typed words and the parent's own edits, and beside "we never write for you"
+                     * could read as the app writing.
                      */}
                     <View className="gap-4">
-                      <IconRow icon={PencilSimpleLineIcon} text={o.promise.body2} />
+                      <IconRow icon={EyeIcon} text={o.promise.body2} />
                       <IconRow icon={MicrophoneIcon} text={fill(o.promise.recordingBody, { child: o.childFallback })} />
                       <IconRow icon={LockSimpleIcon} text={o.promise.privateNote} />
                     </View>

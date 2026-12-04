@@ -58,16 +58,16 @@ describe('[BL-424] the promise screen: three promises of equal weight', () => {
     expect(findings(SRC)).toEqual([]);
   });
 
-  it('each row has its own icon, and the first is the pencil with a line', () => {
+  it('each row has its own icon, and the first is the eye', () => {
     const block = code(SRC).slice(code(SRC).indexOf("step === 'promise' &&"), code(SRC).indexOf("step === 'child' &&"));
     const icons = [...block.matchAll(/<IconRow icon=\{(\w+)\}/g)].map((m) => m[1]);
-    expect(icons).toEqual(['PencilSimpleLineIcon', 'MicrophoneIcon', 'LockSimpleIcon']);
-    expect(SRC).toMatch(/import \{ PencilSimpleLineIcon \} from 'phosphor-react-native\/src\/icons\/PencilSimpleLine';/);
+    expect(icons).toEqual(['EyeIcon', 'MicrophoneIcon', 'LockSimpleIcon']);
+    expect(SRC).toMatch(/import \{ EyeIcon \} from 'phosphor-react-native\/src\/icons\/Eye';/);
   });
 
   it('mutants: the old layout and each way back to unequal weight are caught', () => {
     const old = SRC.replace(
-      /<View className="gap-4">\s*<IconRow icon=\{PencilSimpleLineIcon\} text=\{o\.promise\.body2\} \/>/,
+      /<View className="gap-4">\s*<IconRow icon=\{EyeIcon\} text=\{o\.promise\.body2\} \/>/,
       '<Text variant="body">{o.promise.body2}</Text>\n<View className="gap-4">',
     );
     expect(old).not.toBe(SRC);
@@ -81,9 +81,9 @@ describe('[BL-424] the promise screen: three promises of equal weight', () => {
     expect(moved).not.toBe(SRC);
     expect(findings(moved)).not.toEqual([]);
     // body2 moved below the recording row.
-    const swapped = SRC.replace('<IconRow icon={PencilSimpleLineIcon} text={o.promise.body2} />', '@@').replace(
+    const swapped = SRC.replace('<IconRow icon={EyeIcon} text={o.promise.body2} />', '@@').replace(
       '<IconRow icon={MicrophoneIcon} text={fill(o.promise.recordingBody, { child: o.childFallback })} />',
-      '<IconRow icon={MicrophoneIcon} text={fill(o.promise.recordingBody, { child: o.childFallback })} />\n<IconRow icon={PencilSimpleLineIcon} text={o.promise.body2} />',
+      '<IconRow icon={MicrophoneIcon} text={fill(o.promise.recordingBody, { child: o.childFallback })} />\n<IconRow icon={EyeIcon} text={o.promise.body2} />',
     ).replace('@@', '');
     expect(findings(swapped)).not.toEqual([]);
     // A different icon size inside the helper.
