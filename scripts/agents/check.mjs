@@ -35,8 +35,10 @@ export const STATUS_BASELINE = new Map([
  * value with punctuation glued to it ("ready, once X", "done;", "blocked:", "done/x", a zero-width
  * space) reads as "ready," or "done;" and matches nothing either: that fails too, and the message
  * says what to write (hint). For "partly done" the dispatcher reads "partly", its first word, which
- * is right. Every field copied from the backlog into a message goes through echo(): printable ASCII,
- * at most ECHO_MAX characters.
+ * is right. A "blocked" with no parenthesis naming the rows it waits on has no blockers, so the
+ * dispatcher runs it at once: that fails too. Every field copied from the backlog into a message
+ * goes through echo(): printable ASCII, at most ECHO_MAX characters; a whole message, error or
+ * baselined warning, is at most MESSAGE_MAX (clip).
  */
 export function checkStatuses(tasks, baseline = STATUS_BASELINE) {
   const errors = [];
@@ -47,15 +49,26 @@ export function checkStatuses(tasks, baseline = STATUS_BASELINE) {
     if (t.statusText === undefined) continue; // no Status line at all: not this check's concern
     const where = `backlog ${t.id} (docs/BACKLOG.md line ${t.line})`;
     const fix = baseline.get(t.id);
+    // A baselined row warns, with its fix after the message. The message is cut to fit first, so
+    // the fix is never cut off; error or warning, a message is at most MESSAGE_MAX characters.
+    const report = (msg) => {
+      if (!fix) return errors.push(clip(`${where}: ${msg}`));
+      const tail = ` (baselined, BL-2277); the backlog owner changes it to ${fix}`;
+      warnings.push(clip(`${where}: ${clip(msg, MESSAGE_MAX - where.length - 2 - tail.length)}${tail}`));
+    };
     if (t.statusValue) {
       const first = t.statusValue.split(" ")[0];
       if (t.status === first) {
+        // "blocked" with no "(...)" has no blockers, so the dispatcher runs it at once. One whose
+        // parenthesis names anything but backlog ids never runs (lib.mjs blockers null): it passes.
+        if (first === "blocked" && Array.isArray(t.blockers) && !t.blockers.length) {
+          report(`Status "${echo(t.statusText)}" names no blocker in a parenthesis, so the dispatcher runs it at once; ${hint(t.statusText, "blocked")}`);
+          continue;
+        }
         if (fix) warnings.push(`${where}: baseline entry no longer needed, its status "${t.statusValue}" is listed; delete ${t.id} from STATUS_BASELINE in scripts/agents/check.mjs`);
         continue;
       }
-      const msg = `Status "${echo(t.statusText)}" reads as "${echo(t.status, WORD_MAX)}" to the dispatcher, ${CONSEQUENCE[first] ?? `which does not read it as "${t.statusValue}"`}; ${hint(t.statusText, t.statusValue)}`;
-      if (fix) warnings.push(`${where}: ${msg} (baselined, BL-2277); the backlog owner changes it to ${fix}`);
-      else errors.push(`${where}: ${msg}`);
+      report(`Status "${echo(t.statusText)}" reads as "${echo(t.status, WORD_MAX)}" to the dispatcher, ${CONSEQUENCE[first] ?? `which does not read it as "${t.statusValue}"`}; ${hint(t.statusText, t.statusValue)}`);
       continue;
     }
     // Up to three words before any parenthesis or punctuation: "decided", "next", "in review".
@@ -63,8 +76,8 @@ export function checkStatuses(tasks, baseline = STATUS_BASELINE) {
     // shows as its escape, not as the ASCII letter toLowerCase turns it into.
     const raw = t.statusText.match(/^[^(,.;:]*/)[0].trim().split(/\s+/).slice(0, 3).join(" ");
     const word = echo(raw, WORD_MAX).toLowerCase() || "(empty)";
-    if (fix) warnings.push(`${where}: status "${word}" is not a listed status value (baselined, BL-2277); the backlog owner changes it to ${fix}`);
-    else errors.push(`${where}: status "${word}" is not a listed status value; start the Status line with one of: ${STATUS_VALUES.join(", ")} (docs/BACKLOG.md header, ADR 0011)`);
+    if (fix) report(`status "${word}" is not a listed status value`);
+    else report(`status "${word}" is not a listed status value; start the Status line with one of: ${STATUS_VALUES.join(", ")} (docs/BACKLOG.md header, ADR 0011)`);
   }
   for (const id of baseline.keys()) {
     if (!ids.has(id)) warnings.push(`backlog ${id}: baseline entry no longer needed, the row is not in docs/BACKLOG.md; delete it from STATUS_BASELINE in scripts/agents/check.mjs`);
@@ -156,6 +169,23 @@ function hint(statusText, value) {
 const ECHO_MAX = 120;
 const WORD_MAX = 40;
 const REST_MAX = 80;
+// Longest status message, error or warning (checkStatuses).
+const MESSAGE_MAX = 500;
+
+/**
+ * A message built from echo()ed text, cut to `max` characters with "..." when longer. Every
+ * backslash in it starts a six-character escape such as "\u0022" (visible), and every bare double
+ * quote is the message's own: the cut never ends inside an escape and never leaves a quote open,
+ * so a reader cannot take the rest of the line for a quoted option.
+ */
+export function clip(s, max = MESSAGE_MAX) {
+  if (s.length <= max) return s;
+  let out = s.slice(0, Math.max(0, max - 3));
+  const slash = out.lastIndexOf("\\");
+  if (slash >= 0 && slash > out.length - 6) out = out.slice(0, slash);
+  if (out.split('"').length % 2 === 0) out = out.slice(0, out.lastIndexOf('"'));
+  return `${out.trimEnd()}...`;
+}
 
 /**
  * Backlog text as a message shows it: printable ASCII only (visible), cut to `max` with "...".

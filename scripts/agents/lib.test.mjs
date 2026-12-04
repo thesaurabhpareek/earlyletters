@@ -436,7 +436,9 @@ test("BL-2277: every listed Status value passes, as written in the BACKLOG.md he
   let n = 900;
   for (const v of listed) {
     // Punctuation glued to the value ("ready, and more") fails instead: see the first-word test below.
-    for (const s of [v, `${v} (BL-001)`, `${v} and more`, v[0].toUpperCase() + v.slice(1)]) rows.push(row(`BL-${n++}`, s));
+    // So does a "blocked" with no parenthesis, which the dispatcher runs at once: see the bare-blocked test.
+    const forms = v === "blocked" ? [`${v} (BL-001)`, `${v} (Apple review)`, "Blocked (BL-001) and more"] : [v, `${v} (BL-001)`, `${v} and more`, v[0].toUpperCase() + v.slice(1)];
+    for (const s of forms) rows.push(row(`BL-${n++}`, s));
   }
   rows.push(row(`BL-${n++}`, "blocked (BL-1)"), row(`BL-${n++}`, "partly done (PR #1 merged; left: the website)"), row(`BL-${n++}`, "partly  done (two spaces)"));
   const good = checkWithBacklog(rows.join("\n"));
@@ -794,4 +796,220 @@ test("BL-2277: an unlisted status is escaped before it is lower-cased, so a Kelv
   assert.match(errs[0], /status "bloc\\u212aed" is not a listed status value/);
   assert.doesNotMatch(errs[0], /status "blocked"/);
   assert.match(errs[1], /status "decided" is not a listed status value/);
+});
+
+// ---------- Status line hardening: linear parsing, fields read only as fields ----------
+
+// lib.mjs's Status line regexes before they were replaced, as an oracle on short lines. They give
+// the same results as the hand parsing but are quadratic on long runs of "(" or whitespace.
+const OLD_STATUS_RE = /Status:\s*(.+?)\.\s+(?:Mode:|Owner:|Milestone:|Depends on:|Size:|$)/d;
+function oldStatusLine(line) {
+  const body = line.replace(/^- /, "");
+  const status = body.match(OLD_STATUS_RE);
+  const statusText = status ? status[1].trim() : (body.match(/Status:\s*([^.]*)/)?.[1] ?? "").trim();
+  const paren = statusText.match(/\(([^)]*)\)/);
+  let blockers = [];
+  if (statusText.split(/[\s(]/)[0].toLowerCase() === "blocked" && paren) {
+    const ids = [...paren[1].matchAll(/\bBL-\d{3,4}\b/g)].map((m) => m[0]);
+    blockers = ids.length && paren[1].replace(/\bBL-\d{3,4}\b/g, "").replace(/[\s,;&]|and/g, "") === "" ? ids : null;
+  }
+  const mode = body.match(/Mode:\s*([a-z]+)/i);
+  const owner = body.match(/Owner:\s*(.+?)\.(?:\s|$)/);
+  const dep = body.match(/Depends on:\s*([^.]+)\./);
+  return {
+    statusText,
+    // Where the Status value ends: the "." after it, or the first "." with no field label after it.
+    statusEnd: status ? status.indices[1][1] : body.indexOf("."),
+    blockers,
+    mode: mode ? mode[1].toLowerCase() : undefined,
+    owners: owner ? owner[1].replace(/\s*\([^)]*\)/g, "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean) : [],
+    dependsOn: dep ? [...dep[1].matchAll(/\bBL-\d{3,4}\b/g)].map((m) => m[0]) : [],
+  };
+}
+const statusRow = (line) => parseBacklog(`#### BL-001 t\n${line}`)[0];
+
+// The old reading of Mode or Owner, when the line has that label once, after the Status value and
+// after a "." and whitespace: the one case where the old first-match-anywhere reading is the field.
+function oneField(line, label, statusEnd) {
+  const body = line.replace(/^- /, "");
+  const at = body.indexOf(label);
+  return statusEnd >= 0 && at > statusEnd && at === body.lastIndexOf(label) && /\.\s+$/.test(body.slice(statusEnd, at));
+}
+
+test("Status line hardening: on the develop backlog every Status line parses as the old regexes read it", () => {
+  const lines = readFileSync(join(ROOT, "docs", "BACKLOG.md"), "utf8").split("\n").filter((l) => /^- Status:/.test(l));
+  assert.ok(lines.length > 1000, `${lines.length} Status lines`);
+  let fields = 0;
+  for (const line of lines) {
+    const old = oldStatusLine(line);
+    const t = statusRow(line);
+    const what = line.slice(0, 100);
+    // Exact for every input: the hand parsing finds what the regexes found.
+    assert.equal(t.statusText, old.statusText, what);
+    assert.deepEqual(t.blockers, old.blockers, what);
+    // Every "Depends on:" counts now, so the ids are never fewer than the old first match's.
+    for (const id of old.dependsOn) assert.ok(t.dependsOn.includes(id), `${what}: ${id}`);
+    if (line.split("Depends on:").length === 2 && old.dependsOn.length) assert.deepEqual(t.dependsOn, old.dependsOn, what);
+    if (oneField(line, "Mode:", old.statusEnd)) assert.equal(t.mode, old.mode, what);
+    if (oneField(line, "Owner:", old.statusEnd)) { assert.deepEqual(t.owners, old.owners, what); fields++; }
+  }
+  assert.ok(fields > 1000, `${fields} lines with one Owner field`);
+});
+
+test("Status line hardening: on random short lines the hand parsing matches the old regexes", () => {
+  const parts = ["Status:", "Mode:", "Owner:", "Depends on:", "Size:", ".", ". ", " ", "(", ")", "x", "agent", "BL-123", "BL-456", "blocked", "ready", ",", "\t", "\r", "\u{2028}", "\u{a0}", "and"];
+  let seed = 2324;
+  const pick = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return parts[seed % parts.length]; };
+  const gen = (n) => Array.from({ length: n }, pick).join("");
+  for (let i = 0; i < 20000; i++) {
+    const line = `- Status: ${gen(i % 14)}`;
+    const old = oldStatusLine(line);
+    const t = statusRow(line);
+    assert.equal(t.statusText, old.statusText, JSON.stringify(line));
+    assert.deepEqual(t.blockers, old.blockers, JSON.stringify(line));
+    for (const id of old.dependsOn) assert.ok(t.dependsOn.includes(id), JSON.stringify(line));
+    // A Mode or Owner field right after the Status value, its label nowhere else: read as before.
+    const modeLine = `- Status: ready. Mode: ${gen(i % 8).replaceAll("Mode:", "")}`;
+    assert.equal(statusRow(modeLine).mode, oldStatusLine(modeLine).mode, JSON.stringify(modeLine));
+    const ownerLine = `- Status: ready. Owner: ${gen(i % 12).replaceAll("Owner:", "")}`;
+    assert.deepEqual(statusRow(ownerLine).owners, oldStatusLine(ownerLine).owners, JSON.stringify(ownerLine));
+  }
+});
+
+test("Status line hardening: a hostile Status line parses in linear time, 64 KB first and then 2 MB", { timeout: 120000 }, () => {
+  const lines = (big) => [
+    `- Status: blocked ${"(".repeat(big)}. Mode: agent. Owner: qa.`,
+    `- Status: ${" ".repeat(big)}x`,
+    `- Status: ${"Status: ".repeat(big / 8)}`,
+    `- Status: ready. Mode: agent. Owner: ${" ".repeat(big)}x`,
+    `- Status: ready. Mode: agent. Owner: qa ${"(".repeat(big)}. Size: S.`,
+    `- Status: ready. Mode: agent. Owner: qa${" (".repeat(big / 2)}. Size: S.`,
+    `- Status: ready. Mode: agent. Owner: ${"Owner: ".repeat(big / 7)}`,
+    `- Status: ready. Mode: agent. Depends on: ${" ".repeat(big)}`,
+    `- Status: ready. Mode: agent. ${"Depends on: ".repeat(big / 12)}`,
+  ];
+  // 64 KB first: the old regexes took 0.28 to 2.2 s there, so a quadratic parser fails at once
+  // instead of running for minutes on 2 MB. Linear parsing takes about 10 ms at 64 KB and 150 ms at 2 MB.
+  for (const [big, limit] of [[64 * 1024, 150], [2 * 1024 * 1024, 4000]]) {
+    lines(big).forEach((line, i) => {
+      const started = performance.now();
+      const t = statusRow(line);
+      const ms = performance.now() - started;
+      assert.ok(ms < limit, `line ${i} at ${big} characters took ${Math.round(ms)} ms`);
+      assert.ok(t.statusText !== undefined && t.status !== undefined, `line ${i}`);
+    });
+  }
+  // The results are the ones a short line gives.
+  const t = statusRow(`- Status: blocked ${"(".repeat(64 * 1024)}. Mode: agent. Owner: qa.`);
+  assert.equal(t.status, "blocked");
+  assert.deepEqual(t.blockers, []);
+  assert.equal(t.mode, "agent");
+  assert.deepEqual(t.owners, ["qa"]);
+});
+
+test("Status line hardening: a Mode, Owner or Depends on inside the Status never stands in for the field", () => {
+  const backlog = [
+    "## M1",
+    "#### BL-100 The row others wait on\n- Status: ready. Mode: agent. Owner: qa. Size: S.\n",
+    "#### BL-101 Mode in the Status hides a human Mode\n- Status: ready (Mode: agent). Mode: human. Owner: qa. Size: S.\n",
+    "#### BL-102 Mode only in the Status\n- Status: ready (Mode: agent). Owner: qa. Size: S.\n",
+    "#### BL-103 A second Mode field\n- Status: ready (x. Mode: agent y). Mode: human. Owner: qa. Size: S.\n",
+    "#### BL-104 Depends on in the Status hides the field\n- Status: ready (Depends on: BL-200). Mode: agent. Owner: qa. Depends on: BL-100. Size: S.\n",
+    "#### BL-105 Owner in the Status\n- Status: ready (Owner: data architect). Mode: agent. Owner: qa. Size: S.\n",
+    "#### BL-106 Depends on with no period after it\n- Status: ready. Mode: agent. Owner: qa. Depends on: BL-100",
+    "#### BL-107 A human Mode in the Status, the field says agent\n- Status: ready (Mode: human). Mode: agent. Owner: qa. Size: S.\n",
+    "#### BL-108 Plain row with a dependency\n- Status: ready. Mode: agent. Owner: qa. Depends on: BL-100. Size: S.\n",
+    "#### BL-109 Mode glued to a period is part of the Status value\n- Status: ready.Mode: agent. Owner: qa.\n",
+    "#### BL-110 Mode inside the Owner field\n- Status: ready. Owner: qa (Mode: agent). Size: S.\n",
+  ].join("\n");
+  const run = (text) => {
+    const tasks = parseBacklog(text);
+    const byId = new Map(tasks.map((t) => [t.id, t]));
+    return { byId, ok: (id) => eligibility(byId.get(id), byId).ok };
+  };
+  const { byId, ok } = run(backlog);
+  assert.equal(byId.get("BL-101").mode, "human");
+  assert.equal(ok("BL-101"), false, "a Mode inside the Status no longer hides Mode: human");
+  assert.equal(byId.get("BL-102").mode, undefined);
+  assert.equal(ok("BL-102"), false, "a Mode inside the Status is not a Mode field");
+  assert.equal(byId.get("BL-103").mode, "human");
+  assert.equal(ok("BL-103"), false, "a row runs only if every Mode field says agent");
+  assert.deepEqual(byId.get("BL-104").dependsOn, ["BL-200", "BL-100"]);
+  assert.match(eligibility(byId.get("BL-104"), byId).reason, /depends on BL-200, BL-100/);
+  assert.deepEqual(byId.get("BL-105").owners, ["qa"]);
+  assert.deepEqual(byId.get("BL-106").dependsOn, ["BL-100"]);
+  assert.equal(ok("BL-106"), false, "the field counts without a period after it");
+  assert.equal(byId.get("BL-107").mode, "agent");
+  assert.equal(ok("BL-107"), true, "the Mode field decides");
+  assert.equal(ok("BL-108"), false);
+  assert.equal(byId.get("BL-109").mode, undefined, "a field starts after a period and whitespace");
+  assert.equal(byId.get("BL-110").mode, undefined, "a Mode inside another field is not a Mode field");
+  // Once BL-100 is done, the rows that only wait on it run; BL-104 still waits on BL-200.
+  const after = run(backlog.replace("- Status: ready. Mode: agent. Owner: qa. Size: S.", "- Status: done. Mode: agent. Owner: qa. Size: S."));
+  assert.equal(after.ok("BL-108"), true);
+  assert.equal(after.ok("BL-106"), true);
+  assert.equal(after.ok("BL-104"), false, "BL-200 in the Status still holds the row back");
+});
+
+test("Status line hardening: a bare \"blocked\" fails the check, since the dispatcher runs it at once", () => {
+  const bare = ["blocked", "Blocked", "blocked and more", "blocked (BL-100", "blocked, see (BL-100"];
+  const fine = ["blocked (BL-100)", "blocked (Apple review)", "blocked ()", "blocked (BL-100) and more"];
+  const rows = ["## M1", ...bare.map((s, i) => row(`BL-${1100 + i}`, s)), ...fine.map((s, i) => row(`BL-${1200 + i}`, s))];
+  // The dispatcher is unchanged: a bare "blocked" has no blockers and runs at once.
+  const tasks = parseBacklog(rows.join("\n"));
+  const byId = new Map(tasks.map((t) => [t.id, t]));
+  for (let i = 0; i < 4; i++) assert.equal(eligibility(byId.get(`BL-${1100 + i}`), byId).ok, true, bare[i]);
+  const errs = statusErrors(checkWithBacklog(rows.join("\n")));
+  assert.equal(errs.length, bare.length, errs.join("\n")); // "blocked, see (BL-100" fails as a misread "blocked,"
+  for (const [i, s] of bare.slice(0, 4).entries()) {
+    const e = errs.find((x) => x.startsWith(`backlog BL-${1100 + i} `));
+    assert.ok(e, s);
+    assert.match(e, /: Status ".*" names no blocker in a parenthesis, so the dispatcher runs it at once; write "blocked \(BL-n\)" with the ids of the rows it waits on/);
+  }
+  assert.ok(errs[0].endsWith(`; ${BLOCKED_HINT}`), errs[0]);
+  assert.ok(errs[2].endsWith(`; ${BLOCKED_REST_HINT("and more")}`), errs[2]);
+  assert.ok(errs[3].endsWith(`; ${BLOCKED_HINT}`), errs[3]);
+  // A baselined row warns instead.
+  const res = checkWithBacklog(["## M1", row("BL-2177", "blocked")].join("\n"));
+  assert.deepEqual(statusErrors(res), []);
+  assert.match(statusWarnings(res)[0], /^backlog BL-2177 .*names no blocker.*\(baselined, BL-2277\); the backlog owner changes it to "blocked \(BL-2216\)"$/);
+});
+
+test("Status line hardening: a baselined warning is at most 500 characters, keeps its fix and never cuts an escape or leaves a quote open", () => {
+  const WHOLE = /^(?:[\x20\x21\x23-\x5b\x5d-\x7e]|\\u[0-9a-f]{4}|")*$/;
+  let cut = 0;
+  for (const id of ["BL-348", "BL-2177"]) {
+    for (let k = 0; k < 12; k++) {
+      const statuses = [
+        `done, once ${"x".repeat(k)}${"\u{2069}".repeat(200)}`,
+        `ready, ${"y".repeat(k)}${'"'.repeat(200)}`,
+        `needs-decision, ${"z".repeat(k)}${"\\".repeat(200)}`,
+        `blocked ${"w".repeat(k)}${"\u{202e}".repeat(200)}`,
+      ];
+      const res = checkWithBacklog(["## M1", ...statuses.map((s) => row(id, s))].join("\n"));
+      assert.deepEqual(statusErrors(res), []);
+      const w = statusWarnings(res).filter((x) => !/no longer needed/.test(x));
+      assert.equal(w.length, statuses.length, w.join("\n"));
+      for (const x of w) {
+        assert.ok(x.length <= 500, `${x.length} characters: ${x}`);
+        assert.ok(/^[\x20-\x7e]*$/.test(x), x);
+        const tail = ` (baselined, BL-2277); the backlog owner changes it to ${checkNs.STATUS_BASELINE.get(id)}`;
+        assert.ok(x.endsWith(tail), x);
+        const msg = x.slice(0, -tail.length);
+        // A cut message ends in "..."; an uncut one ends with a hint, never with "...".
+        if (msg.endsWith("...")) cut++;
+        assert.match(msg.replace(/\.\.\.$/, ""), WHOLE, x);
+        assert.equal(msg.split('"').length % 2, 1, `the quotes in the message pair up: ${x}`);
+      }
+    }
+  }
+  assert.ok(cut > 20, `${cut} warnings were cut`);
+  // Every escape in a status message sits inside its quotes, so the quote rule alone would drop a
+  // cut one; clip() also guards an escape outside quotes.
+  for (let n = 1; n <= 12; n++) {
+    const s = `${"a".repeat(n)}\\u202e${"b".repeat(20)}`;
+    const out = checkNs.clip?.(s, 12);
+    assert.ok(out?.endsWith("...") && out.length <= 12, `${n}: ${out}`);
+    assert.match(out.slice(0, -3), /^a*(?:\\u202e)?b*$/, `${n}: ${out}`);
+  }
 });
