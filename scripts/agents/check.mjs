@@ -40,7 +40,7 @@ export const STATUS_BASELINE = new Map([
  * goes through echo(): printable ASCII, at most ECHO_MAX characters; a whole message, error or
  * baselined warning, is at most MESSAGE_MAX (clip). A Status with an invisible character, or one the
  * dispatcher can run that is not the listed value as written, fails baselined or not (BL-2367), as
- * do a line a reader takes for a Status line that the parser ignores, and a character outside
+ * do a line a reader takes for a Status or Mode line that the parser ignores, and a character outside
  * plain ASCII on the line of a row the dispatcher runs or counts done (BL-2371).
  */
 export function checkStatuses(tasks, baseline = STATUS_BASELINE) {
@@ -50,11 +50,11 @@ export function checkStatuses(tasks, baseline = STATUS_BASELINE) {
   for (const t of tasks) {
     ids.add(t.id);
     const where = `backlog ${t.id} (docs/BACKLOG.md line ${t.line})`;
-    // A line a reader takes for a Status line that the parser ignores ("-  Status:", "- status:",
+    // A line a reader takes for a Status or Mode line that the parser ignores ("-  Status:", "- status:",
     // "* Status:", "- **Status:**", a lookalike letter in the label): the reader and the dispatcher
     // see different Status values, so it fails, baselined or not, with or without a real one (BL-2371).
     if (t.statusLookalikes) {
-      errors.push(clip(`${where}: has ${t.statusLookalikes === 1 ? "a line" : `${t.statusLookalikes} lines`} that a reader takes for a Status line but the dispatcher ignores (another bullet, case, markup or a lookalike letter in the label); keep exactly one line that starts "- Status:"`));
+      errors.push(clip(`${where}: has ${t.statusLookalikes === 1 ? "a line" : `${t.statusLookalikes} lines`} that a reader takes for a Status or Mode line but the dispatcher ignores (another bullet, case, markup or a lookalike letter in the label); keep exactly one line that starts "- Status:"`));
       continue;
     }
     if (t.statusText === undefined) continue; // no Status line at all: not this check's concern

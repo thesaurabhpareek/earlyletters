@@ -88,9 +88,9 @@ export function parseBacklog(text) {
       parseStatusLine(cur, line);
     } else if (cur) {
       // A line a reader takes for a field the parser does not read (BL-2371).
-      const label = fieldLabel(line);
-      if (label === "status" || (label && /[^\x00-\x7f]/.test(label))) cur.statusLookalikes = (cur.statusLookalikes ?? 0) + 1;
-      else if (label === "mode") (cur.modeLines ??= []).push(line.slice(line.search(LABEL_END) + 1).trim().split(/[\s.]/)[0].toLowerCase());
+      const seen = readerLabel(line);
+      if (seen.word === "status" || seen.word === "lookalike") cur.statusLookalikes = (cur.statusLookalikes ?? 0) + 1;
+      else if (seen.word === "mode") (cur.modeLines ??= []).push(seen.value);
     }
   }
   flush(lines.length);
@@ -280,24 +280,63 @@ function fieldStarts(s, label, from, anyCase = false) {
   return out;
 }
 
-// A colon, or a character a reader takes for one (fullwidth, small, ratio, modifier letter, Armenian, Hebrew).
-const LABEL_END = /[:\uff1a\ufe55\ufe13\u2236\ua789\u02d0\u0589\u05c3]/;
-// What a reader skips when reading a label: list bullets, markdown markup, whitespace of any kind
-// (NBSP included) and characters that do not show.
-const LABEL_NOISE = /[-*+_`>#\s\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
+// What a reader skips before the first word of a line: list bullets (ordered ones and task boxes
+// too), markdown and table markup, whitespace of any kind (NBSP included), characters that do not
+// show, and short HTML tags. Each alternative consumes at least one character, so this is linear.
+const LEAD_NOISE = /^(?:[-*+>|#`_~\\\s\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]|\d{1,9}[.)]|\[[ xX]?\]|<[^<>]{0,30}>)+/u;
+const HIDDEN = /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]|<[^<>]{0,30}>/gu;
+const ENTITY = /&#(\d{1,7});?|&#x([0-9a-f]{1,6});?|&(colon|amp|nbsp|lt|gt);/gi;
+const NAMED = { colon: ":", amp: "&", nbsp: "\u00a0", lt: "<", gt: ">" };
 
 /**
- * The label a reader sees at the start of a backlog line, lower-cased, or undefined: the text
- * before its first colon (or colon lookalike) within 40 characters, without bullets, markup,
- * whitespace or invisible characters. "- **Status:**", "-  status:", "* Status:" and
- * "- Sta<U+200B>tus:" all give "status"; "- St<U+0430>tus:" (a Cyrillic a) keeps its non-ASCII
- * letter, so the caller can treat any label outside plain ASCII as a lookalike.
+ * The first word a reader sees on a backlog line, as { word, value } (BL-2371). Bullets, markup,
+ * tags and invisible characters before it are skipped, and HTML entities in it are decoded, so
+ * "-  Status:", "1. Status:", "- **Status:**", "- <b>Status</b>:", "| Status |", "St&#97;tus" and
+ * "Sta<U+200B>tus" all give word "status", whatever follows ("Status\\:", a colon lookalike, a
+ * qualifier such as "Status (founder):"). "Mode" gives word "mode" with the next word as value.
+ * A first word a reader takes for either (looksLike: "St<U+0430>tus", "M0de") gives word
+ * "lookalike". Anything else gives {}.
  */
-function fieldLabel(line) {
-  const end = line.slice(0, 41).search(LABEL_END);
-  if (end < 0) return undefined;
-  const label = line.slice(0, end).replace(LABEL_NOISE, "");
-  return label ? label.toLowerCase() : undefined;
+function readerLabel(line) {
+  const lead = line.match(LEAD_NOISE)?.[0].length ?? 0;
+  const rest = line
+    .slice(lead, lead + 200)
+    .replace(ENTITY, (m, dec, hex, name) => (name ? NAMED[name.toLowerCase()] : String.fromCodePoint(Math.min(Number.parseInt(dec ?? hex, dec ? 10 : 16), 0x10ffff))))
+    .replace(HIDDEN, "");
+  const word = rest.match(/^(status|mode)(?![a-z0-9])/i)?.[1].toLowerCase();
+  if (word === "status") return { word };
+  if (word === "mode") return { word, value: rest.slice(4).replace(/^[^a-z]*/i, "").match(/^[a-z]*/i)[0].toLowerCase() };
+  const first = rest.match(/^[\p{L}\p{M}\p{N}]{1,12}/u)?.[0];
+  return first && looksLike(first) ? { word: "lookalike" } : {};
+}
+
+// Letters a reader takes for a letter of "status" or "mode" (Cyrillic and Greek lookalikes).
+const CONFUSABLE = {
+  "\u0405": "s", "\u0455": "s", "\u0422": "t", "\u0442": "t", "\u03a4": "t", "\u03c4": "t",
+  "\u0410": "a", "\u0430": "a", "\u0391": "a", "\u03b1": "a", "\u03c5": "u", "\u057d": "u",
+  "\u041e": "o", "\u043e": "o", "\u039f": "o", "\u03bf": "o", "\u0501": "d", "\u0415": "e",
+  "\u0435": "e", "\u0395": "e", "\u041c": "m", "\u043c": "m", "\u039c": "m",
+};
+
+/**
+ * Whether a first word that is not "status" or "mode" in plain letters is one a reader takes for
+ * either (BL-2371): after compatibility folding ("\uff33tatus"), dropping accents and mapping the
+ * lookalikes above, it has the same length, every ASCII letter in place, and at most a third of
+ * its characters something else (a digit or another letter outside ASCII). "St\u0430tus",
+ * "M0de" and "St\u00e4tus" are; "Stores", "Caf\u00e9" and "2026" are not.
+ */
+function looksLike(word) {
+  const w = [...word.normalize("NFKD").replace(/\p{M}/gu, "")].map((c) => CONFUSABLE[c] ?? c).join("").toLowerCase();
+  return ["status", "mode"].some((target) => {
+    if ([...w].length !== target.length) return false;
+    let other = 0;
+    for (const [i, c] of [...w].entries()) {
+      if (c === target[i]) continue;
+      if (/[a-z]/.test(c)) return false;
+      other++;
+    }
+    return other <= Math.floor(target.length / 3);
+  });
 }
 
 /**
@@ -405,7 +444,7 @@ export function eligibility(task, byId) {
 /**
  * Why a row's Status line cannot be trusted, or undefined. Set by parseStatusLine: more than one
  * Status line, a line that hides or moves a field (statusHidden), a character a reader cannot see
- * (statusInvisible), another line in the row a reader takes for a Status line (statusLookalikes,
+ * (statusInvisible), another line in the row a reader takes for a Status or Mode line (statusLookalikes,
  * from parseBacklog), a first word that is not the listed value the text starts with, such as
  * "bloc\u212aed" with a Kelvin sign, which lower-cases to "blocked", or any character outside tab
  * and printable ASCII on the Status line (statusPlain). A task built by hand, with no statusText,
@@ -415,7 +454,7 @@ export function unreadable(task) {
   if (task.statusLines > 1) return `${task.statusLines} Status lines`;
   if (task.statusHidden) return "Status line hides or moves a field";
   if (task.statusInvisible) return "Status has an invisible character";
-  if (task.statusLookalikes) return "a line reads as a Status line but is not one";
+  if (task.statusLookalikes) return "a line reads as a Status or Mode line but is not one";
   if (task.statusText !== undefined && statusValue(task.statusText)?.split(" ")[0] !== task.status) {
     return "Status is not a listed value";
   }
