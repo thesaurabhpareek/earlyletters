@@ -785,7 +785,8 @@ export function reviewState(comments, head) {
  * Newest run per name -> state string: missing, pending, or the conclusion. Names are matched exactly as GitHub gave
  * them, never after clean(): clean() strips hidden characters, so a run named `required` plus U+200B would otherwise
  * be the same check as `required`, and a newer green one would hide a red one (BL-2318). Keys stay raw; printable()
- * cleans them on the way out. A macOS check with a hidden character is a third macOS entry, which can only hold a PR.
+ * cleans them on the way out. A macOS check with a hidden character is one more macOS entry: it must be green too, and it never counts as one
+ * of the expected checks (verdictFor), so it can only hold a PR.
  */
 export function checkState(runs, required = FALLBACK_REQUIRED) {
   const newest = new Map();
@@ -836,7 +837,10 @@ export function verdictFor(row, quietMinutes) {
     const mac = Object.entries(checks.macos);
     const red = mac.find(([, v]) => !["success", "missing", "pending"].includes(v));
     if (red) return `WATCH-RED ${red[0]}`;
-    if (mac.length < MACOS_CHECKS.length || mac.some(([, v]) => v !== "success")) return "WAIT-CI";
+    // One entry per expected check, by a name with nothing hidden in it: a twin (a name plus a hidden character) matches
+    // the same pattern but never fills another check's place (BL-2318 review).
+    const filled = MACOS_CHECKS.every((re) => mac.some(([name]) => name === clean(name) && re.test(name)));
+    if (!filled || mac.some(([, v]) => v !== "success")) return "WAIT-CI";
   }
   if (!["clean", "unstable"].includes(row.mergeable_state)) return "WAIT-CI";
   if (row.reason) return "NEEDS-REVIEW"; // CR-73: reported, not a gate
