@@ -6,6 +6,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { en } from '@scribe/content';
 import { draftCard, type DraftFields } from '../src/components/tonight/draft-card.logic';
 import { chooseSlip, orderedRules, SLIP_ORDER, SLIP_REGISTRY, type SlipRule, type SlipState } from '../src/components/tonight/slip-registry';
 import type { Entry } from '../src/lib/store';
@@ -151,5 +152,46 @@ describe('[NS-50-R8] a quiet book shows no day slip', () => {
     expect(home).toMatch(/chooseSlip\(\{[^}]*quiet: !!room\?\.quiet, included: !!room\?\.included \}\)/);
     // A hidden book is never the open one: the active id is read from the visible books only.
     expect(code('lib/store.ts')).toMatch(/export function getActiveChildId\(\)[^}]*const all = listChildren\(\);/);
+  });
+});
+
+describe('[NS-50-R11] Home is not a feed', () => {
+  // Every rank, each a stand-in that is due and says which rank it is.
+  const tagged = (type: (typeof SLIP_ORDER)[number]): SlipRule => ({ type, show: () => ({ type, rows: [] }) as never });
+
+  it('shows one slip, the highest due rank, for every mix of due ranks', () => {
+    for (let mask = 1; mask < 1 << SLIP_ORDER.length; mask += 1) {
+      const due = SLIP_ORDER.filter((_, i) => mask & (1 << i));
+      const slip = chooseSlip(state(), due.map(tagged));
+      // One value, never a list: the highest due rank and nothing else.
+      expect(Array.isArray(slip), due.join(',')).toBe(false);
+      expect(slip?.type, due.join(',')).toBe(due[0]);
+    }
+  });
+
+  it('Home renders the slips from that one value, each in its own branch of one choice', () => {
+    const home = code('app/(tabs)/index.tsx');
+    // One choice made once, and no second list of slips or rules on the screen.
+    expect(home.match(/\bchooseSlip\(/g)).toHaveLength(1);
+    expect(home).not.toMatch(/SLIP_REGISTRY|SLIP_ORDER|orderedRules/);
+    // The slip block is one either-or: the waiting set, else the past letter, else nothing.
+    const block = /\{slip\?\.type === 'waiting' \? \([\s\S]*?\) : slip\?\.type === 'pastLetter' \? \([\s\S]*?\) : null\}/.exec(home)?.[0] ?? '';
+    expect(block).not.toBe('');
+    // Each slip component is drawn once, inside that block, so no second slip can sit beside the first.
+    for (const tag of ['<DraftCard', '<HeldRow', '<ResurfacedCard']) {
+      expect(home.split(tag).length - 1, tag).toBe(1);
+      expect(block, tag).toContain(tag);
+    }
+  });
+
+  it('the waiting set keeps its list, and no line counts what is waiting', () => {
+    const words = en.tonight.draft as Record<string, string>;
+    for (const [k, v] of Object.entries(words)) expect(v, k).not.toMatch(/\d|\{count\}|\{n\}/);
+    // The held row shows its words and its list, never its count.
+    expect(code('components/tonight/held-row.tsx')).not.toMatch(/\.count\b/);
+    const cards = ['d1', 'd2', 'd3'].map((n) => draftCard(draft(`0199a5b0-0000-7000-8000-0000000000${n}`), NOW));
+    const slip = chooseSlip(state({ cards }));
+    expect(slip?.type).toBe('waiting');
+    if (slip?.type === 'waiting') expect(slip.rows.length).toBeGreaterThan(0);
   });
 });
