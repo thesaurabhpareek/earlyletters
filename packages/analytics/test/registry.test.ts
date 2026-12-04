@@ -292,7 +292,7 @@ describe('V3: a name reaches track( only as a constant or a literal of a known e
     }
   });
 
-  it('scans long runs of spaces, tabs and newlines, and the comment passes their worst inputs, in linear time on these inputs (the old single pattern backtracked on them)', () => {
+  it('scans long runs of spaces, tabs and newlines, and the comment passes their worst inputs, each in under 500 ms (the old single pattern backtracked on them)', () => {
     const call = (run: string) => `a${run}.${run}track${run}(${run}'capture:letter_save')`;
     for (const unit of [' ', '\t', ' \t', '\n']) {
       const run = unit.repeat(200_000 / unit.length);
