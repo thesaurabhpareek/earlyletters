@@ -359,7 +359,7 @@ describe('auth state machine: signing out never loses a letter (PRD A F6.4, A-RE
       expect(shouldFinishSignOut(held)).toBe(false);
       const drained = authReducer(held, { type: 'UPLOADS_DRAINED' });
       expect(shouldFinishSignOut(drained)).toBe(true);
-      expect(authReducer(drained, { type: 'SIGNED_OUT' })).toEqual({ status: 'signedOut' });
+      expect(authReducer(drained, { type: 'SIGNED_OUT' })).toEqual({ status: 'signedOut', error: 'session_expired' }); // NS-45-R3: the revocation's line in Me
     });
 
     it('a revocation before "Stay signed in" and after it: the same sign-out either way', () => {

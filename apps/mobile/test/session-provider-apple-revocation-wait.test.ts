@@ -230,7 +230,7 @@ describe('[A-REQ-033][BL-1460] the Apple revocation wait at launch, through the 
     await vi.advanceTimersByTimeAsync(10_000 + 1);
     expect(h.signOut).toHaveBeenCalledTimes(1);
     expect(h.signOut).toHaveBeenCalledWith({ scope: 'local' });
-    expect(auth.getAuthSnapshot()).toEqual({ status: 'signedOut' });
+    expect(auth.getAuthSnapshot()).toEqual({ status: 'signedOut', error: 'session_expired' }); // NS-45-R3: the line in Me
   });
 
   it('gate answers off: the sign-out follows at once, nothing is sent, and the letters stay on the phone', async () => {
@@ -240,7 +240,7 @@ describe('[A-REQ-033][BL-1460] the Apple revocation wait at launch, through the 
     await flush();
     expect(h.signOut).toHaveBeenCalledTimes(1);
     expect(h.signOut).toHaveBeenCalledWith({ scope: 'local' });
-    expect(auth.getAuthSnapshot()).toEqual({ status: 'signedOut' });
+    expect(auth.getAuthSnapshot()).toEqual({ status: 'signedOut', error: 'session_expired' }); // NS-45-R3: the line in Me
     expect(h.rpc).not.toHaveBeenCalled(); // sync never ran
     expect(queued()).toBe(2);
   });
@@ -255,7 +255,7 @@ describe('[A-REQ-033][BL-1460] the Apple revocation wait at launch, through the 
     expect(auth.getAuthSnapshot()).toMatchObject({ status: 'signingOut', sync: 'on' });
     await vi.advanceTimersByTimeAsync(10_000 + 1); // the poll counts for Asha: none
     expect(h.signOut).toHaveBeenCalledWith({ scope: 'local' });
-    expect(auth.getAuthSnapshot()).toEqual({ status: 'signedOut' });
+    expect(auth.getAuthSnapshot()).toEqual({ status: 'signedOut', error: 'session_expired' }); // NS-45-R3: the line in Me
     expect(queued()).toBe(2); // the other account's letters are still queued for it
   });
 });
