@@ -345,9 +345,13 @@ export default function Review() {
   // write that failed, or a Close, Android back or Keep that it holds. A hold whose own write is the one that failed is
   // one thing, said once. Keep's write before the save says nothing (`keepWriting`): a kept letter takes its words
   // from the screen, and a hold or a save that did not work says its own line.
+  // Once Review has gone (`gone`), a write that fails in its last flush has no screen to show the line on and no one
+  // on Review to say it to, so nothing is shown or said; the words stay waiting as before.
   const notSavedSaid = useRef(false);
   const keepWriting = useRef(false);
+  const gone = useRef(false);
   const showNotSaved = useCallback(() => {
+    if (gone.current) return;
     setNotSaved(true);
     if (notSavedSaid.current || keepWriting.current) return;
     notSavedSaid.current = true;
@@ -362,11 +366,13 @@ export default function Review() {
     }),
   );
   useEffect(() => {
+    gone.current = false;
     const sub = AppState.addEventListener('change', (s) => {
       if (s !== 'active') writer.flush();
     });
     return () => {
       sub.remove();
+      gone.current = true;
       writer.flush();
     };
   }, [writer]);
