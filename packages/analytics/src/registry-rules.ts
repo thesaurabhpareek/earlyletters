@@ -225,23 +225,116 @@ const MAX_TYPE_ARGS = 200;
 /** How far back a destructuring pattern is read to find its `{` (`const { a, track: t } =`). */
 const MAX_PATTERN = 400;
 
-/** Comments removed in one pass: block comments, and line comments that start a line. Linear (no backtracking pattern). */
-function stripComments(text: string): string {
-  const parts: string[] = [];
-  let from = 0;
-  for (let open = text.indexOf('/*'); open >= 0; open = text.indexOf('/*', from)) {
-    const close = text.indexOf('*/', open + 2);
-    if (close < 0) break;
-    parts.push(text.slice(from, open));
-    from = close + 2;
+/** A line ends at LF, CR, U+2028 or U+2029 (as in JavaScript). */
+const isEol = (c: string | undefined) => c === '\n' || c === '\r' || c === '\u2028' || c === '\u2029';
+/** Words after which a `/` starts a regex literal, not a division (`return /x/.test(s)`). */
+const REGEX_AFTER_WORD = new Set(['return', 'typeof', 'instanceof', 'in', 'of', 'new', 'delete', 'void', 'throw', 'case', 'do', 'else', 'yield', 'await']);
+/** The longest word in REGEX_AFTER_WORD, so the word before a `/` is read in bounded time. */
+const MAX_REGEX_WORD = 10;
+
+/**
+ * Comments blanked by a single linear pass that tracks state: code, a single or double quoted string, a template literal
+ * with nested `${}`, a line comment, a block comment and a regex literal. Every character of a comment becomes a space,
+ * except line ends, which stay, so offsets and line numbers do not move. Strings, templates and regex literals are kept
+ * as they are (the scan reads literal arguments), and `//` or `/*` inside one is not a comment.
+ *
+ * A `/` in code starts a regex literal when the last character of code before it is not a word character, `)`, `]` or
+ * `}`, or when the word before it is one of REGEX_AFTER_WORD; otherwise it is a division. A quoted string or a regex
+ * literal also ends at a line end, so text the pass misreads (JSX text such as `Don't`, or `</Text>`) costs one line at
+ * most. Opening a string or a regex literal by mistake can only keep a comment as code, never blank code; the misreads
+ * that can blank code are in the unseen list of `scanTrackCalls`.
+ */
+export function blankComments(text: string): string {
+  const out = text.split('');
+  const n = text.length;
+  /** Brace depth in code, and the depth at which each open template `${` returns to its template. */
+  let depth = 0;
+  const templates: number[] = [];
+  /** Index of the last character of code that is not whitespace or comment, or -1. */
+  let last = -1;
+  const blank = (from: number, to: number) => { for (let k = from; k < to; k++) if (!isEol(text[k])) out[k] = ' '; };
+  const regexMayStart = (): boolean => {
+    if (last < 0) return true;
+    const c = text[last]!;
+    if (c === ')' || c === ']' || c === '}') return false;
+    if (!isIdChar(c)) return true;
+    let j = last;
+    while (j >= 0 && last - j <= MAX_REGEX_WORD && isIdChar(text[j])) j--;
+    if (last - j > MAX_REGEX_WORD) return false;
+    return REGEX_AFTER_WORD.has(text.slice(j + 1, last + 1)) && text[j] !== '.';
+  };
+  let i = 0;
+  let unclosed = false;
+  /** Reads a template literal from just after its opening backtick (or a closing `}` of `${`) to its end or a `${`. */
+  const template = () => {
+    while (i < n) {
+      const c = text[i]!;
+      if (c === '\\') i += 2;
+      else if (c === '`') { last = i++; return; }
+      else if (c === '$' && text[i + 1] === '{') { templates.push(depth); depth++; last = i + 1; i += 2; return; }
+      else i++;
+    }
+  };
+  while (i < n) {
+    const c = text[i]!;
+    if (c === '/' && text[i + 1] === '/') {
+      const from = i;
+      while (i < n && !isEol(text[i])) i++;
+      blank(from, i);
+    } else if (c === '/' && text[i + 1] === '*') {
+      // An unclosed block comment is a syntax error: it hides nothing, and the search for a close is not repeated.
+      const close = unclosed ? -1 : text.indexOf('*/', i + 2);
+      if (close < 0) {
+        unclosed = true;
+        last = i + 1;
+        i += 2;
+        continue;
+      }
+      blank(i, close + 2);
+      i = close + 2;
+    } else if (c === "'" || c === '"') {
+      i++;
+      while (i < n && text[i] !== c && !isEol(text[i])) i += text[i] === '\\' ? 2 : 1;
+      if (text[i] === c) last = i++;
+      else last = i - 1;
+    } else if (c === '`') {
+      i++;
+      template();
+    } else if (c === '/' && regexMayStart()) {
+      let cls = false;
+      for (i++; i < n && !isEol(text[i]); i++) {
+        const r = text[i];
+        if (r === '\\') {
+          if (isEol(text[i + 1])) break;
+          i++;
+        } else if (r === '[') cls = true;
+        else if (r === ']') cls = false;
+        else if (r === '/' && !cls) break;
+      }
+      if (text[i] === '/') last = i++;
+      else last = i - 1;
+    } else {
+      if (c === '{') depth++;
+      else if (c === '}') {
+        if (templates.length && templates[templates.length - 1] === depth - 1) {
+          depth--;
+          templates.pop();
+          i++;
+          template();
+          continue;
+        }
+        depth--;
+      }
+      if (!isWs(c)) last = i;
+      i++;
+    }
   }
-  parts.push(text.slice(from));
-  return parts.join('').replace(/^[ \t]*\/\/.*$/gm, '');
+  return out.join('');
 }
 
 /**
- * Reads every `track` in a file, comments removed, by hand rather than by one pattern, so a long run of spaces or tabs
- * costs linear time. The first argument is read from a bare `track(`, a member call `<expr>.track(`, `<expr>?.track(`,
+ * Reads every `track` in a file, comments blanked (`blankComments`), by hand rather than by one pattern, so a long run
+ * of spaces or tabs costs linear time. The first argument is read from a bare `track(`, a member call `<expr>.track(`, `<expr>?.track(`,
  * `<expr>!.track(` and a bracket call `<expr>['track'](`, whatever the receiver (`analytics`, `a`, `this.analytics`,
  * `get().track(`), each also as `track!(`, an optional call `track?.(`, a spread `...track(` and with type arguments
  * `track<'x'>(`. A type
@@ -252,17 +345,17 @@ function stripComments(text: string): string {
  *
  * What it still cannot see: a plain alias (`const t = a.track`), a destructured parameter (`({ track: t }) =>`), a
  * call through a comma (`(0, a.track)(`), a nested destructuring rename (`const { a: { track: t } } = x`), a template
- * literal bracket call (`` a[`track`]( ``), `track['call'](`, `track` passed on as a value (`run(track)`), a comment
- * opener inside a string or a regex literal, a block comment opener inside a line comment (it hides the code after it
- * until the block closes), a call whose type arguments hold `extends` (a conditional type), a type argument list over
- * 200 characters, a name argument holding a comma or a closing parenthesis before the name ends, and a name built
- * outside the call. A cast `track as F` is reported as `V3.alias`, and a line comment indented with a non-ASCII space
- * is read as code; both fail closed. A method signature with type
+ * literal bracket call (`` a[`track`]( ``), `track['call'](`, `track` passed on as a value (`run(track)`), a call whose
+ * type arguments hold `extends` (a conditional type), a type argument list over 200 characters, a name argument holding
+ * a comma or a closing parenthesis before the name ends, a name built outside the call, a regex literal right after `)`, `]` or `}` (`if (ok) /a\/\//.test(s)`, read as a division, so a
+ * `//` or `/*` in it is read as a comment), `//` or `/*` in JSX text (read as a comment), and a type argument list or
+ * a destructuring pattern that comments push past its bound (a blanked comment still counts toward the 200 and 400
+ * characters). A cast `track as F` is reported as `V3.alias`; it fails closed. A method signature with type
  * parameters but no `extends` (`track<T>(name: T)`) reads as a call. It is the standard's backstop; the typed `track`
  * and the runtime checks V11 to V13 stand in front of it.
  */
 export function scanTrackCalls(text: string, otherReceivers: readonly string[] = []): TrackScan {
-  const code = stripComments(text);
+  const code = blankComments(text);
   const args: string[] = [];
   const escapes: TrackEscape[] = [];
   const back = (i: number) => { while (i >= 0 && isWs(code[i])) i--; return i; };
@@ -336,7 +429,7 @@ export function scanTrackCalls(text: string, otherReceivers: readonly string[] =
 
   /**
    * The name a member access is made on (`a`, `analytics`), or '' when none can be read (a call or index result, or
-   * text the scan cannot parse, such as a trailing line comment the scan keeps): an unread receiver is read as a call.
+   * text the scan cannot parse): an unread receiver is read as a call.
    */
   function memberReceiver(i: number): string {
     let r = back(i);

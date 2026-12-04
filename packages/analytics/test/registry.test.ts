@@ -16,6 +16,7 @@ import { AREAS, ID_ROWS } from '../src/ids';
 import { PLAN_BEGIN, PLAN_END } from '../src/plan-doc';
 import { EV, FUNNELS, PROP, REGISTRY } from '../src/registry';
 import {
+  blankComments,
   checkRegistry,
   generatedNames,
   RULES,
@@ -291,7 +292,7 @@ describe('V3: a name reaches track( only as a constant or a literal of a known e
     }
   });
 
-  it('scans long runs of spaces, tabs and newlines in linear time (the old single pattern backtracked on them)', () => {
+  it('scans long runs of spaces, tabs and newlines, and the comment pass its worst inputs, in linear time (the old single pattern backtracked on them)', () => {
     const call = (run: string) => `a${run}.${run}track${run}(${run}'capture:letter_save')`;
     for (const unit of [' ', '\t', ' \t', '\n']) {
       const run = unit.repeat(200_000 / unit.length);
@@ -301,6 +302,17 @@ describe('V3: a name reaches track( only as a constant or a literal of a known e
         expect(performance.now() - t, JSON.stringify(unit)).toBeLessThan(500);
       }
       expect(trackCallArgs(call(run))).toEqual(["'capture:letter_save'"]);
+    }
+    // The comment pass (BL-2373): unterminated strings and templates, many comment openers, quotes, slashes and `${`.
+    const n = 200_000;
+    for (const src of [
+      `'${'a'.repeat(n)}`, `"${' '.repeat(n)}`, `\`${'a\n'.repeat(n / 2)}`, '//'.repeat(n / 2), '/*'.repeat(n / 2), `/*${' '.repeat(n)}`,
+      "'".repeat(n), '"'.repeat(n), '`'.repeat(n), '/'.repeat(n), '/ '.repeat(n / 2), 'a/'.repeat(n / 2), '`${'.repeat(n / 3), '}'.repeat(n),
+      `${'/*'.repeat(n / 4)}${'track('.repeat(n / 12)}`, `${"'//".repeat(n / 3)}track(`,
+    ]) {
+      const t = performance.now();
+      scanTrackCalls(src);
+      expect(performance.now() - t, src.slice(0, 12)).toBeLessThan(500);
     }
   });
 
@@ -338,6 +350,75 @@ describe('V3: a name reaches track( only as a constant or a literal of a known e
     }
     expect(scanTrackCalls("import { track as send } from '@scribe/analytics';").escapes).toEqual([{ check: 'V3.alias', form: 'a rename or cast with as' }]);
     expect(scanTrackCalls('const { track: send } = analytics;').escapes).toEqual([{ check: 'V3.alias', form: 'a rename by destructuring' }]);
+  });
+
+  it('a trailing line comment hides no track call and no escape (BL-2373): between track and (, on a receiver, in an argument, in a pattern', () => {
+    const asha = 'apps/mobile/src/asha.tsx';
+    const otherReceivers = { [asha]: ['finalizing'] };
+    for (const [bad, check] of [
+      // Shape 1: a comment between `track` and its `(`, or inside a bracket call.
+      ['track // c\n(nameFromAsha, {});', 'V3.call_site'],
+      ['track // c\r\n(nameFromAsha, {});', 'V3.call_site'],
+      ['track // c\u2028(nameFromAsha, {});', 'V3.call_site'],
+      ['analytics.track // c\n(nameFromAsha, {});', 'V3.call_site'],
+      ['track?. // c\n(nameFromAsha, {});', 'V3.call_site'],
+      ['track! // c\n(nameFromAsha, {});', 'V3.call_site'],
+      ["track<'x'> // c\n(nameFromAsha, {});", 'V3.call_site'],
+      ["analytics[ // c\n'track'](nameFromAsha, {});", 'V3.call_site'],
+      ["analytics['track' // c\n](nameFromAsha, {});", 'V3.call_site'],
+      ['const send = track.bind // c\n(null);', 'V3.bind'],
+      ['const send = analytics.track.call // c\n(a, nameFromAsha);', 'V3.indirect_call'],
+      // Shape 2: a comment that ends in an other receiver's name.
+      ['x(); // handled by finalizing.\ntrack(nameFromAsha, {});', 'V3.call_site'],
+      // Shape 3: a comment in the argument list holding a comma and a ternary of constants.
+      ['track( // a ? EV.x : EV.y, see\nnameFromAsha, {});', 'V3.call_site'],
+      // Shape 4: a destructuring rename with a comment on the `{` or `,` line.
+      ['const { // pick\ntrack: send } = analytics;', 'V3.alias'],
+      ['const { flush, // pick\ntrack: send } = analytics;', 'V3.alias'],
+    ]) {
+      expect(planted('V3', { ...SHIPPED, otherReceivers, sources: { [asha]: bad! } }), bad).toEqual([`${check} ${asha}`]);
+    }
+    expect(trackCallArgs('track( // a ? EV.x : EV.y, see\nnameFromAsha, {});')).toEqual(['nameFromAsha']);
+  });
+
+  it('reads // and /* inside a string, a template or a regex literal as text, not as a comment, so no call after one is hidden (BL-2373)', () => {
+    for (const bad of [
+      "const u = 'http://x'; track(nameFromAsha, {});",
+      'const u = "a /* b"; track(nameFromAsha, {}); const v = "*/";',
+      "const u = 'it\\'s /* b'; track(nameFromAsha, {}); const v = '*/';",
+      'const u = `a /* ${b} //`; track(nameFromAsha, {}); const v = `*/`;',
+      'const u = `${ { a: `/*` }.a }`; track(nameFromAsha, {}); const v = `*/`;',
+      'const r = /a\\/\\/b/; track(nameFromAsha, {});',
+      "const r = /a\\/*/; track(nameFromAsha, {}); const s = '*/';",
+      "const r = /[/*]/; track(nameFromAsha, {}); const s = '*/';",
+      "if (!ok) return /[/]/.test(s) || track(nameFromAsha, {});",
+      'x(); // a /* b\ntrack(nameFromAsha, {});\nconst s = "*/";',
+      '/* a // b */ track(nameFromAsha, {});',
+      '/* unclosed\ntrack(nameFromAsha, {});',
+    ]) {
+      expect(planted('V3', { ...SHIPPED, sources: { 'apps/mobile/src/asha.tsx': bad } }), bad).toEqual(['V3.call_site apps/mobile/src/asha.tsx']);
+    }
+    expect(trackCallArgs("track('capture://letter_save' /* c */, {}); // d")).toEqual(["'capture://letter_save'"]);
+    expect(trackCallArgs('const n = a / b; track(EV.letterSaved, {}); // c')).toEqual(['EV.letterSaved']);
+  });
+
+  it('blanks comment text only, keeping line ends and every offset, and keeps strings, templates and regex literals whole', () => {
+    expect(blankComments('a /* b\nc */ d // e\r\nf')).toBe('a     \n     d     \r\nf');
+    expect(blankComments('a /* \u2028 */ b')).toBe('a    \u2028    b');
+    expect(blankComments('`${ {a: 1}.a /* c */ }` // d')).toBe(`\`\${ {a: 1}.a ${' '.repeat(7)} }\`${' '.repeat(5)}`);
+    const keep = [
+      "'// not a comment' \"/* nor this */\"",
+      '`a ${ { b: `c ${d} // e` }.b } // f`',
+      'x = /\\/\\/[/*]/g.test(s)',
+      'n = a / b / c',
+      "'unterminated // string",
+      '/* unclosed',
+    ];
+    for (const src of keep) expect(blankComments(src), src).toBe(src);
+    const mixed = '`${ {a:1}.a } /* t */` // g\nreturn /\\/*x/ /* h */';
+    const blanked = blankComments(mixed);
+    expect(blanked).toBe(`${mixed.slice(0, 22)}${' '.repeat(5)}\nreturn /\\/*x/${' '.repeat(8)}`);
+    expect(blanked.length).toBe(mixed.length);
   });
 
   it('accepts those forms with a known name, declarations, an object with a track key, and a bind inside the typed wrapper module', () => {
