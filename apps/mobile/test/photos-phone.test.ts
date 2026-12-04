@@ -128,6 +128,29 @@ describe('[NS-01-R16a][NS-01-R16b][NS-01-R16c] delete, restore and purge treat l
     expect(photoUri({ mediaId: '../../../Documents/notes' })).toBe('');
   });
 
+  it('[NS-37-R5] the eraser removes all three files of a picture, then its row; another letter keeps its own copies', async () => {
+    const db = phone('0014');
+    const store = entryMediaStore(db);
+    const files = expoPhotoFiles();
+    store.put(row('e1', 'm1'));
+    letter(db, 'e2');
+    store.put(row('e2', 'm2'));
+    for (const id of ['m1', 'm2']) for (const n of [`${id}.jpg`, `${id}-512.jpg`, `${id}-1280.jpg`]) await files.write(n, Uint8Array.of(1));
+    erasePictureOf('e1');
+    expect((await files.list()).sort()).toEqual(['m2-1280.jpg', 'm2-512.jpg', 'm2.jpg']);
+    expect(rows(db)).toEqual(['m2']);
+  });
+
+  it('[NS-37-R4] the phone\'s port excludes only a smaller copy from the backup, and says false when the exclusion does not read back', async () => {
+    phone('0015');
+    const asked: string[] = [];
+    const files = expoPhotoFiles((uri) => (asked.push(uri), !uri.endsWith('-1280.jpg')));
+    expect(await files.excludeFromBackup?.('m1-512.jpg')).toBe(true);
+    expect(await files.excludeFromBackup?.('m1-1280.jpg')).toBe(false);
+    expect(await files.excludeFromBackup?.('m1.jpg')).toBe(false); // the stored copy stays in the backup (ADR 0028 D1)
+    expect(asked).toEqual([`${photosDirectory().uri}m1-512.jpg`, `${photosDirectory().uri}m1-1280.jpg`]);
+    expect(await expoPhotoFiles().excludeFromBackup?.('m1-512.jpg')).toBe(false); // no ScribeFiles: no copy is kept
+  });
 });
 
 describe('[NS-01-R19][NX-39-R37] the switch decides what registers, never the data rights', () => {

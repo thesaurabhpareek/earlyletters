@@ -6,7 +6,7 @@
 import { commitPhoto, type CommitResult } from './session';
 import { normalizePhotoPlace, normalizePhotoText } from './text';
 import { windowOpen } from './undo-window';
-import { photoPath, UNDO_WINDOW_MS, type PhotoDeps, type StoredPhoto } from './types';
+import { photoFileNames, UNDO_WINDOW_MS, type PhotoDeps, type StoredPhoto } from './types';
 
 /** What Undo needs for 10 seconds after a replace or a remove. The earlier picture's file stays until the ticket settles. */
 export interface UndoTicket {
@@ -59,14 +59,15 @@ export function removePhotoFromLetter(deps: PhotoDeps, entryId: string): UndoTic
 /** Undo inside the window. Returns false once the window has passed. */
 export async function undoPhotoChange(deps: PhotoDeps, ticket: UndoTicket): Promise<boolean> {
   if (!windowOpen(deps.now().getTime(), ticket.openedAt, UNDO_WINDOW_MS / 1000, ticket.speechDoneAt, ticket.holdOpen)) return false;
-  if (ticket.replacement) await deps.files.remove(photoPath(ticket.replacement)).catch(() => {});
+  // The replacement's smaller copies go with it (NS-37-R5).
+  if (ticket.replacement) for (const n of photoFileNames(ticket.replacement)) await deps.files.remove(n).catch(() => {});
   deps.store.put(ticket.previous);
   return true;
 }
 
 /** The window has passed (or the parent moved on): the earlier file goes. */
 export async function settlePhotoChange(deps: PhotoDeps, ticket: UndoTicket): Promise<void> {
-  await deps.files.remove(photoPath(ticket.previous)).catch(() => {});
+  for (const n of photoFileNames(ticket.previous)) await deps.files.remove(n).catch(() => {});
 }
 
 /**

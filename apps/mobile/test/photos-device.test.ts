@@ -663,6 +663,45 @@ describe('[ADR 0028 D1][D5] the sweep keeps files and rows in step and is safe t
     await sweepPhotos(db, stubborn, pickedMemory({}));
     expect(rows()).toBe(1);
   });
+  it('[NS-37-R5] the sweep keeps the smaller copies of a live picture and removes copies whose picture has no row', async () => {
+    const { db } = nodeDb();
+    migrate(db, ctx);
+    letter(db, 'live');
+    entryMediaStore(db).put(row('live', 'mLive'));
+    const files = memoryFiles();
+    for (const n of ['mLive.jpg', 'mLive-512.jpg', 'mLive-1280.jpg', 'mStray-512.jpg', 'mStray-1280.jpg']) await files.write(n, Uint8Array.of(1));
+    const counts = await sweepPhotos(db, files, pickedMemory({}));
+    expect([...files.disk.keys()].sort()).toEqual(['mLive-1280.jpg', 'mLive-512.jpg', 'mLive.jpg']);
+    expect(counts).toEqual({ orphanFiles: 2, orphanRows: 0, missingFileRows: 0 });
+    expect(await sweepPhotos(db, files, pickedMemory({}))).toEqual({ orphanFiles: 0, orphanRows: 0, missingFileRows: 0 }); // repeat
+  });
+  it('[NS-37-R5] a purged letter\'s picture loses all three files, then its row; a copy that will not go keeps the row for the next launch', async () => {
+    const { db } = nodeDb();
+    migrate(db, ctx);
+    letter(db, 'gone');
+    entryMediaStore(db).put(row('gone', 'mGone'));
+    db.run("DELETE FROM entries WHERE id = 'gone'"); // its letter was purged
+    const rows = () => db.all<{ id: string }>('SELECT id FROM entry_media').map((r) => r.id);
+    const stubborn = memoryFiles();
+    for (const n of ['mGone.jpg', 'mGone-512.jpg', 'mGone-1280.jpg']) await stubborn.write(n, Uint8Array.of(1));
+    const remove = stubborn.remove.bind(stubborn);
+    stubborn.remove = async (p: string) => { if (p === 'mGone-1280.jpg') throw new Error('busy'); await remove(p); };
+    await sweepPhotos(db, stubborn, pickedMemory({}));
+    expect([rows(), stubborn.disk.has('mGone.jpg'), stubborn.disk.has('mGone-1280.jpg')]).toEqual([['mGone'], true, true]);
+    stubborn.remove = remove;
+    expect(await sweepPhotos(db, stubborn, pickedMemory({}))).toEqual({ orphanFiles: 0, orphanRows: 1, missingFileRows: 0 });
+    expect([rows(), [...stubborn.disk.keys()]]).toEqual([[], []]);
+  });
+  it('[NS-37-R5] a row whose stored copy is missing goes, and its smaller copies go with it', async () => {
+    const { db } = nodeDb();
+    migrate(db, ctx);
+    letter(db, 'e1');
+    entryMediaStore(db).put(row('e1', 'mNoFile'));
+    const files = memoryFiles();
+    for (const n of ['mNoFile-512.jpg', 'mNoFile-1280.jpg']) await files.write(n, Uint8Array.of(1));
+    expect(await sweepPhotos(db, files, pickedMemory({}))).toEqual({ orphanFiles: 2, orphanRows: 0, missingFileRows: 1 });
+    expect([...files.disk.keys()]).toEqual([]);
+  });
 });
 
 describe('[NS-01-R13a][NX-39-R36][C10] the switcher snapshot is blank (Karma ruling: with or without App lock)', () => {

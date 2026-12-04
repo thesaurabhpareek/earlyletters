@@ -1,6 +1,7 @@
 /**
  * The phone's files for Photo with a letter (expo-file-system 57). Three folders:
- * - `Library/Application Support/photos/<media_id>.jpg` on iOS (security review T5: not in Documents, which a Files-app
+ * - `Library/Application Support/photos/<media_id>.jpg` on iOS, and its smaller copies `<media_id>-512.jpg` and
+ *   `<media_id>-1280.jpg` (NS-37, excluded from the iPhone backup) (security review T5: not in Documents, which a Files-app
  *   setting could expose; NOT excluded from the iPhone backup, NX-39 F9; ADR 0028 D1 as accepted in CR-62). The name
  *   is an opaque id, never an original name; no entry id is in it, and only that shape is ever written or removed. A
  *   file is written whole and the row is made after it, so a kill between the two leaves a file with no row, which the
@@ -13,7 +14,7 @@
  */
 import { Directory, File, Paths } from 'expo-file-system';
 import type { BakedFiles } from './baker';
-import { isStoredName, photoPath, type PhotoFiles, type PickedFiles } from './types';
+import { isDerivativeName, isPhotoFileName, photoFileNames, photoPath, type PhotoFiles, type PickedFiles } from './types';
 
 export const PHOTOS_FOLDER = 'photos';
 export const PICKER_CACHE_FOLDER = 'ImagePicker';
@@ -55,8 +56,11 @@ export function withinFolder(uri: string, folderUri: string): boolean {
   return PLAIN_NAME.test(rest);
 }
 
-/** Only the stored shape; `.`, `..`, `.jpg`, a separator or another extension is refused, so no name reaches the folder itself (review M1). */
-const safeName = isStoredName;
+/**
+ * Only the stored shape or a smaller copy's (NS-37); `.`, `..`, `.jpg`, a separator or another extension is refused, so
+ * no name reaches the folder itself (review M1).
+ */
+const safeName = isPhotoFileName;
 
 /**
  * The file of the stored picture `mediaId`, through the same guard as write and remove; null when the id cannot make a
@@ -68,6 +72,9 @@ export function storedPhotoFile(mediaId: string): File | null {
   return safeName(name) ? new File(photosDir(), name) : null;
 }
 
+/** Every file of the picture `mediaId`, smaller copies first and the stored copy last, through the same guard (NS-37-R5). */
+export const photoFilesOf = (mediaId: string): File[] => photoFileNames({ mediaId }).map((name) => new File(photosDir(), name));
+
 /** A new name for a temporary file; the id is the caller's (a UUIDv7 on the phone). */
 function freshName(id: string, ext: string): string {
   const name = `${id}.${ext}`;
@@ -78,7 +85,13 @@ function freshName(id: string, ext: string): string {
 /** Where scribe-photo's picker copies the next picked original: a new file in Caches/ImagePicker. */
 export const pickerDestination = (id: string): string => new File(pickerDir(), freshName(id, 'img')).uri;
 
-export function expoPhotoFiles(): PhotoFiles {
+/**
+ * Sets the iPhone-backup exclusion on one file and reads it back. The device passes ScribeFiles' (photos/device.ts); this
+ * file imports no native module, so it loads in Node.
+ */
+export type BackupExcluder = (uri: string) => boolean;
+
+export function expoPhotoFiles(excludeUri?: BackupExcluder): PhotoFiles {
   return {
     async write(path, bytes) {
       if (!safeName(path)) throw new Error('photo_path_refused');
@@ -100,6 +113,15 @@ export function expoPhotoFiles(): PhotoFiles {
     },
     async freeBytes() {
       return Paths.availableDiskSpace;
+    },
+    async excludeFromBackup(path) {
+      // Only a smaller copy is excluded (NS-37-R4); the stored copy stays in the iPhone backup (ADR 0028 D1, NX-39 F9).
+      if (!excludeUri || !isDerivativeName(path)) return false;
+      try {
+        return excludeUri(new File(photosDir(), path).uri) === true;
+      } catch {
+        return false;
+      }
     },
   };
 }

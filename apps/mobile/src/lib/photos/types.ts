@@ -47,11 +47,47 @@ export interface PhotoFiles {
   /** Every path under the folder, for the wipe. */
   list(): Promise<string[]>;
   freeBytes(): Promise<number>;
+  /**
+   * Sets the iPhone-backup exclusion on a smaller copy and reads it back (NS-37-R4); false on any doubt, and then the
+   * copy is removed. Absent: no smaller copy is kept.
+   */
+  excludeFromBackup?(path: string): Promise<boolean>;
 }
 
 export const photoPath = (p: Pick<StoredPhoto, 'mediaId' | 'ext'>): string => `${p.mediaId}.${p.ext}`;
-/** The one name a stored picture has: `<media_id>.jpg`. Nothing else is written, removed or counted in photos/. */
+/** The one name a stored picture has: `<media_id>.jpg`. */
 export const isStoredName = (name: string): boolean => /^[0-9A-Za-z-]{1,64}\.jpg$/.test(name);
+
+/**
+ * The two smaller copies of a stored picture (NS-37): the list copy, about 512 px on the long side, and the page copy,
+ * about 1,280 px, named `<media_id>-512.jpg` and `<media_id>-1280.jpg` beside the stored copy. Their names come from
+ * the row's id, so there is no new column, and they go whenever the stored copy goes (NS-37-R5).
+ */
+export const DERIVATIVE_LONG_EDGES = [512, 1280] as const;
+export type DerivativeEdge = (typeof DERIVATIVE_LONG_EDGES)[number];
+export const derivativePath = (p: Pick<StoredPhoto, 'mediaId'>, edge: DerivativeEdge): string => `${p.mediaId}-${edge}.jpg`;
+const DERIVATIVE_NAME = /^([0-9A-Za-z-]{1,64})-(512|1280)\.jpg$/;
+export const isDerivativeName = (name: string): boolean => DERIVATIVE_NAME.test(name);
+/** The only names written, removed or counted in photos/: a stored copy or one of its smaller copies. */
+export const isPhotoFileName = (name: string): boolean => isStoredName(name) || isDerivativeName(name);
+
+/**
+ * Every file of one picture, smaller copies first and the stored copy last, so a remover that stops part way leaves
+ * the stored copy and its row to find the rest at the next try. An id that cannot make a safe name gives no name.
+ */
+export const photoFileNames = (p: Pick<StoredPhoto, 'mediaId'>): string[] =>
+  [...DERIVATIVE_LONG_EDGES.map((e) => derivativePath(p, e)), photoPath({ mediaId: p.mediaId, ext: STORED_EXT })].filter(isPhotoFileName);
+
+/**
+ * The media ids a name in photos/ can belong to. `a-512.jpg` reads both ways (the stored copy of `a-512`, or the list
+ * copy of `a`), so both are given and a file stays while either has a row: the sweep never deletes a live picture's file.
+ */
+export function ownerIdsOf(name: string): string[] {
+  const ids = isStoredName(name) ? [name.slice(0, -'.jpg'.length)] : [];
+  const m = DERIVATIVE_NAME.exec(name);
+  if (m) ids.push(m[1]);
+  return ids;
+}
 
 /**
  * The native re-encode that turns a picture's pixels upright (ImageIO). Exif is dropped from the stored copy, so a
@@ -62,6 +98,15 @@ export const isStoredName = (name: string): boolean => /^[0-9A-Za-z-]{1,64}\.jpg
  */
 export interface OrientationBaker {
   bake(original: Uint8Array, source?: { uri?: string }): Promise<Uint8Array | null>;
+}
+
+/**
+ * Makes a smaller copy of a stored picture (NS-37): a JPEG of exactly `size`, or null. The only decoder is native
+ * (modules/scribe-photo) and its re-encode has a fixed 4,032 px cap, so nothing implements this yet: without it no
+ * smaller copy is made and commitPhoto behaves as before (BL-932 slice 1).
+ */
+export interface PhotoResizer {
+  resize(stored: Uint8Array, size: { width: number; height: number }): Promise<Uint8Array | null>;
 }
 
 /** What the system picker hands back. Only the still of a Live Photo is ever read. */
@@ -102,4 +147,6 @@ export interface PhotoDeps {
   sha256: (bytes: Uint8Array) => Promise<string>;
   /** The native re-encode step. Absent until the device adapter exists. */
   orientation?: OrientationBaker;
+  /** Makes the smaller copies. Absent by default; nothing wires one yet (BL-932 slice 2). */
+  resizer?: PhotoResizer;
 }
