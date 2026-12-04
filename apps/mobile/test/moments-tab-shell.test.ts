@@ -30,7 +30,7 @@ describe('the Moments tab shell', () => {
     expect(screen).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|\b\d+px\b|fontSize|duration|withTiming|Animated/i);
   });
 
-  it('the heading is a heading with an accessibility label, and flag off sends a link to Home', () => {
+  it('[NS-53-R1] the heading is a heading with an accessibility label, and flag off sends a link to Home', () => {
     expect(screen).toMatch(/asHeading/);
     expect(screen).toMatch(/accessibilityLabel=\{label\}/);
     expect(screen).toMatch(/if \(!MOMENTS_TAB_ON\) return <Redirect href="\/" \/>/);
@@ -47,7 +47,8 @@ describe('the Moments tab shell', () => {
       expect('href' in opts && 'tabBarButton' in opts).toBe(false);
     }
     expect((momentsTabVisibility(false).tabBarButton as () => null)()).toBeNull();
-    expect(momentsTabVisibility(false).tabBarItemStyle).toEqual({ display: 'none' });
+    // width 0: BL-1545, see moments-tab-ipad-sizing.test.ts.
+    expect(momentsTabVisibility(false).tabBarItemStyle).toEqual({ display: 'none', width: 0 });
     expect(momentsTabVisibility(true)).toEqual({});
     const layoutText = readFileSync(join(SRC, 'app/(tabs)/_layout.tsx'), 'utf8');
     expect(layoutText.split("\n").find((l) => l.includes('name="moments"'))).not.toMatch(/\bhref\b/);
