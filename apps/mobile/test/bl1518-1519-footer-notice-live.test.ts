@@ -30,7 +30,7 @@ describe('[BL-1519] End of book: the live region is named and does not wrap the 
   const f = code('app/read-together.tsx');
   const end = f.slice(f.indexOf('function EndOfBook'));
   it('names the live region and puts the moon and the line in it', () => {
-    expect(end).toMatch(/<View accessibilityLiveRegion="polite" className="gap-8" testID="readTogether\.end\.live">\s*<LineArt name="moon"[\s\S]*?\{rt\.endOfBook\}[\s\S]*?<\/View>/);
+    expect(end).toMatch(/<View accessibilityLiveRegion="polite" className="gap-8" testID="readTogether\.end\.live">\s*<LineArt name="moon"[\s\S]*?\{joinLastTwoWords\(rt\.endOfBook\)\}[\s\S]*?<\/View>/);
   });
   it('the buttons are not inside it', () => {
     const live = end.match(/<View accessibilityLiveRegion="polite"[\s\S]*?<\/View>\s*<\/PinnedActionLayout>/)![0];

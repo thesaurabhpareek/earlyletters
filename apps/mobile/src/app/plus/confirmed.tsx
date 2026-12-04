@@ -18,6 +18,7 @@ import { router, Stack } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, Share, Text as RNText, View } from 'react-native';
 import { brand } from '@scribe/brand';
+import { joinLastTwoWords } from '@/components/onboarding/finale-title.logic';
 import { Button } from '@/components/ui/button';
 import { PINNED_ACTION } from '@/components/ui/pinned-action.logic';
 import { SafeAreaView } from '@/components/ui/safe-area-view';
@@ -114,8 +115,9 @@ export default function PlusConfirmed() {
     <SafeAreaView className="flex-1 bg-background" edges={['top', 'bottom']}>
       <Stack.Screen options={{ headerShown: false, gestureEnabled: true }} />
       <ScrollView testID="plusConfirmed.screen" contentContainerClassName="gap-5 px-5 pb-10 pt-8">
+        {/* Balanced (BL-418): at the larger text sizes the title wraps; the last two words stay together. Words unchanged. */}
         <Text ref={heading} role="heading" variant="title1">
-          {c.title}
+          {joinLastTwoWords(c.title)}
         </Text>
         <Text variant="headline">{confirmation.planName}</Text>
         <View className="gap-3">

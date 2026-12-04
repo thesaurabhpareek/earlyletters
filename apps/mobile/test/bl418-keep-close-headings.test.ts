@@ -24,7 +24,7 @@ describe('[BL-418][E3] the Keep sheet has a visible way out in its header', () =
 describe('[BL-418][E4] headings and sentences start-align; pictures stay centred', () => {
   it('End of book: the heading is not centred, the moon stays centred', () => {
     const f = code('app/read-together.tsx');
-    expect(f).toMatch(/<Text variant="title1" asHeading>\s*\{rt\.endOfBook\}/);
+    expect(f).toMatch(/<Text variant="title1" asHeading>\s*\{joinLastTwoWords\(rt\.endOfBook\)\}/);
     expect(f).toMatch(/<LineArt name="moon"[^>]*alignSelf: 'center'/);
   });
   it('Book empty: the cover is centred, the heading and body start-align', () => {
