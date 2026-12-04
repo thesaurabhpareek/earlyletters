@@ -232,12 +232,12 @@ describe('[B5-5] the sweep never runs on a Keychain read that failed or was unav
   const U = '3f2b8c1e-5d4a-4e7b-9c60-1a2b3c4d5e6f';
   const session = JSON.stringify({ user: { id: U } });
 
-  it('the read is typed: found, unavailable (a null, an empty value or a throw), none (a blob with no string user id)', async () => {
+  it('the read is typed: found, unavailable (a null, an empty value or a throw), no_user_id (a blob with no string user id)', async () => {
     const { readStoredSession } = await import('../src/lib/auth/stored-session.logic');
     expect(await readStoredSession(async () => session)).toEqual({ kind: 'found', userId: U });
     expect(await readStoredSession(async () => null)).toEqual({ kind: 'unavailable' }); // BL-1198: a locked Keychain may answer null
     expect(await readStoredSession(async () => '')).toEqual({ kind: 'unavailable' });
-    expect(await readStoredSession(async () => JSON.stringify({ user: {} }))).toEqual({ kind: 'none' });
+    expect(await readStoredSession(async () => JSON.stringify({ user: {} }))).toEqual({ kind: 'no_user_id' });
     expect(await readStoredSession(async () => { throw new Error('keychain locked'); })).toEqual({ kind: 'unavailable' }); // before first unlock, transient error
   });
 
@@ -259,12 +259,52 @@ describe('[B5-5] the sweep never runs on a Keychain read that failed or was unav
     }
   });
 
-  it('a stored blob with no string user id (none) sweeps, and a failed delete is retried at the next settled run', async () => {
+  it('[BL-1199] a stored blob with no string user id is its own unknown state, carries nothing from the blob, and deletes nothing', async () => {
+    const { readStoredSession, backupSweepFor } = await import('../src/lib/auth/stored-session.logic');
+    const { deleteBackupFilesExcept } = await import('../src/lib/backup/files');
+    put(h.disk, at(FILE), 64);
+    put(h.disk, at(`${FILE}-wal`), 64);
+    const blobs = [
+      { user: {} },
+      { user: { id: 42 } },
+      { user: { id: null } },
+      { user: { id: [U] } },
+      { user: null },
+      {},
+      { access_token: 'asha-token', refresh_token: 'asha-refresh', user: { email: 'asha@example.test' } },
+    ];
+    for (const blob of blobs) {
+      const read = await readStoredSession(async () => JSON.stringify(blob));
+      expect(read, JSON.stringify(blob)).toEqual({ kind: 'no_user_id' });
+      expect(Object.keys(read)).toEqual(['kind']); // content-free: no token, email or id from the blob
+      const plan = backupSweepFor(null, null, read);
+      expect(plan).toEqual({ run: false });
+      if (plan.run) deleteBackupFilesExcept(plan.keep);
+      expect(h.disk.files.has(at(FILE)) && h.disk.files.has(at(`${FILE}-wal`))).toBe(true);
+    }
+  });
+
+  it('[BL-1199] a blob with a string user id behaves as before: found, and that account keeps its file', async () => {
+    const { readStoredSession, backupSweepFor } = await import('../src/lib/auth/stored-session.logic');
+    const { deleteBackupFilesExcept } = await import('../src/lib/backup/files');
+    const BEE_FILE = 'backup-7a1c9d2e-0b3f-4a5d-8e6c-2f1a0b9c8d7e.db';
+    put(h.disk, at(FILE), 64);
+    put(h.disk, at(BEE_FILE), 64);
+    const read = await readStoredSession(async () => session);
+    expect(read).toEqual({ kind: 'found', userId: U });
+    const plan = backupSweepFor(read.kind === 'found' ? read.userId : null, null, read);
+    expect(plan).toEqual({ run: true, keep: U });
+    if (plan.run) deleteBackupFilesExcept(plan.keep);
+    expect(h.disk.files.has(at(FILE))).toBe(true);
+    expect(h.disk.files.has(at(BEE_FILE))).toBe(false);
+  });
+
+  it('a live sign-out sweeps, and a failed delete is retried at the next settled run', async () => {
     const { backupSweepFor } = await import('../src/lib/auth/stored-session.logic');
     const { deleteBackupFilesExcept } = await import('../src/lib/backup/files');
     put(h.disk, at(FILE), 64);
     h.disk.undeletable.add(at(FILE));
-    const plan = backupSweepFor(null, null, { kind: 'none' });
+    const plan = backupSweepFor(null, U, { kind: 'no_user_id' });
     expect(plan).toEqual({ run: true, keep: null });
     if (plan.run) expect(deleteBackupFilesExcept(plan.keep).failed).toBe(1);
     h.disk.undeletable.clear();
