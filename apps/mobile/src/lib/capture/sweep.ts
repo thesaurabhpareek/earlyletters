@@ -181,8 +181,8 @@ async function reconcile(): Promise<SweepReport> {
  * file that still will not delete keeps the row, marked and off every list, for the next launch. The mark is read
  * again first: a pull may have brought the draft back (sync/merge.ts applyHeldRows), and then nothing is touched.
  */
-function finishLetGo(id: string): void {
-  letItGo(id, getDraft(id)?.audioUri, {
+export function finishLetGo(id: string): boolean {
+  return letItGo(id, getDraft(id)?.audioUri, {
     beginDiscard: () => getDraft(id)?.state === 'discarding', // step 1 was taken before the app stopped
     deleteFile: (uri) => {
       const { drafts, entries } = audioRows();

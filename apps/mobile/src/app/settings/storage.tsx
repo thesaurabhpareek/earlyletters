@@ -1,6 +1,6 @@
 import { Stack } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Alert, ScrollView, View } from 'react-native';
+import { Alert, ScrollView, View, type Text as RNText } from 'react-native';
 import { Button, ListRow, ListSection, Text, ToggleRow } from '@/components/ui';
 import { fill } from '@/lib/copy';
 import {
@@ -16,8 +16,9 @@ import {
 } from '@/lib/packs';
 import { formatBytes, packName, packsCopy as t } from '@/lib/packs/copy';
 import { getPackManifest } from '@/lib/remote';
-import { announce } from '@/lib/a11y';
+import { announce, useA11yRef, useFocusOnMount } from '@/lib/a11y';
 import { track } from '@/lib/analytics/track';
+import { StuckRecording } from '@/components/settings/stuck-recording';
 import { languagesInUse, packsShownAsLanguages, SpeechRow } from '@/components/settings/speech-row';
 import { speechSettingsCopy } from '@/lib/models/copy';
 import { useWordsTick } from '@/lib/transcription-queue/use-words';
@@ -25,8 +26,10 @@ import { useWordsTick } from '@/lib/transcription-queue/use-words';
 /**
  * Settings > Storage (founder decision 15): what is downloaded, how big, and
  * a way to remove it. Downloads in progress show their state with Stop and
- * Try again. Letters and recordings never appear here and are never touched
- * (they live in Documents, not in the packs folder).
+ * Try again. Letters and recordings are never listed here and are never touched
+ * (they live in Documents, not in the packs folder). One exception, NS-09-R6 (BL-1446): when a recording the person
+ * let go will not delete, after 3 failed tries, one state line says so with Remove now (components/settings/
+ * stuck-recording.tsx). Never a list, a count, or anything that names the recording.
  *
  * Reached from a Settings row (the coordinator adds it to settings/index.tsx).
  *
@@ -82,6 +85,10 @@ export default function Storage() {
   const { installed, progress } = usePacks();
   const [cellular, setCellular] = useState(allowCellular);
   const used = storageBytes();
+  // After Remove now clears the stuck line, VoiceOver focus goes to the intro rather than to a view that is gone.
+  const introRef = useA11yRef<RNText>();
+  const [clearedCount, setClearedCount] = useState(0);
+  useFocusOnMount(introRef, clearedCount > 0, clearedCount);
   useWordsTick();
   const languages = languagesInUse();
   const asLanguages = packsShownAsLanguages(languages);
@@ -103,9 +110,11 @@ export default function Storage() {
   return (
     <ScrollView contentContainerClassName="gap-7 px-5 pb-12 pt-4" contentInsetAdjustmentBehavior="automatic">
       <Stack.Screen options={{ title: t.title }} />
-      <Text variant="subhead" tone="muted">
+      <Text ref={introRef} variant="subhead" tone="muted">
         {t.intro}
       </Text>
+
+      <StuckRecording onCleared={() => setClearedCount((n) => n + 1)} />
 
       <ListSection title={speechSettingsCopy.title} footer={speechSettingsCopy.footer}>
         {languages.map((lang) => (
