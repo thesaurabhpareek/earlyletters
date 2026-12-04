@@ -241,7 +241,14 @@ describe('[BL-2227] a child switch (Tonight and the Book\'s first chapter) on 2,
   const f = seeded();
   const SEEN_KEY = 'book.seenFromOthers'; // (tabs)/book.tsx
 
+  // The room reads "A month ago" from today's date; the fixture's last letters are in late October 2026, so a fixed day
+  // keeps that window full and the check below meaningful whenever the suite runs. Only Date is faked: the timings use
+  // performance.now.
+  const PINNED_NOW = new Date('2026-11-20T19:00:00.000Z');
+
   beforeAll(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(PINNED_NOW);
     store.closeStore();
     expect(store.openStore({ open: () => ({ db: f.db, close: () => {} }), now: f.ctx.now, newId: f.ctx.newId }).ok).toBe(true);
   });
@@ -249,6 +256,7 @@ describe('[BL-2227] a child switch (Tonight and the Book\'s first chapter) on 2,
     resetBookWritersForTest();
     store.closeStore();
     f.close();
+    vi.useRealTimers();
   });
 
   // Tonight's room and useChildren's read are the app's own functions (imported above), not copies, so the timed
@@ -332,6 +340,7 @@ describe('[BL-2227] a child switch (Tonight and the Book\'s first chapter) on 2,
     for (const { to, room } of rooms) {
       const direct = store.readTonight(to, store.todayISO(room.at));
       expect(direct.lastOccurredOn).not.toBeNull();
+      expect(direct.window.length).toBeGreaterThan(0); // a full window, so a wrong book's read cannot match it
       expect(room.window.map((e) => e.id)).toEqual(direct.window.map((e) => e.id));
       expect(room.markToday).toBe(direct.markToday);
     }
