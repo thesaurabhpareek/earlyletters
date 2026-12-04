@@ -68,6 +68,13 @@ export async function makeDerivatives(deps: Pick<PhotoDeps, 'files' | 'resizer' 
   }
 }
 
-/** The copies of a picture, made on a later turn so Keep never waits for them (NS-37 section 3). Never rejects. */
+/** The copy jobs in the order they were asked for. Each job never rejects, so one that fails never stops the next. */
+let jobs: Promise<void> = Promise.resolve();
+
+/**
+ * The copies of a picture, made on a later turn so Keep never waits for them (NS-37 section 3), one picture after
+ * another: a second picture's copies start only once the first's are done, so at most one resize is ever in flight and a
+ * take that opens overlaps at most that one decode (NS-37-R2, CR-273 ruling 6; review A on #2407). Never rejects.
+ */
 export const makeDerivativesLater = (deps: Pick<PhotoDeps, 'files' | 'resizer' | 'store' | 'busy'>, photo: StoredPhoto): Promise<void> =>
-  pause(0).then(() => makeDerivatives(deps, photo)).catch(() => {});
+  (jobs = jobs.then(() => pause(0)).then(() => makeDerivatives(deps, photo)).catch(() => {}));
