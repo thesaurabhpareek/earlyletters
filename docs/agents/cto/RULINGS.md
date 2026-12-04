@@ -1875,3 +1875,69 @@ Way back: revert the commit.
 - Why: the founder's words on 4 Dec 2026 at 11:19 UTC: "Track every single pending work diligently and focus on getting everything in product scope done and merged." The BACKLOG status lines change in the backlog sync PR, not here. BL-2350 and BL-2354 become rows in that PR; #2361 and #2382 already use them.
 - Door: two-way. Way back: set any row back to proposed in the backlog PR; revert #2363's fallback to the named lines.
 - Revisit when: a row turns out to need a decision it does not have, or the CPO or Chief Design Officer pick different fallback lines. Karma
+
+### CR-272 BL-381: the denied card stays a StateScreen, the floor is 50 MB, and a start that throws reads as busy or interrupted (4 Dec 2026, Karma via the stream 1 backlog session)
+- Verdict: RULED. Founder-only: no. Signed: Karma.
+- Question: BL-381's scope asked for the permission card on the shared Sheet, a 100 MB free-space preflight, separate cards for a prepareToRecord failure and a media services reset, and a re-check when the person comes back from iOS Settings. Does that scope hold, and is BL-381 done?
+- Tier and type: T1; clear.
+- Options considered: rewrite the row's Scope and Done when to match the specs and mark it done on what develop has (chosen); build the Sheet card, the 100 MB floor and the two extra cards as the old scope says; leave the row partly done.
+- Ruling: the denied card stays a StateScreen, not the shared Sheet (S13, TDD 09 2.15a, F04-U02, PATH-02). The free-space floor before a take is 50 MB, per F04-REQ-008. A prepareToRecord failure and a media services reset fold into busy before a take, and into an interruption once a take began (F04-U48, S14). After the person turns the microphone on in iOS Settings and comes back, Listen returns to Ready: one tap on Start begins the take, and nothing records before Start. BL-381 is done; the batch 4 status sync (#2434) rewrites its Scope and Done when and marks it.
+- Why: the old scope disagreed with the specs it serves. F04-U02 names a `StateScreen` for a denied permission, and 06-nfr 11.3 (F04-REQ-008) sets 50 MB, not 100. Each part is on develop: `MicProblem`, `startFailure` and `afterForeground` in `apps/mobile/src/components/capture/listen.logic.ts`, and `MIN_FREE_BYTES_TO_RECORD` in `apps/mobile/src/lib/capture/free-space.ts`, pinned in `apps/mobile/test/listen.test.ts` and the web journey `[J05f]`.
+- Door: two-way. Way back: a new ruling that reopens BL-381 with the parts it wants built.
+- Revisit when: a device run shows a busy or interrupted screen for a cause a parent has to act on differently, or a spec changes the floor. Karma
+
+### CR-273 BL-932 slice 2: four stacked PRs, no fallback to the original on the letter page, photos only where the resizer exists, and one copy job at a time (4 Dec 2026, Karma via the stream 1 backlog session)
+- Verdict: RULED. Founder-only: no. Signed: Karma.
+- Question: slice 2 of BL-932 (CR-270) grew past review size, and its reviews left open points: how to split it, what the letter page shows before its copy exists, what a binary without the native resizer does, whether an over-the-air update can reach such a binary, what counts as a decoder on the capture path, what a sound copy is, how far a resize may overlap a take, and what the sweep may judge as a copy.
+- Tier and type: T2 (native code that handles family photos, as CR-270); complicated.
+- Options considered: four stacked PRs and the calls below (chosen); slice 2 as one PR; the letter page falling back to the stored original while its copy is missing; a native cancel for a running resize.
+- Ruling:
+  1. Slice 2 is four PRs stacked on #2388 (slice 1), merged in this order: #2405 (2a, the native resize and its adapter), #2407 (2b, the gates and wiring), a 2b2 PR (#2429: the photo capability, the JPEG check and the baker pin), then #2408 (2c, the readers).
+  2. The letter page asks for its page copy on first view and never falls back to the stored original. NS-37 stands.
+  3. Whether scribe-photo has `resizeStored` folds into the photo capability. A build without the resizer has the photo capability off, so it draws no photo surface.
+  4. #2407's body states the runtimeVersion and how far an over-the-air update can reach.
+  5. A stored copy counts as a JPEG only when it starts with FF D8 and ends with FF D9.
+  6. A take that opens while a resize is running may overlap that one decode. I accept that, with no native cancel. No resize starts during a take, and copy jobs run one at a time: no native call starts while one still runs, even one past its 20 s timeout.
+  7. The sweep's `ownerIdsOf` guard stays: a copy-shaped name that another live row owns is never judged as that row's copy.
+  - The decoder definition: `photos/baker.ts` is no decoder on the capture path (NS-37-R2) as long as the capture path reaches it only by a dynamic import at Keep, pinned by a test (the baker pin).
+  - Size: #2407 is accepted at 660 changed lines, 480 of them tests.
+- Why: smaller PRs keep each counted review readable. NS-37-R8 lets only the export read the stored copy, so the letter page shows its existing placeholder and swaps the copy in when it is made. Without ruling 3, Android and a development client built before 2a would draw a blank frame for every picture. Neither `apps/mobile/app.config.ts` nor `eas.json` sets `runtimeVersion`, `updates` or a channel, and `expo-updates` is not a dependency, so JavaScript ships only inside its own binary; a development client loading from Metro is the one way newer JavaScript meets an older binary, and ruling 3 covers it. A copy cut short by a kill does not end at FF D9, and FF D8 catches a file that was never a JPEG. A native call can't be cancelled, so ruling 6 bounds the overlap to one decode instead of promising none. The 480 test lines close #2407's own Review A.
+- Door: two-way. Way back: revert the stack from the top, one PR at a time; with #2429 reverted, the photo switch reads the build value alone again. Photos stay off in the store build (CR-270).
+- Revisit when: a device run on an iPhone SE 3 shows a dropped start or a glitch in the take (ruling 6); `expo-updates` or a runtimeVersion is added (ruling 4); or photos turn on in a store build. Karma
+
+### CR-274 #2383 and #2399: a guard test catches honest mistakes and fails closed; a deliberate disguise is the review gate's job (4 Dec 2026, Karma via the stream 1 backlog session)
+- Verdict: RULED. Founder-only: no. Signed: Karma.
+- Question: round after round, the reviews of #2383 (BL-1162, the deletion steering test) found new spellings a migration could use to hide a steering path from the test's lexer. Must the test catch every disguise before it merges? The same question came up for the backlog checker in #2399 (BL-2371) and exotic markdown.
+- Tier and type: T1 (the scope of two guard tests; no runtime change); complicated.
+- Options considered: guard against honest mistakes and fail closed where unsure (chosen); require each guard to catch deliberate disguises before it merges.
+- Ruling: the deletion steering test guards against an honest migration that opens a steering path by accident. It must catch every pattern it names, and it fails closed wherever its lexer is unsure. A migration written to disguise a steering path is the review gate's job (CR-70). Disguised spellings are follow-ups in BL-2397, not must-fixes on #2383. The same threat model holds for the backlog checker in #2399 (BL-2371): it catches honest mistakes in BACKLOG.md, and exotic markdown disguises are follow-up notes, not must-fixes.
+- Why: a lexer can't win against an author who sets out to beat it, and asking it to kept #2383 in review: five heads drew a FAIL before both reviews passed with notes at `341f788c`. The counted reviews read the migration itself, and a `supabase/**` change needs one of them from the security lens (CR-73). Failing closed means an unsure parse is a red test, never a quiet pass.
+- Door: two-way. Way back: a new ruling that makes a named disguise a must-fix.
+- Revisit when: a disguised migration reaches review, or a BL-2397 follow-up shows an honest spelling the lexer misses. Karma
+
+### CR-275 I merge auth, supabase/** and deletion PRs into develop under the gates; D-041's founder-merge line and D-104 item 1 no longer apply to those merges (4 Dec 2026, Karma via the stream 1 backlog session)
+- Verdict: RULED. Founder-only: no. Signed: Karma.
+- Question: Review A on #2423 (comment 7423773901, finding 7) reads D-041 as "this touches auth, so the founder merges". D-104 item 1 says the same for server code, `supabase/**`, auth, payments, migrations and release configuration. Who merges these into develop?
+- Tier and type: T1; clear.
+- Options considered: I merge them under the gates (chosen); the founder merges them, as D-041 and D-104 item 1 read.
+- Ruling: for merges into develop, D-041's founder-merge line and D-104 item 1 are replaced by D-132, D-168 and CR-73. I merge auth, `supabase/**` and deletion PRs into develop once the gates hold (CR-70, CR-73), including the security-lens review CR-73 requires for `supabase/**`. Applying a migration to a hosted project stays the founder's, a physical act queued in `docs/release/FOUNDER_QUEUE.md`.
+- Why: D-132 (31 Oct) gave me merge decisions, naming database and auth among them. D-168 (22 Nov) said Karma merges every PR, and CR-73 cut the founder's list to acts only he can do. D-104 is still marked proposed, and its own 17 Oct update says D-107 replaced item 1. D-132 keeps the hosted apply with the founder. D-041's text was never amended, so reviews keep reading it.
+- Door: two-way. Way back: a new ruling, or the founder's own word, which supersedes this entry.
+- Revisit when: the founder says otherwise, or D-041 is amended to point here. Karma
+
+### CR-276 Smaller calls of 4 Dec: the letters line, Android announce, a duplicate, three PRs that land as they are, and the merge-day rule (4 Dec 2026, Karma via the stream 1 backlog session)
+- Verdict: RULED (D-168). Founder-only: no. Signed: Karma.
+- Question: during the 4 Dec push I settled small calls in PR comments and stream notes. Which of those need a record here?
+- Tier and type: T1; clear.
+- Options considered: one line each here (chosen); leave them in PR comments and stream notes only; give each its own CR entry.
+- Ruling:
+  - #2401 (BL-2372): the code step's letters line is gated on the active book holding a letter (`countBookLetters`), not on any book holding one.
+  - BL-2383: `announce()` stays silent on Android by design (`apps/mobile/src/lib/a11y.ts` line 58). TalkBack reads a polite live region instead, as the doc comment above it says; lines spoken only through `announce` are BL-2387.
+  - #2425 is closed as a duplicate of #2262, which makes the same change to the same test (comment 7423911470).
+  - #2421 (BL-2272): size accepted at 1169 lines, about 520 of them tests; the proposal docs are not split out (comment 7423726684).
+  - #2406 (BL-362): size accepted (comment 7421835525).
+  - #2418 (BL-362): lands as it is (comment 7423286001); its follow-ups become backlog rows.
+  - Merge-day rule: before each merge I rerun the PR's required check against current develop and re-read the head. A PR that conflicts or goes red at its turn gets develop merged in by its author, then a fresh Review A and Review B on the new head. The dry run's 21 wave conflicts and 8 test pairs are planned for, with patches kept in the coordinator's notes.
+- Why: the founder's words on 4 Dec 2026, quoted in CR-271, ask that every pending piece of work be tracked. A letters line that names letters is false on a book with none. A green check on an old base says nothing about the tree a merge makes, and the dry run found 21 conflicts and 8 test pairs.
+- Door: two-way. Way back: reopen #2425; split #2421; gate the letters line on any book again; a new ruling for an Android announce.
+- Revisit when: Android comes into scope for a store build (BL-2383), or a merge lands red despite the rule. Karma
