@@ -66,6 +66,7 @@ vi.mock('@/lib/store', () => ({
 }));
 
 import { exportCopy } from '@scribe/content';
+import { joinLastTwoWords } from '@/components/onboarding/finale-title.logic';
 import { copy } from '@/lib/copy';
 
 /** HTML-escaped as react-dom writes text. */
@@ -102,8 +103,10 @@ describe('[BL-933] FU-13d: the held-back line on the finished export', () => {
   it('[NS-01-R6][BL-1410] FU-13d: one picture held back: the One line, after "ready", and not the Many line', async () => {
     const html = await renderReady(1);
     expect(html).toContain(`>${esc(s.photoHeldBackOne)}<`);
-    expect(html.indexOf(`>${esc(copy.settings.export.ready)}<`)).toBeGreaterThan(-1);
-    expect(html.indexOf(`>${esc(copy.settings.export.ready)}<`)).toBeLessThan(html.indexOf(esc(s.photoHeldBackOne)));
+    // The heading renders balanced (BL-418): its last two words are joined by a no-break space, the words unchanged.
+    const ready = `>${esc(joinLastTwoWords(copy.settings.export.ready))}<`;
+    expect(html.indexOf(ready)).toBeGreaterThan(-1);
+    expect(html.indexOf(ready)).toBeLessThan(html.indexOf(esc(s.photoHeldBackOne)));
     expect(html).not.toContain(esc(s.photoHeldBackMany));
   });
 
