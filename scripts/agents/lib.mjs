@@ -62,6 +62,7 @@ export function parseBacklog(text) {
   const flush = (end) => {
     if (cur) {
       cur.block = lines.slice(cur.start, end).join("\n").trimEnd();
+      holdOnModeLines(cur);
       tasks.push(cur);
     }
     cur = null;
@@ -69,39 +70,562 @@ export function parseBacklog(text) {
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     if (/^## /.test(line)) {
+      // A section heading a reader may not see ("## ", "## <!-- -->", "## #", an image) leaves the
+      // lines after it under the row above to a reader, though they belong to no row, so that row
+      // is held unless the heading is plain text with a letter or digit (BL-2371).
+      if (cur && (!plainRowLine(line) || !/[\p{L}\p{N}]/u.test(rendered(line.slice(3))))) cur.rowUnplain = (cur.rowUnplain ?? 0) + 1;
       flush(i);
       section = line.replace(/^## /, "").trim();
       continue;
     }
-    const h = line.match(/^#### (BL-\d{3,4})\s+(.*)$/);
+    // (?=(\s+))\2 takes the whitespace atomically: /^#### (BL-\d{3,4})\s+(.*)$/ backtracked through a
+    // long run of it before a line end, which is quadratic (2.5 s for a 64 KB heading).
+    const h = line.match(/^#### (BL-\d{3,4})(?=(\s+))\2(.*)$/);
     if (h) {
       flush(i);
-      cur = { id: h[1], title: h[2].trim(), section, start: i, line: i + 1 };
+      cur = { id: h[1], title: h[3].trim(), section, start: i, line: i + 1 };
+      if (!plainRowLine(line)) cur.rowUnplain = 1;
       continue;
     }
-    if (cur && /^- Status:/.test(line)) parseStatusLine(cur, line);
+    // A line a reader may see differently from the dispatcher holds the row (BL-2371). CommonMark
+    // pairs code spans across the lines of a paragraph, so once a row line's backticks may not
+    // pair the way plainRowLine pairs them, no later line of the row has a span exempt either.
+    if (cur && !plainRowLine(line, cur.spansUnclear)) cur.rowUnplain = (cur.rowUnplain ?? 0) + 1;
+    if (cur && SPANS_UNCLEAR.test(line)) cur.spansUnclear = true;
+    // GitHub pairs math "$" across the lines of a paragraph, as it pairs code spans, so a "$"
+    // outside code spans on a line the next line continues holds the row: "- ${\text{Mode: human}"
+    // and "}$" read as one math span. develop's "$" lines are each a paragraph of their own.
+    if (cur && /\$/.test(cur.spansUnclear ? line : line.replace(CODE_SPAN, "")) && continues(lines[i + 1])) {
+      cur.rowUnplain = (cur.rowUnplain ?? 0) + 1;
+    }
+    if (cur && /^- Status:/.test(line)) {
+      // The last Status line wins, as before; check.mjs fails a row with more than one.
+      cur.statusLines = (cur.statusLines ?? 0) + 1;
+      parseStatusLine(cur, line);
+      // A next line that is not blank and starts no new block that can interrupt a paragraph (a
+      // non-empty bullet item, an item numbered 1, a heading of one to six "#", a quote) continues the Status line's list
+      // item, so a reader sees "Depends on:" and "BL-101." on separate lines as one field the
+      // parser never reads. develop has no such line; the row is held (statusWraps).
+      if (runsOn(lines, i)) cur.statusWraps = true;
+    } else if (cur) {
+      // A line a reader takes for a field the parser does not read (BL-2371).
+      const seen = readerLabel(line);
+      if (seen.word === "status" || seen.word === "lookalike") cur.statusLookalikes = (cur.statusLookalikes ?? 0) + 1;
+      else if (seen.word === "mode") {
+        (cur.modeLines ??= []).push(seen.value);
+        // A Mode line that runs onto the next line, or has a line nested under it, reads as one
+        // field ("Mode: agent" then "(human only)") whose value the parser cuts at the line end.
+        // develop's Mode lines are each followed by a bullet.
+        if (runsOn(lines, i)) cur.rowUnplain = (cur.rowUnplain ?? 0) + 1;
+      }
+    }
   }
   flush(lines.length);
   return tasks;
 }
 
+// The Status vocabulary: the "Status values" line in the header of docs/BACKLOG.md, which extends
+// the values ADR 0011 names (ready, blocked, needs-decision, in-review, done). "partly done" is the
+// one two-word value; "in-review" and "in-progress" are hyphenated, so "in review" is not a status.
+// check.mjs fails a row whose status starts with anything else (BL-2277).
+export const STATUS_VALUES = Object.freeze([
+  "proposed", "ready", "partly done", "blocked", "needs-founder", "needs-decision",
+  "in-progress", "in-review", "done", "superseded", "deferred",
+]);
+// Longest value first, so "partly done" is tried as a whole. The lookahead stops "done-ish" or
+// "readyx" from passing as "done" or "ready"; a space, comma, period or parenthesis may follow.
+const STATUS_VALUE_RE = new RegExp(
+  `^(${[...STATUS_VALUES].sort((a, b) => b.length - a.length).map((v) => v.replace(/ /g, "\\s+")).join("|")})(?![\\w-])`,
+  "i",
+);
+
+/** The listed Status value a status text starts with ("partly done", "blocked", ...), or undefined. */
+export function statusValue(statusText) {
+  const m = String(statusText ?? "").trim().match(STATUS_VALUE_RE);
+  return m ? m[1].toLowerCase().replace(/\s+/g, " ") : undefined;
+}
+
+// A Status line is "- Status: <value>. Mode: agent. Owner: qa. Depends on: BL-1. Size: S." Any
+// PR author can edit it, so it is parsed in time linear in its length (a regex that backtracks is
+// quadratic on a 64 KB run of "(" or whitespace), Mode and Owner are read only as their own fields,
+// and every "Depends on:" counts: text inside the Status value can neither stand in for a field
+// nor hide one (parseStatusLine).
+const STATUS_END_LABELS = ["Mode:", "Owner:", "Milestone:", "Depends on:", "Size:"];
+const SPACE = /\s/;
+const isSpace = (s, i) => i < s.length && SPACE.test(s[i]);
+// The characters "." never matches in a regex: \n, \r, U+2028 and U+2029.
+const isLineEnd = (s, i) => {
+  const c = s.charCodeAt(i);
+  return c === 10 || c === 13 || c === 0x2028 || c === 0x2029;
+};
+
 function parseStatusLine(task, line) {
   const body = line.replace(/^- /, "");
-  const status = body.match(/Status:\s*(.+?)\.\s+(?:Mode:|Owner:|Milestone:|Depends on:|Size:|$)/);
-  task.statusText = status ? status[1].trim() : (body.match(/Status:\s*([^.]*)/)?.[1] ?? "").trim();
+  // The value runs to the first "." followed by whitespace and a field label or the end of the
+  // line, as /Status:\s*(.+?)\.\s+(?:Mode:|Owner:|Milestone:|Depends on:|Size:|$)/ found it, and
+  // without one to the first "." (/Status:\s*([^.]*)/). `fields` is where the value ends.
+  const status = lazyMatch(body, "Status:", (e) => endsStatus(body, e));
+  const firstLabel = body.indexOf("Status:");
+  let fields;
+  if (status) {
+    task.statusText = body.slice(status[0], status[1]).trim();
+    // A line end (CR, U+2028, U+2029) in the first Status value makes the match fall through to a
+    // later "Status:". Fields are then read from the first "Status:", so the real fields before
+    // the later one still count; check.mjs fails the row (statusHidden).
+    fields = status[2] === firstLabel ? status[1] : firstLabel + "Status:".length;
+  } else {
+    const at = body.indexOf("Status:");
+    let start = at + "Status:".length;
+    while (at >= 0 && isSpace(body, start)) start++;
+    const dot = at < 0 ? -1 : body.indexOf(".", start);
+    fields = at < 0 ? body.length : dot < 0 ? body.length : dot;
+    task.statusText = (at < 0 ? "" : body.slice(start, fields)).trim();
+  }
+  // `status` stays the first word ("partly" for "partly done"): the dispatcher, brief and rank
+  // check compare it with single words. `statusValue` is the listed value, for check.mjs.
+  // check.mjs fails the row (statusHidden) when the line could be read two ways: a second
+  // "Status:" in any case, a CR, U+2028 or U+2029 anywhere but a trailing CR, or after the Status
+  // value any other control, format or default-ignorable character but a tab (NEL, zero-width and
+  // bidi marks, U+034F, U+3164 can hide or move a field). Inside the Status value check.mjs names
+  // such characters itself where the value is misread, and fails an accepted value that holds one
+  // (statusInvisible), since "ready (Mo<U+200B>de: human)" reads to a person as a Mode it is not.
+  const plain = body.replace(/\r$/, "");
+  // The line as a reader sees it: "St<x>atus:" or "St**atus**:" later on the line is a second
+  // Status to a reader, and "Mo<x>de: human" a Mode (BL-2371).
+  const seen = rendered(plain);
+  const kept = /[<>~\]&]/.test(plain) ? rendered(plain, true) : seen;
+  task.statusHidden =
+    (status !== undefined && status[2] !== firstLabel) ||
+    countOf(plain, /status:/gi) > 1 ||
+    countOf(seen, /status:/gi) > 1 ||
+    countOf(kept, /status:/gi) > 1 ||
+    /[\r\u2028\u2029]/.test(plain) ||
+    INVISIBLE.test(plain.slice(fields));
+  task.statusInvisible = INVISIBLE.test(plain);
+  // Anything outside tab and printable ASCII: a lookalike letter (a Cyrillic "o" in "Mode"), a
+  // blank that shows as a space (U+2800, U+1D159), a combining mark. The dispatcher holds such a
+  // row (unreadable) and check.mjs fails one it would run or count done (BL-2371).
+  task.statusPlain = /^[\t\x20-\x7e]*$/.test(plain);
   task.status = task.statusText.split(/[\s(]/)[0].toLowerCase();
-  const mode = body.match(/Mode:\s*([a-z]+)/i);
-  task.mode = mode ? mode[1].toLowerCase() : undefined;
+  task.statusValue = statusValue(task.statusText);
+  // Mode counts only as a field after the Status value: a "." and whitespace, then "Mode:". A
+  // "Mode: agent" inside the Status is ignored, and a row runs only if every Mode field says agent,
+  // so a second Mode field cannot make it runnable either.
+  // The label is matched in any case, as /Mode:\s*(\w+)/i did, so "mode: manual" still counts.
+  const modes = fieldStarts(body, "Mode:", fields, true).map((at) => {
+    const m = /\s*([a-z]+)/iy;
+    m.lastIndex = at;
+    return m.exec(body)?.[1].toLowerCase();
+  });
+  task.mode = modes.length && modes.every((m) => m === "agent") ? "agent" : modes.find((m) => m !== "agent");
+  // Any other "mode:" on the line, in any case and wherever it sits (inside the Status, the
+  // Owner, after a comma, glued to a "."), that does not say agent also holds the row back, so
+  // text that is not a field can only make a row run later.
+  // `heldBy` records which of these held the row back, so check.mjs can say why.
+  task.heldBy = [];
+  // The same scan runs on the line as rendered, so "Mo<x>de: human" or "Mo**de**: human" holds it.
+  for (const text of [plain, seen, kept]) {
+    if (task.mode !== "agent") break;
+    for (const m of text.matchAll(/mode[ \t]*:[ \t]*([a-z]*)/gi)) {
+      if (m[1].toLowerCase() !== "agent") {
+        task.mode = m[1].toLowerCase() || "unset";
+        task.heldBy.push("mode");
+        break;
+      }
+    }
+  }
   // The owner list ends at a period followed by a space or the end of the
   // line, so a file name inside a parenthetical (`docs/web/TEAM.md`) does not
   // cut it short. Parentheticals go before the split, so a comma inside one
-  // ("web lane (E3, BR2 in ...)") does not create a second owner.
-  const owner = body.match(/Owner:\s*(.+?)\.(?:\s|$)/);
-  task.owners = owner ? owner[1].replace(/\s*\([^)]*\)/g, "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean) : [];
-  const dep = body.match(/Depends on:\s*([^.]+)\./);
-  task.dependsOn = dep ? [...dep[1].matchAll(BL_RE)].map((m) => m[0]) : [];
-  const paren = task.statusText.match(/\(([^)]*)\)/);
-  task.blockers = task.status === "blocked" && paren ? parseBlockers(paren[1]) : [];
+  // ("web lane (E3, BR2 in ...)") does not create a second owner. Only an Owner field after the
+  // Status value counts, as for Mode.
+  const ownerAt = new Set(fieldStarts(body, "Owner:", fields).map((at) => at - "Owner:".length));
+  const owner = lazyMatch(body, "Owner:", (e) => body[e] === "." && (e + 1 === body.length || isSpace(body, e + 1)), (p) => ownerAt.has(p));
+  task.owners = owner ? stripParens(body.slice(owner[0], owner[1])).split(",").map((s) => s.trim().toLowerCase()).filter(Boolean) : [];
+  // An "Owner:" that is not a field (inside the Status, say) routes the row to no agent, as the
+  // old regex did when it read that text, rather than to the field's owner.
+  if (countOf(body, /Owner:/g) !== ownerAt.size) {
+    if (task.owners.length) task.heldBy.push("owner");
+    task.owners = [];
+  }
+  // Every "Depends on:" on the line counts, each up to the next "." or the end of the line, so
+  // text in the Status can add a dependency but never hide the field's, and a missing "." after
+  // the field no longer drops it. On a line with one "Depends on:" followed by a "." this is the
+  // field /Depends on:\s*([^.]+)\./ read.
+  task.dependsOn = dependsOnIds(body);
+  // As rendered, with the label in any case and with any blanks ("depends on :", "Depends  On:"),
+  // as Mode is read, so "Depends  on: BL-*200*" counts as Depends on: BL-200.
+  for (const id of dependsOnIds(seen.replace(/depends[ \t]+on[ \t]*:/gi, "Depends on:"))) if (!task.dependsOn.includes(id)) task.dependsOn.push(id);
+  // The first "(" with a ")" after it, up to that ")": what /\(([^)]*)\)/ matched. It says whether
+  // the row waits on backlog rows at all; every backlog id in a later parenthesis, closed or not,
+  // is a blocker too, since a reader takes "blocked (BL-1) (BL-2)" to wait on both (BL-2371).
+  const open = task.statusText.indexOf("(");
+  const close = open < 0 ? -1 : task.statusText.indexOf(")", open + 1);
+  task.blockers = task.status === "blocked" && close >= 0 ? parseBlockers(task.statusText.slice(open + 1, close)) : [];
+  if (task.blockers?.length) {
+    for (const id of laterParenIds(task.statusText, close + 1)) if (!task.blockers.includes(id)) task.blockers.push(id);
+    // And every id a reader sees in any parenthesis once the value is rendered ("(BL-*200*)").
+    for (const id of laterParenIds(rendered(task.statusText), 0)) if (!task.blockers.includes(id)) task.blockers.push(id);
+  }
+}
+
+/**
+ * The first match of /<label>\s*(.+?)<end>/ in `s`, as [start, end) of the capture and the
+ * label's position, where
+ * isEnd(e) says whether <end> matches at e and needs a non-space character there. Same result
+ * as the regex, in linear time: the regex is quadratic on a long run of whitespace after the
+ * label, or on many labels, with no <end> after them. Only labels at a position `at` accepts are
+ * tried.
+ */
+function lazyMatch(s, label, isEnd, at = () => true) {
+  let failedBefore = -1; // a try whose capture starts before this fails, as the last one did
+  for (let p = s.indexOf(label); p >= 0; p = s.indexOf(label, p + label.length)) {
+    if (!at(p)) continue;
+    const q = p + label.length;
+    let start = q;
+    while (isSpace(s, start)) start++;
+    if (start < failedBefore) continue;
+    // \s* takes all the whitespace; (.+?) then takes the fewest characters, none a line end.
+    let e = start + 1;
+    for (; e < s.length && !isLineEnd(s, e); e++) if (isEnd(e)) return [start, e, p];
+    // \s* gives back one whitespace character, which (.+?) takes, when <end> matches right after.
+    if (start > q && start < s.length && !isLineEnd(s, start - 1) && isEnd(start)) return [start - 1, start, p];
+    failedBefore = e;
+  }
+  return undefined;
+}
+
+// A "." followed by whitespace and a field label, or by whitespace to the end of the line.
+function endsStatus(s, e) {
+  if (s[e] !== ".") return false;
+  let i = e + 1;
+  while (isSpace(s, i)) i++;
+  return i > e + 1 && (i === s.length || STATUS_END_LABELS.some((l) => s.startsWith(l, i)));
+}
+
+/**
+ * Where the value of each `label` field after `from` starts: the label follows a "." and
+ * whitespace. With anyCase the label matches in any ASCII case.
+ */
+function fieldStarts(s, label, from, anyCase = false) {
+  const out = [];
+  const re = new RegExp(label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), anyCase ? "gi" : "g");
+  re.lastIndex = Math.max(0, from);
+  for (let m = re.exec(s); m; m = re.exec(s)) {
+    const p = m.index;
+    let j = p;
+    while (j > from && isSpace(s, j - 1)) j--;
+    if (j < p && j - 1 >= from && s[j - 1] === ".") out.push(p + label.length);
+  }
+  return out;
+}
+
+// What a reader skips before the first word of a line (BL-2371): anything that is not a letter or
+// a digit (bullets of any script, symbols, emoji, markup, blank-looking characters) and list
+// numbers such as "1." or "a)". It searches for the next letter or digit rather than matching a
+// run of noise: a run such as [^...]* or (?:x|y)+ overflows the regex stack on a 2 MB line.
+const WORD_CHAR = /[\p{L}\p{N}]/gu;
+const LIST_MARK = /\p{N}{1,9}[.)]|\p{L}[.)](?=\s)|[xX]\](?=\s)/uy;
+function firstWordAt(s) {
+  for (let from = 0; ; ) {
+    WORD_CHAR.lastIndex = from;
+    const m = WORD_CHAR.exec(s);
+    if (!m) return s.length;
+    LIST_MARK.lastIndex = m.index;
+    if (!LIST_MARK.exec(s)) return m.index;
+    from = LIST_MARK.lastIndex;
+  }
+}
+// Outside code spans, an HTML entity (with or without its semicolon for the names that allow
+// that), an HTML comment or a tag that breaks the line makes a line render differently from how
+// the dispatcher reads it: "&#45; Status:", "Size: S.<br>Mode: human", "<!-- -->". develop's
+// backlog has none outside code spans, and no character outside plain ASCII at all.
+const CODE_SPAN = /`[^`]*`/g;
+// Where single backticks may not pair the way CommonMark pairs code spans: an escaped backtick, a
+// run of two or more, or a backtick inside what could be a tag (a tag wins over a code span). On
+// such a line no span is exempt and the whole line is checked. A line with an odd number of
+// backticks is never plain: CommonMark pairs spans across the lines of a paragraph, so its odd
+// backtick can turn the next line's text into code or out of it.
+const SPANS_UNCLEAR = /\\`|``|<[a-z/!?][^<>`]*`/i;
+// The HTML block tags of CommonMark (start conditions 1 and 6) and <br>: each starts a new line
+// or block, or hides text, when rendered. Besides these, outside code spans a line may use "<"
+// only before a space, "=" or a digit ("<= 1.2 s") or as a bare placeholder such as "<name>":
+// a closing tag, a tag with attributes, "<!", "<?" or an autolink can hide text or carry a
+// backtick that pairs differently. Links of any kind ("](", "][", a "[x]:" definition) can hide
+// their target or be empty. develop's backlog has none of these outside code spans.
+const BLOCK_TAGS =
+  "address|article|aside|base|basefont|blockquote|body|br|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|" +
+  "fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|" +
+  "menuitem|nav|noframes|ol|optgroup|option|p|param|pre|script|search|section|style|summary|table|tbody|td|textarea|" +
+  "tfoot|th|thead|title|tr|track|ul";
+// Every other HTML element name, and svg and math: a bare "<rp>", "<ruby>" or "<svg>" is a real
+// element that can hide the text after it, so only a name that is no element ("<name>",
+// "<version>", "<screen_id>") passes as a placeholder.
+const ELEMENTS =
+  "a|abbr|acronym|applet|area|audio|b|bdi|bdo|bgsound|big|blink|button|canvas|cite|code|data|datalist|del|dfn|em|embed|" +
+  "font|i|image|img|input|ins|kbd|keygen|label|map|mark|marquee|math|meta|meter|nobr|noembed|noscript|object|output|" +
+  "picture|plaintext|progress|q|rb|rp|rt|rtc|ruby|s|samp|select|slot|small|source|span|strike|strong|sub|sup|svg|" +
+  "template|time|tt|u|var|video|wbr|xmp|listing|spacer|hgroup";
+const RENDERS_DIFFERENTLY = new RegExp(
+  `&#\\d|&#x[0-9a-f]|&[a-z][a-z0-9]{0,31};|&(?:nbsp|amp|lt|gt|quot|shy|copy|reg)(?![a-z0-9])|<!--|<\\/?(?:${BLOCK_TAGS})(?![a-z0-9])|<(?![\\s=\\d]|(?!(?:${ELEMENTS})>)[a-z][a-z0-9._-]*>)|\\][(\\[]|^\\s*\\[[^\\]]*\\]:`,
+  "i",
+);
+// Whether a field line at lines[i] reads to a person as running on past its line end: the next
+// line continues its paragraph, or the first line after it that is not blank is indented two or
+// more blanks, so it nests under the field's list item (a nested item, a second paragraph after a
+// blank line, an indented code block). develop has no such line under a Status or Mode line.
+function runsOn(lines, i) {
+  if (continues(lines[i + 1])) return true;
+  let j = i + 1;
+  while (j < lines.length && !lines[j].trim()) j++;
+  return /^(?: {2}|[ ]?\t)/.test(lines[j] ?? "");
+}
+
+// Whether the next line continues the current paragraph: not blank, and not one of the blocks that
+// can interrupt a paragraph (a non-empty bullet item, an item numbered 1, a heading, a quote).
+function continues(next = "") {
+  return Boolean(next.trim()) && !/^ {0,3}(?:[-*+][ \t]+\S|1[.)][ \t]+\S|#{1,6}(?:[ \t]|$)|>)/.test(next);
+}
+
+/**
+ * Whether a backlog line reads the same to a person and to the dispatcher (BL-2371): only tab
+ * and printable ASCII, and none of the markup above outside code spans. A row with any other
+ * line is held (unreadable) and check.mjs fails it when it would run or count as done, so no
+ * lookalike letter, bullet, blank or rendered line break can carry a field the parser misses.
+ * With `whole`, code spans are not exempt either: parseBacklog sets it for the lines after one
+ * whose backticks may pair across lines.
+ */
+export function plainRowLine(line, whole = false) {
+  const text = line.endsWith("\r") ? line.slice(0, -1) : line; // a CRLF line end is not a character
+  if (!/^[\t\x20-\x7e]*$/.test(text)) return false;
+  if ((text.match(/`/g)?.length ?? 0) % 2) return false;
+  if (opensBlock(text)) return false;
+  // A quote line: the quoted paragraph runs on through the next ">" lines and through lazy lines
+  // with no ">", so markup can pair across lines the parser reads apart. develop has no quote lines.
+  if (inQuote(text)) return false;
+  if (MATH_OPEN.test(text)) return false;
+  const marked = whole || SPANS_UNCLEAR.test(text) ? text : text.replace(CODE_SPAN, "\0");
+  if (/\$[\0`]|[\0`]\$/.test(marked)) return false;
+  const checked = marked.replace(/\0/g, "");
+  // A "$" in a code span and one outside it may pair around the span.
+  if (checked.includes("$") && marked !== text && (text.match(CODE_SPAN) ?? []).some((span) => span.includes("$"))) {
+    return false;
+  }
+  // GFM strikes text between tildes, and pairs them across the lines of a paragraph, so a "~"
+  // outside code spans is refused. develop has none.
+  if (checked.includes("~")) return false;
+  return (
+    !RENDERS_DIFFERENTLY.test(checked) && !ESCAPED_PUNCT.test(checked) && !SHORTCODE.test(checked) && !MATH_PAIR.test(checked)
+  );
+}
+
+// An emoji shortcode (":warning:", ":m:", ":o2:") shows on GitHub as a picture, some of them a
+// letter, so "- :m:ode: human" or "- St:a:tus:" can read as a label. develop has none outside code
+// spans, so a word between colons is refused rather than guessed at. The letter is found by a
+// lookahead, so the run is matched once and a colon before a long run of letters stays linear.
+const SHORTCODE = /:(?=[a-z0-9_+-]*[a-z])[a-z0-9_+-]*:/i;
+// GitHub renders inline math in Markdown files: "$\text{Mode: human}$" shows only "Mode: human",
+// and "$\phantom{...}$" shows nothing, so a math span can hide or forge the start of a line.
+// Refused: a "$" before a backslash (blanks between allowed) and "$$" (display math, which can
+// span lines) anywhere on the line; outside code spans a "$" on a line whose code spans hold one
+// too; a "$" next to a code span (math written "$`...`$"), or next to a backtick
+// where spans are unclear; and a closed pair "$x...y$" outside code spans.
+// parseBacklog also holds a "$" line that the next line continues. develop's "$" outside code spans are only "$4.99" and
+// "$app_version", and inside them a "$" before a closing backtick ("`Button$`") is not math.
+const MATH_OPEN = /\$\s*\\|\$\$/;
+const MATH_PAIR = /\$(?=\S)[^$]*\S\$/;
+
+// A backslash before punctuation is an escape a reader never sees ("Mode\\: human", "BL\\-200").
+// develop's backlog has none outside code spans.
+const ESCAPED_PUNCT = /\\[!-/:-@[-`{-~]/;
+// The list and quote markers a line's content may follow, matched one at a time.
+const CONTAINER_MARK = /[ \t]*(?:>|(?:[-*+]|\d{1,9}[.)])(?=[ \t]|$))/y;
+/**
+ * Whether a line, after any list or quote markers, starts with "<" or a code fence. Either can
+ * open a block (a raw HTML block, a fenced code block) in which backticks are not code spans and
+ * the lines after it read differently, so a row with one is held (BL-2371). develop's backlog has
+ * no such row line. The markers are matched one at a time, so a long run of them is linear.
+ */
+function inQuote(text) {
+  let quote = false;
+  for (CONTAINER_MARK.lastIndex = 0; CONTAINER_MARK.exec(text); ) quote ||= text[CONTAINER_MARK.lastIndex - 1] === ">";
+  return quote;
+}
+function opensBlock(text) {
+  let at = 0;
+  for (CONTAINER_MARK.lastIndex = 0; CONTAINER_MARK.exec(text); ) at = CONTAINER_MARK.lastIndex;
+  while (at < text.length && (text[at] === " " || text[at] === "\t")) at++;
+  return text[at] === "<" || text.startsWith("```", at) || text.startsWith("~~~", at);
+}
+
+// HTML reads any number of leading zeros ("&#00000083;" is "S").
+const NOTHING_TO_RENDER = /^[\x20-\x25\x27-\x29\x2b-\x3b\x3d\x3f-\x5b\x5e\x61-\x7d]*$/;
+const ENTITY = /&#0*(\d{1,7});?|&#x0*([0-9a-f]{1,6});?|&([a-z][a-z0-9]{1,31});/gi;
+const NAMED = { colon: ":", amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+// HTML comments (closed or running to the end of the line) and tags of any length.
+const MARKUP = /<!--.*?-->|<!--.*$|<[^<>]*>/g;
+
+/**
+ * The line as a reader sees it rendered (BL-2371): HTML entities decoded (a named entity other
+ * than the few above shows as blank space or as a symbol, so it becomes a space), comments and
+ * tags dropped, a link or image target dropped so only its text is left, struck-out text
+ * dropped (a reader skips it), emphasis and code
+ * markers dropped, characters that do not show removed and controls turned into spaces. Each
+ * step is one linear pass.
+ */
+function rendered(line, keep = false) {
+  // Most lines hold no markup, escape, entity or control: they read as written.
+  if (NOTHING_TO_RENDER.test(line)) return line;
+  const decoded = line
+    .replace(/\\([!-/:-@[-`{-~])/g, "$1")
+    .replace(ENTITY, (m, dec, hex, name) => {
+      if (name) return NAMED[name.toLowerCase()] ?? " ";
+      const cp = Number.parseInt(dec ?? hex, dec ? 10 : 16);
+      return cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : "\ufffd";
+    });
+  // With `keep`, only the markers go and the text between them stays: GFM strikes "~ x ~" or
+  // "~~~x~~~" through only in some forms, and "< human >" is plain text, so a reader may still
+  // see what the first reading drops. Callers read both and hold on either (BL-2371).
+  const dropped = keep ? decoded.replace(/[<>]/g, " ") : decoded.replace(MARKUP, "").replace(/\]\([^()]*\)/g, "").replace(/~~[^~]*~~|~[^~]+~/g, "");
+  return dropped.replace(/[*_~`]|[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, "").replace(/\p{Cc}/gu, " ");
+}
+
+/**
+ * The first word a reader sees on a backlog line, as { word, value } (BL-2371). The line is
+ * read as rendered, then everything before its first word that is not a letter or a digit is
+ * skipped, so "-  Status:", "1. Status:", "a) Status:", "<U+2022> Status:", "- **Status:**",
+ * "- <span ...>Status</span>:", "[Status](#s):", "&nbsp;Status", "| Status |", "St&#97;tus",
+ * "Sta**tus**" and "Sta<U+200B>tus" all give word "status", whatever follows ("Status\\:", a
+ * colon lookalike, a qualifier such as "Status (founder):"). "Mode" gives word "mode" and, as
+ * value, the words after it: "agent" only when every one of them is agent ("~~agent~~ human"
+ * gives "agent human"). A first word a reader takes for either
+ * (looksLike: "St<U+0430>tus", "M0de") gives word "lookalike". Anything else gives {}.
+ */
+function readerLabel(line) {
+  // Read with markup dropped and with only its markers dropped; either reading can hold the row.
+  // The two differ only where the line has "<", ">", "~", a link, or an entity that decodes to one.
+  const a = labelIn(rendered(line));
+  const b = /[<>~\]&]/.test(line) ? labelIn(rendered(line, true)) : a;
+  for (const w of ["status", "lookalike"]) if (a.word === w || b.word === w) return { word: w };
+  const modes = [a, b].filter((x) => x.word === "mode");
+  return modes.find((x) => x.value !== "agent") ?? modes[0] ?? {};
+}
+
+function labelIn(seen) {
+  const rest = seen.slice(firstWordAt(seen));
+  const word = rest.match(/^(status|mode)(?![a-z0-9])/i)?.[1].toLowerCase();
+  if (word === "status") return { word };
+  if (word === "mode") {
+    const words = (rest.slice(4).match(/[\p{L}\p{N}]+/gu) ?? []).map((w) => w.toLowerCase());
+    return { word, value: words.length && words.every((w) => w === "agent") ? "agent" : words.join(" ") };
+  }
+  // The first word with any symbol glued to it ("$tatus", "St@tus", "M()de"), so a symbol that
+  // stands in for a letter counts as a character that is not one, as a digit does.
+  let from = seen.length - rest.length;
+  if (from > 0 && /[\p{S}\p{P}]/u.test(seen[from - 1]) && (from === 1 || /\s/.test(seen[from - 2]))) from--;
+  const first = seen.slice(from).match(/^[^\s:]{1,12}/u)?.[0];
+  return first && looksLike(first) ? { word: "lookalike" } : {};
+}
+
+// Letters a reader takes for a letter of "status" or "mode" (Cyrillic and Greek lookalikes).
+const CONFUSABLE = {
+  "\u0405": "s", "\u0455": "s", "\u0422": "t", "\u0442": "t", "\u03a4": "t", "\u03c4": "t",
+  "\u0410": "a", "\u0430": "a", "\u0391": "a", "\u03b1": "a", "\u03c5": "u", "\u057d": "u",
+  "\u041e": "o", "\u043e": "o", "\u039f": "o", "\u03bf": "o", "\u0501": "d", "\u0415": "e",
+  "\u0435": "e", "\u0395": "e", "\u041c": "m", "\u043c": "m", "\u039c": "m",
+};
+
+/**
+ * Whether a first word that is not "status" or "mode" in plain letters is one a reader takes for
+ * either (BL-2371): after compatibility folding ("\uff33tatus"), dropping accents and mapping the
+ * lookalikes above, it has the same length, every ASCII letter in place, and at most a third of
+ * its characters something else (a digit or another letter outside ASCII). "St\u0430tus",
+ * "M0de" and "St\u00e4tus" are; "Stores", "Caf\u00e9" and "2026" are not.
+ */
+function looksLike(word) {
+  // "status" and "mode" are 6 and 4 characters: a shorter word in plain ASCII cannot match (one
+  // outside ASCII may fold into more characters, so it goes through).
+  if (word.length < 4 && /^[\x00-\x7f]*$/.test(word)) return false;
+  const w = [...word.normalize("NFKD").replace(/\p{M}/gu, "").replace(/\(\)|\[\]|\{\}/g, "o")]
+    .map((c) => CONFUSABLE[c] ?? c)
+    .join("")
+    .toLowerCase();
+  return ["status", "mode"].some((target) => {
+    if ([...w].length !== target.length) return false;
+    let other = 0;
+    for (const [i, c] of [...w].entries()) {
+      if (c === target[i]) continue;
+      if (/[a-z]/.test(c)) return false;
+      other++;
+    }
+    return other <= Math.floor(target.length / 3);
+  });
+}
+
+/**
+ * A "Mode:" on a line of its own is not read as the row's Mode, but a reader sees it, so one that
+ * does not say agent holds a row whose Status line says agent (BL-2371), as a stray "mode:" on
+ * the Status line does.
+ */
+function holdOnModeLines(task) {
+  if (task.mode !== "agent") return;
+  const other = (task.modeLines ?? []).find((m) => m !== "agent");
+  if (other === undefined) return;
+  task.mode = other || "unset";
+  (task.heldBy ??= []).push("mode");
+}
+
+/** s.replace(/\s*\([^)]*\)/g, ""), in linear time: the regex is quadratic on a run of "(" or whitespace. */
+// A control, format or default-ignorable character other than a tab: none of these shows, so each
+// can hide or split a word or label from a reader.
+const INVISIBLE = /(?!\t)[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/u;
+
+function countOf(s, re) {
+  let n = 0;
+  for (const _ of s.matchAll(re)) n++;
+  return n;
+}
+
+function stripParens(s) {
+  let out = "";
+  let i = 0;
+  for (;;) {
+    const open = s.indexOf("(", i);
+    const close = open < 0 ? -1 : s.indexOf(")", open + 1);
+    if (close < 0) break;
+    let ws = open;
+    while (ws > i && isSpace(s, ws - 1)) ws--;
+    out += s.slice(i, ws);
+    i = close + 1;
+  }
+  return out + s.slice(i);
+}
+
+/** The backlog ids after every "Depends on:" on the line, each up to the next "." or the end. */
+function dependsOnIds(s) {
+  const ids = [];
+  let end = -1; // the "." (or the end) the last range ran to; a label before it adds nothing new
+  for (let p = s.indexOf("Depends on:"); p >= 0; p = s.indexOf("Depends on:", p + 1)) {
+    const q = p + "Depends on:".length;
+    if (q <= end) continue;
+    const dot = s.indexOf(".", q);
+    end = dot < 0 ? s.length : dot;
+    for (const m of s.slice(q, end).matchAll(BL_RE)) ids.push(m[0]);
+  }
+  return ids;
+}
+
+/** The backlog ids inside every parenthesis that opens at or after `from`; an unclosed one runs to the end. */
+function laterParenIds(s, from) {
+  const ids = [];
+  for (let open = s.indexOf("(", from); open >= 0; ) {
+    let depth = 1;
+    let i = open + 1;
+    for (; i < s.length && depth; i++) depth += s[i] === "(" ? 1 : s[i] === ")" ? -1 : 0;
+    for (const m of s.slice(open + 1, i).matchAll(BL_RE)) ids.push(m[0]);
+    open = s.indexOf("(", i);
+  }
+  return ids;
 }
 
 /** Blockers count only when the parenthetical is nothing but backlog ids. */
@@ -122,7 +646,12 @@ export function primaryOwner(task, owners) {
  */
 export function eligibility(task, byId) {
   if (task.mode !== "agent") return { ok: false, reason: `mode ${task.mode ?? "unknown"}` };
-  const done = (id) => byId.get(id)?.status === "done";
+  // A Status line a person and the dispatcher can read two ways never runs, and never counts as
+  // done for a row that depends on it (BL-2367). check.mjs fails each of these, but the dispatcher
+  // reads docs/BACKLOG.md as it is on the base branch, so it holds them itself.
+  const why = unreadable(task);
+  if (why) return { ok: false, reason: why };
+  const done = (id) => byId.get(id)?.status === "done" && !unreadable(byId.get(id));
   if (task.status === "blocked") {
     if (!task.blockers) return { ok: false, reason: "blocked on a non-backlog item" };
     const open = task.blockers.filter((id) => !done(id));
@@ -133,6 +662,29 @@ export function eligibility(task, byId) {
   const deps = task.dependsOn.filter((id) => !done(id));
   if (deps.length) return { ok: false, reason: `depends on ${deps.join(", ")}` };
   return { ok: true };
+}
+
+/**
+ * Why a row's Status line cannot be trusted, or undefined. Set by parseStatusLine: more than one
+ * Status line, a line that hides or moves a field (statusHidden), a character a reader cannot see
+ * (statusInvisible), another line in the row a reader takes for a Status or Mode line (statusLookalikes,
+ * from parseBacklog), a first word that is not the listed value the text starts with, such as
+ * "bloc\u212aed" with a Kelvin sign, which lower-cases to "blocked", or any character outside tab
+ * and printable ASCII on the Status line (statusPlain). A task built by hand, with no statusText,
+ * is read as it is.
+ */
+export function unreadable(task) {
+  if (task.statusLines > 1) return `${task.statusLines} Status lines`;
+  if (task.statusHidden) return "Status line hides or moves a field";
+  if (task.statusInvisible) return "Status has an invisible character";
+  if (task.statusLookalikes) return "a line reads as a Status or Mode line but is not one";
+  if (task.statusWraps) return "Status line runs onto the next line";
+  if (task.statusText !== undefined && statusValue(task.statusText)?.split(" ")[0] !== task.status) {
+    return "Status is not a listed value";
+  }
+  if (task.statusPlain === false) return "Status line is not plain ASCII";
+  if (task.rowUnplain) return "a line of the row is not plain text";
+  return undefined;
 }
 
 /** Backlog ids already being worked on, from open PR branches and titles. */
