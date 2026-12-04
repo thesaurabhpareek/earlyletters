@@ -9,18 +9,24 @@
  *
  * Four kinds of check:
  *  - source: each path imports a builder from book-deleted.ts, calls it, and holds no hand-written copy of the
- *    condition; across apps/mobile/src no other file holds one either, except the ones listed in LEFT_FOR_LATER, and
- *    no file but wipe.ts (which writes and lists the keys) names BOOK_DELETED_PREFIX at all; wipe.ts isDeleted asks
- *    the helper;
- *  - type: the builders take only the book id SQL in BookIdSql, never a string read from data (tsc checks this file);
- *  - behaviour: the builders' SQL picks the right books on a real store (node:sqlite with the app's migrations), and
- *    the paths that answer a yes or no (wipe.isDeleted, outbox.bookTakesUploads) answer from it;
+ *    condition (in upper or lower case SQL); across apps/mobile/src no other file holds one either, except the ones
+ *    listed in LEFT_FOR_LATER, and no file but wipe.ts (which writes and lists the keys) names BOOK_DELETED_PREFIX at
+ *    all; wipe.ts isDeleted asks the helper; every call of a builder under apps/mobile/src, however the builder is
+ *    imported, passes a plain single-quoted literal from SRC_BOOK_IDS (a cast gets round a type, not this);
+ *  - type: the builders take only the book id SQL in BookIdSql, never a string read from data, and never `NULL`
+ *    (tsc checks this file);
+ *  - behaviour: the builders' SQL picks the right books on a real store (node:sqlite with the app's migrations), a
+ *    letter with no book is kept, and the paths that answer a yes or no (wipe.isDeleted, outbox.bookTakesUploads)
+ *    answer from it (test/backup-skips-deleted-book.test.ts does the same for the backup source);
  *  - text: the builders write exactly the SQL the copies held, so the Find view and every query are unchanged.
  *
  * Mutants this was checked against (each turned a test here red): a hand-written copy put back in each path in turn,
  * and the builder's condition changed (another prefix; NOT dropped). After the reviews of #2368: each copy shape that
  * COPY_SHAPES lists, put into wipe.ts isDeleted and into children.ts (a file outside the five paths), and the builders'
- * parameter widened back to `string` (tsc). Fictional family "Asha" only.
+ * parameter widened back to `string` (tsc). After the reviews of #2380: a correct copy in lower case SQL in wipe.ts
+ * onlyOnThisPhone; five ways round the type, each in a file under src (`x as BookIdSql`, a template cast, a
+ * `(s: string): BookIdSql` function, an `any` parameter, a `Record<string, BookIdSql>` lookup), which tsc accepts;
+ * local-store.ts passing `NULL` (tsc). Fictional family "Asha" only.
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -67,18 +73,21 @@ const WIPE = 'lib/db/repos/wipe.ts';
  *  - as the bound value of `key = ?` or `key IN (?)` in the same call: `BOOK_DELETED_PREFIX + id`,
  *    `${BOOK_DELETED_PREFIX}${id}`, `'book.deletedAt.' + id`;
  *  - as a local built in the statement just before that call (`const key = BOOK_DELETED_PREFIX + id;`).
- * A span never crosses a backtick or a `;`, so it stays inside one template or one statement.
+ * The read of settings (SETTINGS_READ) never crosses a backtick or a `;`, so it stays inside one template. The rest of
+ * a shape may cross a backtick (to reach the bound values after the template ends, or a `' + BOOK_DELETED_PREFIX + '`
+ * join) but not a `;`, so it stays in one statement; the local shape alone crosses the one `;` that ends the local.
+ * Every shape ignores case, so lower case SQL (`select 1 from settings s where s.key = ...`) is a copy too.
  */
 const P = String.raw`(?:\\?'(?:\$\{\s*BOOK_DELETED_PREFIX\b|book\.deletedAt\.|['"${'`'}]\s*\+\s*BOOK_DELETED_PREFIX\b))`;
 const SETTINGS_READ = String.raw`\bSELECT\b[^${'`'};]*?\bFROM\s+settings\b[^${'`'};]*?\bWHERE\b[^${'`'};]*?`;
 const KEY_IS_PARAM = String.raw`\bkey\s*(?:==?\s*\?|IN\s*\(\s*\?[\s?,]*\))`;
 const NAMES_PREFIX = String.raw`(?:BOOK_DELETED_PREFIX|book\.deletedAt\.)`;
 const COPY_SHAPES: { shape: string; re: RegExp }[] = [
-  { shape: 'key compared to the prefix in the SQL text', re: new RegExp(String.raw`${SETTINGS_READ}\bkey\s*(?:==?|IN\s*\()\s*${P}`) },
-  { shape: 'prefix || id compared to key in the SQL text', re: new RegExp(String.raw`${SETTINGS_READ}${P}[^;]*?'\s*\|\|\s*[\w.?]+\)?\s*==?\s*(?:\w+\.)?key\b`) },
-  { shape: 'prefix || id [NOT] IN (SELECT key FROM settings)', re: new RegExp(String.raw`${P}[^;]*?'\s*\|\|\s*[\w.?]+\)?\s+(?:NOT\s+)?IN\s*\(\s*SELECT\s+(?:\w+\.)?key\s+FROM\s+settings\b`) },
-  { shape: 'key = ? bound to a key built from the prefix', re: new RegExp(String.raw`${SETTINGS_READ}${KEY_IS_PARAM}[^;]{0,300}?${NAMES_PREFIX}`) },
-  { shape: 'key = ? bound to a local built from the prefix', re: new RegExp(String.raw`${NAMES_PREFIX}[^;]*;[^;]*?${SETTINGS_READ}${KEY_IS_PARAM}`) },
+  { shape: 'key compared to the prefix in the SQL text', re: new RegExp(String.raw`${SETTINGS_READ}\bkey\s*(?:==?|IN\s*\()\s*${P}`, 'i') },
+  { shape: 'prefix || id compared to key in the SQL text', re: new RegExp(String.raw`${SETTINGS_READ}${P}[^;]*?'\s*\|\|\s*[\w.?]+\)?\s*==?\s*(?:\w+\.)?key\b`, 'i') },
+  { shape: 'prefix || id [NOT] IN (SELECT key FROM settings)', re: new RegExp(String.raw`${P}[^;]*?'\s*\|\|\s*[\w.?]+\)?\s+(?:NOT\s+)?IN\s*\(\s*SELECT\s+(?:\w+\.)?key\s+FROM\s+settings\b`, 'i') },
+  { shape: 'key = ? bound to a key built from the prefix', re: new RegExp(String.raw`${SETTINGS_READ}${KEY_IS_PARAM}[^;]{0,300}?${NAMES_PREFIX}`, 'i') },
+  { shape: 'key = ? bound to a local built from the prefix', re: new RegExp(String.raw`${NAMES_PREFIX}[^;]*;[^;]*?${SETTINGS_READ}${KEY_IS_PARAM}`, 'i') },
 ];
 
 const code = (file: string) => stripComments(readFileSync(join(SRC, file), 'utf8'));
@@ -107,6 +116,59 @@ function builderName(src: string, builder: 'bookNotDeletedSql' | 'bookDeletedSql
     }
   }
   return null;
+}
+
+/**
+ * The book id SQL a file under apps/mobile/src may pass to a builder, each as a plain single-quoted literal. It is
+ * exactly BookIdSql (tsc checks both ways), so a new column is added to the type and here together.
+ */
+const SRC_BOOK_IDS = ['?', 'c.id', 'children.id', 'entries.child_id', 'drafts.child_id'] as const satisfies readonly BookIdSql[];
+const everyBookIdListed: [Exclude<BookIdSql, (typeof SRC_BOOK_IDS)[number]>] extends [never] ? true : false = true;
+
+const BUILDERS = ['bookNotDeletedSql', 'bookDeletedSql'];
+/** A module specifier that names book-deleted.ts, however the path to it is written. */
+const BOOK_DELETED_MODULE = String.raw`['"](?:[^'"\n]*\/)?book-deleted(?:\.tsx?)?['"]`;
+const escapeRe = (name: string) => name.replace(/\$/g, '\\$');
+
+/**
+ * Every use of a builder in `src` that is not a call with a plain literal from SRC_BOOK_IDS, empty when none. A builder
+ * reaches a file through `import { ... } from` (renamed or not) or `import * as ns from` book-deleted.ts; any other
+ * form (a default import, `export ... from`, `require`, `import()`) is refused, since the check could not follow it.
+ * Each reference to a builder's local name must be `name('<literal>')`: an identifier, a cast, a template, a call, a
+ * lookup or the builder passed as a value is refused, since each lets SQL that is not on the list reach the text.
+ */
+function builderMisuses(src: string): string[] {
+  const named: string[] = [];
+  const spaces: string[] = [];
+  let rest = src.replace(new RegExp(String.raw`\bimport\s+(?:type\s+)?\{([^}]*)\}\s*from\s*${BOOK_DELETED_MODULE}`, 'g'), (_m, list: string) => {
+    for (const part of list.split(',')) {
+      const [orig, alias] = part.trim().replace(/^type\s+/, '').split(/\s+as\s+/);
+      if (BUILDERS.includes(orig)) named.push((alias ?? orig).trim());
+    }
+    return '';
+  });
+  rest = rest.replace(new RegExp(String.raw`\bimport\s+(?:type\s+)?\*\s*as\s+([\w$]+)\s+from\s*${BOOK_DELETED_MODULE}`, 'g'), (_m, ns: string) => {
+    spaces.push(ns);
+    return '';
+  });
+  const out: string[] = [];
+  if (new RegExp(BOOK_DELETED_MODULE).test(rest)) out.push('reaches book-deleted.ts by a form other than import { } or import * as');
+  const literalCall = String.raw`\s*\(\s*'([^'\\\n]*)'\s*\)`;
+  const checkCall = (at: number, label: string) => {
+    const m = new RegExp(`^${literalCall}`).exec(rest.slice(at));
+    if (!m) out.push(`${label} is used other than as a call with one plain literal: ${rest.slice(at - label.length, at + 50).trim()}`);
+    else if (!(SRC_BOOK_IDS as readonly string[]).includes(m[1])) out.push(`${label}('${m[1]}'): not in SRC_BOOK_IDS`);
+  };
+  for (const name of named) {
+    for (const m of rest.matchAll(new RegExp(String.raw`(?<![\w$.])${escapeRe(name)}(?![\w$])`, 'g'))) checkCall(m.index + name.length, name);
+  }
+  for (const ns of spaces) {
+    for (const m of rest.matchAll(new RegExp(String.raw`(?<![\w$.])${escapeRe(ns)}(?![\w$])(\s*\.\s*([\w$]+))?`, 'g'))) {
+      if (!m[2]) out.push(`${ns} (import * as) is used other than as ${ns}.<member>`);
+      else if (BUILDERS.includes(m[2])) checkCall(m.index + m[0].length, `${ns}.${m[2]}`);
+    }
+  }
+  return out;
 }
 
 function sourceFiles(dir: string): string[] {
@@ -171,6 +233,33 @@ describe('BL-2261: every Recently deleted path uses the one helper (source)', ()
     expect(body).not.toMatch(/BOOK_DELETED_PREFIX|book\.deletedAt\.|\bFROM\s+settings\b/);
   });
 
+  it('every call of a builder under apps/mobile/src passes a plain literal from SRC_BOOK_IDS (a cast gets round the type)', () => {
+    expect(everyBookIdListed).toBe(true);
+    const offenders = sourceFiles(SRC)
+      .filter((f) => f !== HELPER)
+      .flatMap((f) => builderMisuses(code(f)).map((why) => `${f}: ${why}`));
+    expect(offenders).toEqual([]);
+    // The scan sees the calls it is guarding: 11 in the five paths today (ownership.ts through a renamed import).
+    const calls = PATHS.map(({ file }) => {
+      const src = code(file);
+      return importedBuilders(src).reduce((n, name) => n + [...src.matchAll(new RegExp(`(?<![\\w$.])${escapeRe(name)}\\s*\\(`, 'g'))].length, 0);
+    });
+    expect(calls.reduce((a, b) => a + b, 0)).toBe(11);
+  });
+
+  it('book-deleted.ts exports only the prefix, the id type and the two builders, and calls a builder only as bookDeletedSql(bookIdSql)', () => {
+    // A wrapper added to the helper that takes a string would get round the literal check above.
+    const src = code(HELPER);
+    expect([...src.matchAll(/\bexport\s+(?:declare\s+)?(?:const|let|var|function|class|enum|interface|type)\s+([\w$]+)/g)].map((m) => m[1]).sort()).toEqual(
+      ['BOOK_DELETED_PREFIX', 'BookIdSql', 'bookDeletedSql', 'bookNotDeletedSql'].sort(),
+    );
+    expect(src).not.toMatch(/\bexport\s*(?:\{|\*|default\b)/);
+    expect([...src.matchAll(/(?<!function\s)\b(bookNotDeletedSql|bookDeletedSql)\s*\(([^)]*)\)/g)].map((m) => `${m[1]}(${m[2]})`)).toEqual([
+      'bookDeletedSql(bookIdSql)',
+    ]);
+    expect(src).not.toMatch(/\sas\s/);
+  });
+
   it.each(Object.keys(LEFT_FOR_LATER))('%s is still listed in LEFT_FOR_LATER only while it holds a copy (shrink-only)', (file) => {
     expect(handWrittenCopy(code(file)), `${file} no longer holds a copy: take it out of LEFT_FOR_LATER`).toBe(true);
   });
@@ -210,10 +299,24 @@ describe('BL-2261: the helper picks the right books on a real store (behaviour)'
     expect(ids(db, BOOK_NOT_DELETED_SQL)).toEqual([LIVE, ERASING_ONLY]); // children.ts LISTED and wipe.ts onlyOnThisPhone
   });
 
-  it('a row with no book (NULL id) is never in Recently deleted, so bookNotDeletedSql keeps it', () => {
+  it('a letter with no book (child_id NULL) is never in Recently deleted, so bookNotDeletedSql keeps it', () => {
+    // Asked through a real column on a real row whose value is NULL, so no caller ever needs to pass `NULL` itself.
     const db = ashaPhone();
-    expect(db.get<{ n: number }>(`SELECT 1 AS n WHERE ${bookNotDeletedSql('NULL')}`)).not.toBeNull();
-    expect(db.get<{ n: number }>(`SELECT 1 AS n WHERE ${bookDeletedSql('NULL')}`)).toBeNull();
+    const NO_BOOK = '0199a000-0000-7000-8000-000000000101';
+    const OF_LIVE = '0199a000-0000-7000-8000-000000000102';
+    const OF_BINNED = '0199a000-0000-7000-8000-000000000103';
+    for (const [id, childId] of [[NO_BOOK, null], [OF_LIVE, LIVE], [OF_BINNED, BINNED]] as const) {
+      db.run(
+        `INSERT INTO entries (id, kind, occurred_on, captured_at, capture_mode, edit_level, engine_version, raw_transcript, machine_edits,
+           final_text, updated_at, child_id)
+         VALUES (?, 'letter', '2026-12-04', ?, 'typed', 'light', 1, '', '[]', 'Asha found the big puddle.', ?, ?)`,
+        id, NOW, NOW, childId,
+      );
+    }
+    const letters = (where: string) => db.all<{ id: string }>(`SELECT id FROM entries WHERE ${where} ORDER BY id`).map((r) => r.id);
+    expect(letters('child_id IS NULL')).toEqual([NO_BOOK]);
+    expect(letters(bookNotDeletedSql('entries.child_id'))).toEqual([NO_BOOK, OF_LIVE]);
+    expect(letters(bookDeletedSql('entries.child_id'))).toEqual([OF_BINNED]);
   });
 
   it('the ? form answers for the book passed in, and follows a delete and a restore', () => {
@@ -246,10 +349,11 @@ describe('BL-2261: the builders take only known book id SQL (type)', () => {
       bookNotDeletedSql(fromData),
       // @ts-expect-error nor interpolated into it
       bookNotDeletedSql(`'${fromData}'`),
+      // @ts-expect-error NULL makes "not deleted" true for every row, so it would turn the check off
+      bookNotDeletedSql('NULL'),
     ];
-    const allowed: BookIdSql[] = ['?', 'NULL', 'c.id', 'children.id', 'entries.child_id', 'drafts.child_id'];
     expect(typeof refused).toBe('function');
-    expect(allowed.map((id) => bookNotDeletedSql(id)).every((sql) => sql.startsWith('NOT EXISTS ('))).toBe(true);
+    expect(SRC_BOOK_IDS.map((id) => bookNotDeletedSql(id)).every((sql) => sql.startsWith('NOT EXISTS ('))).toBe(true);
   });
 });
 

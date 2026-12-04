@@ -16,12 +16,14 @@ export const BOOK_DELETED_PREFIX = 'book.deletedAt.';
 /**
  * The SQL a caller may pass as the book id, a closed list (BL-2261 review): the builders write it into the SQL text, so a
  * `string` would let a later caller pass a book id read from data and open an injection. Each member is a `?` (the id is
- * bound as a parameter: wipe.ts isDeleted, outbox.ts bookTakesUploads), a column qualified by its own table or alias
- * (wipe.ts, ownership.ts, local-store.ts, find/sources.ts), or `NULL` (the "a row with no book" case the helper test
- * pins). A new caller adds its column here; merge.ts's copy, when it moves onto the helper, passes `children.id`.
- * The subquery names `settings` as `s`, so no member may be a column of an outer `s`.
+ * bound as a parameter: wipe.ts isDeleted, outbox.ts bookTakesUploads) or a column qualified by its own table or alias
+ * (wipe.ts, ownership.ts, local-store.ts, find/sources.ts). There is no `NULL`: it would make "not deleted" true for
+ * every row and so turn the check off. A new caller adds its column here; merge.ts's copy, when it moves onto the
+ * helper, passes `children.id`. The subquery names `settings` as `s`, so no member may be a column of an outer `s`.
+ * A cast gets round a type, so test/book-not-deleted-helper.test.ts also requires every call under apps/mobile/src to
+ * pass one of these as a plain single-quoted literal.
  */
-export type BookIdSql = '?' | 'NULL' | 'c.id' | 'children.id' | 'entries.child_id' | 'drafts.child_id';
+export type BookIdSql = '?' | 'c.id' | 'children.id' | 'entries.child_id' | 'drafts.child_id';
 
 /**
  * SQL that is true when the book whose id is the SQL expression `bookIdSql` (one of `BookIdSql`) is in Recently
