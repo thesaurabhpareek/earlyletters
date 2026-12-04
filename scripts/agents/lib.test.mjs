@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import {
   ROOT, parseBacklog, eligibility, primaryOwner, takenIds, queueFor, ownerMap, externalOwners,
-  loadRoster, readState, writeState, standingChanged,
+  loadRoster, readState, writeState, standingChanged, unreadable,
 } from "./lib.mjs";
 import { summarize } from "./receipt.mjs";
 import { tally, newTotals, opencodeConfig } from "./run-opencode.mjs";
@@ -1200,7 +1200,9 @@ test("BL-2367: the dispatcher holds a row whose Status line can be read two ways
   const reason = (id) => eligibility(byId.get(id), byId);
   assert.match(reason("BL-101").reason, /2 Status lines/);
   assert.match(reason("BL-102").reason, /hides or moves a field/);
-  assert.match(reason("BL-103").reason, /invisible character/);
+  // Read as rendered, BL-103's Status says Mode: human, which holds it first (BL-2371).
+  assert.match(reason("BL-103").reason, /mode human/);
+  assert.match(unreadable(byId.get("BL-103")), /invisible character/);
   assert.match(reason("BL-104").reason, /not a listed value/);
   assert.equal(reason("BL-105").ok, false);
   assert.equal(byId.get("BL-106").status, "done");
@@ -1395,7 +1397,7 @@ test("BL-2371: a line a reader takes for a Status or Mode line but the parser ig
   // Lines that only mention a status, and field lines of other labels, are not Status lines.
   const fine = [
     "- Why: the status: field moves", "- Done when: Status: shows", "- Statusline: on", "- Notes: see status", "- Owner: qa", "- Size: S",
-    "- Stores: two", "- Static: yes", "- Note: see `&nbsp;` and `<br>` in code", "- R&D and B&P notices", "- 2026: a year", "- Model: small", "- Modes: two", "1. Step one", "- [ ] Check it", "| Size | S |",
+    "- Stores: two", "- Static: yes", "- Note: see `&nbsp;` and `<br>` in code", "- R&D and B&P notices", "- 2026: a year", "- Model: small", "- Modes: two", "1. Step one", "- [ ] Check it", "| Size | S |", "- $5 budget", "- @qa: ping", "- C++: no", "- Stat: one",
   ];
   const backlog = ["## M1", "#### BL-399 A row", real, ...fine, ""].join("\n");
   const byId = new Map(parseBacklog(backlog).map((t) => [t.id, t]));
@@ -1437,6 +1439,41 @@ test("BL-2371: a line a reader takes for a Status or Mode line but the parser ig
   const struck = ["## M1", "#### BL-396 A row", real, "- ~~Note~~ Status: human", ""].join("\n");
   const km = new Map(parseBacklog(struck).map((t) => [t.id, t]));
   assert.match(eligibility(km.get("BL-396"), km).reason, /reads as a Status or Mode line/);
+  // A code span that runs across two lines can hide markup on the second: once a line's backticks
+  // may pair across lines, every later line of the row is checked whole.
+  for (const [i, pair] of [
+    ["- Notes: the old ```fence` syntax", "is gone` <br>Status: blocked (BL-999), waiting on the founder. `"],
+    ["- Notes: escape \\` as `x", "y` <br>Mode: human. `"],
+  ].entries()) {
+    const id = `BL-${397 - 10 * i}`;
+    const text = ["## M1", `#### ${id} A row`, real, ...pair, ""].join("\n");
+    const m = new Map(parseBacklog(text).map((t) => [t.id, t]));
+    assert.equal(eligibility(m.get(id), m).ok, false, pair[1]);
+    assert.equal(statusErrors(checkWithBacklog(text)).length, 1, pair[1]);
+  }
+  // The Status line is read as rendered too: markup inside "Mode" or a second "Status" counts.
+  for (const [i, [line, why]] of [
+    ["- Status: ready (Mo<x>de: human). Mode: agent. Owner: qa. Size: S.", /mode human/],
+    ["- Status: ready (Mo**de**: human). Mode: agent. Owner: qa. Size: S.", /mode human/],
+    ["- Status: ready. Mode: agent. Owner: qa. Size: S. St<x>atus: blocked (BL-999).", /hides or moves a field/],
+  ].entries()) {
+    const id = `BL-${376 + i}`;
+    const text = ["## M1", `#### ${id} A row`, line, ""].join("\n");
+    const m = new Map(parseBacklog(text).map((t) => [t.id, t]));
+    assert.match(eligibility(m.get(id), m).reason, why, line);
+    // A second Status fails the check; a stray Mode holds the row and check.mjs warns why.
+    const res = checkWithBacklog(text);
+    const notes = [...statusErrors(res), ...statusWarnings(res)].filter((x) => x.startsWith(`backlog ${id} `));
+    assert.equal(notes.length, 1, line);
+  }
+  // A symbol in place of a letter of the label is a lookalike, as a digit is.
+  for (const [i, other] of ["- $tatus: blocked (BL-999)", "- St@tus: blocked", "- M()de: human"].entries()) {
+    const id = `BL-${373 + i}`;
+    const text = ["## M1", `#### ${id} A row`, real, other, ""].join("\n");
+    const m = new Map(parseBacklog(text).map((t) => [t.id, t]));
+    assert.match(eligibility(m.get(id), m).reason, /reads as a Status or Mode line/, other);
+    assert.equal(statusErrors(checkWithBacklog(text)).length, 1, other);
+  }
   // So does the heading.
   const head = ["## M1", "#### BL-392 A row<br>Status: blocked (founder)", real, ""].join("\n");
   const hm = new Map(parseBacklog(head).map((t) => [t.id, t]));

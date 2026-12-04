@@ -83,8 +83,11 @@ export function parseBacklog(text) {
       if (!plainRowLine(line)) cur.rowUnplain = 1;
       continue;
     }
-    // A line a reader may see differently from the dispatcher holds the row (BL-2371).
-    if (cur && !plainRowLine(line)) cur.rowUnplain = (cur.rowUnplain ?? 0) + 1;
+    // A line a reader may see differently from the dispatcher holds the row (BL-2371). CommonMark
+    // pairs code spans across the lines of a paragraph, so once a row line's backticks may not
+    // pair the way plainRowLine pairs them, no later line of the row has a span exempt either.
+    if (cur && !plainRowLine(line, cur.spansUnclear)) cur.rowUnplain = (cur.rowUnplain ?? 0) + 1;
+    if (cur && SPANS_UNCLEAR.test(line)) cur.spansUnclear = true;
     if (cur && /^- Status:/.test(line)) {
       // The last Status line wins, as before; check.mjs fails a row with more than one.
       cur.statusLines = (cur.statusLines ?? 0) + 1;
@@ -166,9 +169,13 @@ function parseStatusLine(task, line) {
   // such characters itself where the value is misread, and fails an accepted value that holds one
   // (statusInvisible), since "ready (Mo<U+200B>de: human)" reads to a person as a Mode it is not.
   const plain = body.replace(/\r$/, "");
+  // The line as a reader sees it: "St<x>atus:" or "St**atus**:" later on the line is a second
+  // Status to a reader, and "Mo<x>de: human" a Mode (BL-2371).
+  const seen = rendered(plain);
   task.statusHidden =
     (status !== undefined && status[2] !== firstLabel) ||
     countOf(plain, /status:/gi) > 1 ||
+    countOf(seen, /status:/gi) > 1 ||
     /[\r\u2028\u2029]/.test(plain) ||
     INVISIBLE.test(plain.slice(fields));
   task.statusInvisible = INVISIBLE.test(plain);
@@ -193,8 +200,10 @@ function parseStatusLine(task, line) {
   // text that is not a field can only make a row run later.
   // `heldBy` records which of these held the row back, so check.mjs can say why.
   task.heldBy = [];
-  if (task.mode === "agent") {
-    for (const m of plain.matchAll(/mode:[ \t]*([a-z]*)/gi)) {
+  // The same scan runs on the line as rendered, so "Mo<x>de: human" or "Mo**de**: human" holds it.
+  for (const text of [plain, seen]) {
+    if (task.mode !== "agent") break;
+    for (const m of text.matchAll(/mode:[ \t]*([a-z]*)/gi)) {
       if (m[1].toLowerCase() !== "agent") {
         task.mode = m[1].toLowerCase() || "unset";
         task.heldBy.push("mode");
@@ -338,12 +347,14 @@ const RENDERS_DIFFERENTLY = new RegExp(
  * and printable ASCII, and none of the markup above outside code spans. A row with any other
  * line is held (unreadable) and check.mjs fails it when it would run or count as done, so no
  * lookalike letter, bullet, blank or rendered line break can carry a field the parser misses.
+ * With `whole`, code spans are not exempt either: parseBacklog sets it for the lines after one
+ * whose backticks may pair across lines.
  */
-export function plainRowLine(line) {
+export function plainRowLine(line, whole = false) {
   const text = line.endsWith("\r") ? line.slice(0, -1) : line; // a CRLF line end is not a character
   if (!/^[\t\x20-\x7e]*$/.test(text)) return false;
   if ((text.match(/`/g)?.length ?? 0) % 2) return false;
-  return !RENDERS_DIFFERENTLY.test(SPANS_UNCLEAR.test(text) ? text : text.replace(CODE_SPAN, ""));
+  return !RENDERS_DIFFERENTLY.test(whole || SPANS_UNCLEAR.test(text) ? text : text.replace(CODE_SPAN, ""));
 }
 
 const ENTITY = /&#(\d{1,7});?|&#x([0-9a-f]{1,6});?|&([a-z][a-z0-9]{1,31});/gi;
@@ -393,7 +404,11 @@ function readerLabel(line) {
     const words = (rest.slice(4).match(/[\p{L}\p{N}]+/gu) ?? []).map((w) => w.toLowerCase());
     return { word, value: words.length && words.every((w) => w === "agent") ? "agent" : words.join(" ") };
   }
-  const first = rest.match(/^[\p{L}\p{M}\p{N}]{1,12}/u)?.[0];
+  // The first word with any symbol glued to it ("$tatus", "St@tus", "M()de"), so a symbol that
+  // stands in for a letter counts as a character that is not one, as a digit does.
+  let from = seen.length - rest.length;
+  if (from > 0 && /[\p{S}\p{P}]/u.test(seen[from - 1]) && (from === 1 || /\s/.test(seen[from - 2]))) from--;
+  const first = seen.slice(from).match(/^[^\s:]{1,12}/u)?.[0];
   return first && looksLike(first) ? { word: "lookalike" } : {};
 }
 
@@ -413,7 +428,10 @@ const CONFUSABLE = {
  * "M0de" and "St\u00e4tus" are; "Stores", "Caf\u00e9" and "2026" are not.
  */
 function looksLike(word) {
-  const w = [...word.normalize("NFKD").replace(/\p{M}/gu, "")].map((c) => CONFUSABLE[c] ?? c).join("").toLowerCase();
+  const w = [...word.normalize("NFKD").replace(/\p{M}/gu, "").replace(/\(\)|\[\]|\{\}/g, "o")]
+    .map((c) => CONFUSABLE[c] ?? c)
+    .join("")
+    .toLowerCase();
   return ["status", "mode"].some((target) => {
     if ([...w].length !== target.length) return false;
     let other = 0;
