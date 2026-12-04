@@ -15,7 +15,7 @@ How smart can grouping be, inside our rules? Smart in four ways, and blind in on
 | Rung | What it uses | Allowed | Example |
 |---|---|---|---|
 | 1. Facts | Capture time, media type, file-level flags the phone already holds | Yes | A day, a gap of hours, a video of 14 seconds, a burst of five frames |
-| 2. The parent's own marks | A heart on a photo, an album the parent made and then chose, a label the parent typed, a day the parent kept close | Yes, when the parent made or chose it | "Pictures you hearted" |
+| 2. The parent's own marks | A heart on a photo, an album the parent made and then chose, a label the parent typed, a day the parent kept close | Yes, when the parent made or chose it | "Pictures you marked as favorites" (erratum, CDesO-18, 22 Nov 2026: was "Pictures you hearted") |
 | 3. Arithmetic on parent data | Date of birth, month-age days, birthdays, typed days, the date a year ago | Yes | "Pictures from the day {child} was born, one year on" |
 | 4. Structure rules | Gap splits, burst collapse, even spread of tiles, seeded rotation | Yes, no content read | A collage that shows the shape of the day, not 30 shots of one minute |
 | X. Meaning | Place, people, scene, mood, music, a machine title or caption, a guess that a run of days is a trip | No | "Afternoon at the park", "Birthday party", "Trip to the coast" |
@@ -147,7 +147,7 @@ Parameters (data in `rules.ts`, per `MT-X3-R11`; the spike or the card sort chan
 | MT-P6-R4 | Given a local day inside `WINDOW_DAYS`, Then it qualifies for Recent if any one holds: it has `BUSY_DAY` pictures; it has `BUSY_HOURS` pictures; it holds a hearted picture; it holds a video; it is an occasion day (R23, R24); it is a day the parent kept close (R41). A lone ordinary picture does not qualify. Counting excludes everything R2 excludes | U, G | P0 (a) |
 | MT-P6-R5 | Given a qualifying day, Then its pictures are split into sessions by gaps longer than `SESSION_GAP`; sessions are used for tile spreading (R15) and for time headings in the detail view as plain clock times, and are never shown on the card, never named, never counted | U, G | P1 |
 | MT-P6-R6 | Given pictures sharing a `burstIdentifier`, Then they count as one candidate for tiles and for the busy rules, represented by the earliest frame unless the parent hearted another; the detail view lists all frames. Given the identifier is not approved for the read set, Then frames within a few seconds of the previous candidate collapse by time alone (the gap in seconds is set by the spike) | U, G | P1 |
-| MT-P6-R7 | Given a hearted picture, Then it makes its day qualify, is the first candidate for a tile, and gives the day the reason "Pictures you hearted" only when no stronger reason applies (R11). Nothing else is read from the heart: no count of hearts on the card | U, G | P1 |
+| MT-P6-R7 | Given a hearted picture, Then it makes its day qualify, is the first candidate for a tile, and gives the day the reason "Pictures you marked as favorites" (erratum, CDesO-18, 22 Nov 2026: was "Pictures you hearted") only when no stronger reason applies (R11). Nothing else is read from the heart: no count of hearts on the card | U, G | P1 |
 | MT-P6-R8 | Given a video, Then its day qualifies, it is a tile candidate (at most one video tile per card), it shows its length as text and a play glyph (D3 5.5), the poster frame is the one the system supplies, and no frame is chosen or analysed | U, D | P1 |
 | MT-P6-R9 | Given a Live Photo, panorama, HDR, depth-effect or high-frame-rate item, Then Live, HDR, depth effect and high frame rate change nothing in grouping or tiles; a panorama is never a tile but is listed in detail; no motion plays on a card | U | P2 |
 | MT-P6-R10 | Given full access and Me > Photos > Albums, When the parent chooses an album in our chooser, Then its identifier (not its name) is stored (`NS-51-R14`), and the card for any day in which that album supplies the tiles shows the album's title exactly as it is, unedited and unshortened, with the reason "From an album you chose". Given limited access, an album shared by others, a synced or imported album, or a smart album, Then none is offered and none is shown | U, E, D | P1 |
@@ -161,9 +161,9 @@ Reasons are facts the parent can check in five seconds. None says the app found,
 |---|---|---|
 | RSN-MARKED | "A day you marked" | The date is a typed day or a ticked Day (P2 S1, S2) |
 | RSN-BIRTHDAY | "From {child}'s birthday" | The local date is the child's birthday, in any year |
-| RSN-MONTHDAY | "From a month day for {child}" | The date is the same day of a month as the date of birth. The card does not say the number of months (see Q6) |
+| RSN-MONTHDAY | "The day of the month {child} was born" (erratum, CDesO-18, 22 Nov 2026: was "From a month day for {child}") | The date is the same day of a month as the date of birth. The card does not say the number of months (see Q6) |
 | RSN-KEPT | "A day you kept close" | The parent kept it close (R41) |
-| RSN-HEART | "Pictures you hearted" | The day holds a hearted picture |
+| RSN-HEART | "Pictures you marked as favorites" (erratum, CDesO-18, 22 Nov 2026: was "Pictures you hearted") | The day holds a hearted picture |
 | RSN-ALBUM | "From an album you chose" | R10 |
 | RSN-VIDEO | "A video from this day" | The day holds a video and nothing stronger applies |
 | RSN-DAY | "Pictures from this day" | A busy day or busy hours |
