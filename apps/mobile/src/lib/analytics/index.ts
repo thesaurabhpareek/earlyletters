@@ -181,6 +181,21 @@ export async function withdrawAnalytics(): Promise<void> {
  * quietly. Nothing about the answer is sent; the 18+ gate closes the app.
  */
 export async function stopAnalyticsForUnder18(): Promise<void> {
+  await stopQuietly();
+}
+
+/**
+ * A Delete account request that went through, answered after the session that asked had ended (DELETION spec 2.6.1
+ * step 7: the opt-out takes effect immediately). Consent and the ids are this phone's settings, not an account's, so
+ * this runs whoever is signed in now, and needs no token. Quiet, as for the under-18 answer: no consent act is filed,
+ * because a registered recorder would file it under whoever is signed in now (review B Should 1 at caa16064 on #2307).
+ */
+export async function stopAnalyticsForDeletion(): Promise<void> {
+  await stopQuietly();
+}
+
+/** Stop collecting at once without recording an act. Only a yes is turned off: a choice never made stays unmade. */
+async function stopQuietly(): Promise<void> {
   if (analytics.consent() !== 'granted') return;
   await analytics.revoke();
   notify();

@@ -40,6 +40,7 @@ vi.mock('@/lib/analytics', () => ({
   analyticsIdsForDeletion: () => [],
   forgetAnalyticsIds: () => undefined,
   forgetAnalyticsIdsSome: () => undefined,
+  stopAnalyticsForDeletion: () => Promise.resolve(),
   withdrawAnalytics: () => Promise.resolve(),
 }));
 vi.mock('../src/lib/account-deletion/api', () => ({

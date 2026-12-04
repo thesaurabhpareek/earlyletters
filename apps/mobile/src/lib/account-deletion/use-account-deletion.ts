@@ -4,7 +4,9 @@
  * store, analytics and Plus state. Network only on the screen, never at launch.
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { analyticsIdsForDeletion, forgetAnalyticsIds, forgetAnalyticsIdsSome, withdrawAnalytics } from '@/lib/analytics';
+import {
+  analyticsIdsForDeletion, forgetAnalyticsIds, forgetAnalyticsIdsSome, stopAnalyticsForDeletion, withdrawAnalytics,
+} from '@/lib/analytics';
 import { authUserId } from '@/lib/auth/machine.logic';
 import { useAuth } from '@/lib/auth/session-provider';
 import { usePlan } from '@/lib/billing';
@@ -153,13 +155,21 @@ export function useAccountDeletion() {
     // An answer for a session that has ended is dropped: no status and no note. Without this, an answer that landed after
     // a sign-out and another account's sign-in drew the first account's deletion date on the other account's page, and
     // recordRequested (keyed on whoever is signed in at write time) wrote the first account's request into the note under
-    // the other account (review B Should 1 at bc716fdd on #2258). The consent copy already went with the sign-out, and
-    // the analytics consent on the phone is now the other account's to give, so neither is touched. The analytics ids
-    // are still forgotten: the request went through, so what it covers is erased, as refresh finishes a pending forget
-    // whoever's read it is (a failed forget is kept and finished by a later read).
+    // the other account (review B Should 1 at bc716fdd on #2258). The consent copy already went with the sign-out
+    // (forgetSignOutLeftovers), so it is not cleared again: that could only remove the next account's own copy.
+    // Analytics is the phone's, not an account's: consent and the ids are device settings that no sign-out or sign-in
+    // changes. The request went through, so the opt-out takes effect at once (DELETION spec 2.6.1 step 7), whoever is
+    // signed in now, before the forget and without waiting on it: the forget needs a signed-in token and is refused
+    // once the session ended on its own, so before this the phone kept sending under the deleting account's id (review
+    // B Should 1 at caa16064 on #2307). Quietly: withdrawAnalytics would file a `withdraw` act under whoever is signed
+    // in now. The ids are still forgotten, as refresh finishes a pending forget whoever's read it is (a failed forget
+    // is kept and finished by a later read).
     if (!sameSession(pressed, live.current)) {
       if (lastPress.current === pressed.seq) setBusy(false);
-      if (r.ok) await forgetAnalytics(client, ids, flags, 'account_deletion', uuidv7());
+      if (r.ok) {
+        await stopAnalyticsForDeletion().catch(() => {});
+        await forgetAnalytics(client, ids, flags, 'account_deletion', uuidv7());
+      }
       return false;
     }
     if (!r.ok) {

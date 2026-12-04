@@ -7,6 +7,10 @@
  *  - `busy` goes with the session that ended, and only the newest press ends it, so an old session's answer never ends
  *    the new session's own press.
  *  - Review A Nit 2: `live.current` is written only in its layout effect, never in render.
+ *  - Review B Should 1 at caa16064 on #2307: a request that went through is answered after the session moved, and
+ *    analytics still stops on the phone at once (DELETION spec 2.6.1 step 7), quietly, before the forget.
+ *  - Review A Should 1 at caa16064 on #2307: a status read that started before the press is dropped (the press takes
+ *    the next sequence number).
  * Fictional family "Asha" only.
  */
 import { readFileSync } from 'node:fs';
@@ -59,6 +63,7 @@ vi.mock('@/lib/analytics', () => ({
   analyticsIdsForDeletion: vi.fn(),
   forgetAnalyticsIds: vi.fn(),
   forgetAnalyticsIdsSome: vi.fn(),
+  stopAnalyticsForDeletion: vi.fn(() => Promise.resolve()),
   withdrawAnalytics: vi.fn(() => Promise.resolve()),
 }));
 vi.mock('@/lib/auth/machine.logic', () => ({ authUserId: (s: { userId?: string }) => s.userId ?? null }));
@@ -84,7 +89,7 @@ vi.mock('../src/lib/account-deletion/api', () => ({
 }));
 vi.mock('../src/lib/account-deletion/note-store', () => ({ recordCancelled: vi.fn(), recordRequested: vi.fn(), recordStatus: vi.fn() }));
 
-import { withdrawAnalytics } from '@/lib/analytics';
+import { stopAnalyticsForDeletion, withdrawAnalytics } from '@/lib/analytics';
 import { clearConsentCopy } from '@/lib/export/consent-copy';
 import { recordCancelled, recordRequested, recordStatus } from '../src/lib/account-deletion/note-store';
 import { useAccountDeletion } from '../src/lib/account-deletion/use-account-deletion';
@@ -110,7 +115,7 @@ beforeEach(() => {
   h.auth = signedIn('user-asha');
   h.passive.hold = false;
   h.passive.queue = [];
-  for (const f of [recordCancelled, recordRequested, recordStatus, clearConsentCopy, withdrawAnalytics]) vi.mocked(f).mockClear();
+  for (const f of [recordCancelled, recordRequested, recordStatus, clearConsentCopy, withdrawAnalytics, stopAnalyticsForDeletion]) vi.mocked(f).mockClear();
 });
 
 /** Asha's page has read her status ("none") and is on the confirm step; the other account's reads never answer. */
@@ -146,11 +151,17 @@ describe('[review B Should 1 at bc716fdd on #2258] a Delete account answer for a
     expect(run.result.current.status).toBeNull();
     expect(recordRequested).not.toHaveBeenCalled();
     expect(recordStatus).not.toHaveBeenCalled();
-    // The consent copy went with Asha's sign-out, and the phone's analytics consent is now the other account's.
+    // The consent copy went with Asha's sign-out (forgetSignOutLeftovers), so it is not cleared again here: that could
+    // only remove the other account's own copy.
     expect(clearConsentCopy).not.toHaveBeenCalled();
+    // Review B Should 1 at caa16064: the request went through, so analytics stops on this phone at once (DELETION spec
+    // 2.6.1 step 7), whoever is signed in now: consent and the ids are the phone's settings, not an account's. Quietly:
+    // withdrawAnalytics would file a `withdraw` act, and a recorder would file it under the other account.
+    expect(stopAnalyticsForDeletion).toHaveBeenCalledTimes(1);
     expect(withdrawAnalytics).not.toHaveBeenCalled();
-    // The request went through, so the phone's analytics ids are still forgotten.
+    // The ids are still forgotten, after the stop: the opt-out must not wait on a forget that can fail.
     expect(h.forgetAnalytics).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(stopAnalyticsForDeletion).mock.invocationCallOrder[0]).toBeLessThan(h.forgetAnalytics.mock.invocationCallOrder[0]);
     expect(run.result.current.busy).toBe(false);
     run.unmount();
   });
@@ -165,6 +176,32 @@ describe('[review B Should 1 at bc716fdd on #2258] a Delete account answer for a
     expect(await pressed).toBe(false);
     expect(run.result.current.error).toBeNull();
     expect(h.forgetAnalytics).not.toHaveBeenCalled();
+    // No request went through, so nothing about it changes the phone's analytics choice.
+    expect(stopAnalyticsForDeletion).not.toHaveBeenCalled();
+    run.unmount();
+  });
+
+  it('[review B Should 1 at caa16064 on #2307] the session ends on its own while the request is out: analytics stops on the phone even though the forget is refused', async () => {
+    // The likely way the session moves while Delete account is busy (Sign out is disabled): Supabase ends it, the user
+    // becomes null, and analytics-forget (which needs a signed-in token) refuses, so the forget is kept for later.
+    // Before the fix, consent stayed granted and the phone went on sending under the deleting account's id.
+    const press = stalled();
+    h.requestDeletion.mockReturnValueOnce(press.promise);
+    h.forgetAnalytics.mockResolvedValue('pending');
+    const run = await ashaOnTheConfirmStep();
+    const pressed = run.result.current.request();
+    h.loadStatus.mockImplementation(never);
+    h.auth = SIGNED_OUT;
+    run.rerender();
+    press.answer({ ok: true, value: ASHA_REQUEST });
+    expect(await pressed).toBe(false);
+    expect(stopAnalyticsForDeletion).toHaveBeenCalledTimes(1);
+    expect(withdrawAnalytics).not.toHaveBeenCalled();
+    expect(h.forgetAnalytics).toHaveBeenCalledTimes(1);
+    // Nothing is drawn or noted for a session that has ended, and the consent copy is left alone.
+    expect(run.result.current.status).toBeNull();
+    expect(recordRequested).not.toHaveBeenCalled();
+    expect(clearConsentCopy).not.toHaveBeenCalled();
     run.unmount();
   });
 
@@ -233,6 +270,32 @@ describe('[review B Should 1 at bc716fdd on #2258] a Delete account answer for a
     expect(recordRequested).toHaveBeenCalledWith(ASHA_REQUEST);
     expect(clearConsentCopy).toHaveBeenCalledTimes(1);
     expect(withdrawAnalytics).toHaveBeenCalledTimes(1);
+    expect(stopAnalyticsForDeletion).not.toHaveBeenCalled();
+    run.unmount();
+  });
+});
+
+describe('[review A Should 1 at caa16064 on #2307] a Delete account press takes the next sequence number', () => {
+  it('a status read that started before the press and lands after it is dropped', async () => {
+    // A second read of Asha's own session is out when she presses Delete account (the read reruns when `signedIn`
+    // flips with the same user). It started before the press, so it says nothing about it: without the press taking
+    // the next sequence number, its "none" put the confirm step back after an accepted request and wrote "none" into
+    // the phone's note.
+    h.requestDeletion.mockResolvedValueOnce({ ok: true, value: ASHA_REQUEST });
+    const run = await ashaOnTheConfirmStep();
+    const read = stalled();
+    h.auth = { ...signedIn('user-asha'), signedIn: false };
+    run.rerender();
+    h.loadStatus.mockReturnValueOnce(read.promise);
+    h.auth = signedIn('user-asha');
+    run.rerender();
+    expect(h.loadStatus).toHaveBeenCalledTimes(2);
+    expect(await run.result.current.request()).toBe(true);
+    expect(run.result.current.status).toEqual(ASHA);
+    read.answer({ ok: true, value: NONE });
+    await settled();
+    expect(run.result.current.status).toEqual(ASHA);
+    expect(recordStatus).not.toHaveBeenCalled();
     run.unmount();
   });
 });

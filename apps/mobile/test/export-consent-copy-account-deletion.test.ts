@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const h = vi.hoisted(() => ({ settings: new Map<string, string>(), requestDeletion: vi.fn(), bookVisible: true }));
 
 vi.mock('react', async () => (await import('./helpers/mini-react')).reactStandIn);
-vi.mock('@/lib/analytics', () => ({ analytics: { track: vi.fn() }, analyticsIdsForDeletion: vi.fn(), forgetAnalyticsIds: vi.fn(), forgetAnalyticsIdsSome: vi.fn(), withdrawAnalytics: () => Promise.resolve() }));
+vi.mock('@/lib/analytics', () => ({ analytics: { track: vi.fn() }, analyticsIdsForDeletion: vi.fn(), forgetAnalyticsIds: vi.fn(), forgetAnalyticsIdsSome: vi.fn(), stopAnalyticsForDeletion: () => Promise.resolve(), withdrawAnalytics: () => Promise.resolve() }));
 vi.mock('@/lib/auth/machine.logic', () => ({ authUserId: () => 'user-asha' }));
 vi.mock('@/lib/auth/session-provider', () => ({
   useAuth: () => ({ client: { rpc: () => undefined }, signedIn: true, configured: true, state: { status: 'signedIn' }, signOut: vi.fn() }),
