@@ -6,12 +6,14 @@ import { readFileSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { addedIds, definedIds, developIds, findCollisions, nextApplyFile, selectPrs, definesIds, report } from "./id-collisions.mjs";
+import { addedIds, definedIds, developIds, findCollisions, nextApplyFile, selectPrs, definesIds, report, EXEC_KINDS, KINDS, nextRulingId, unknownExecPrefixes } from "./id-collisions.mjs";
 
 const here = (f) => fileURLToPath(new URL(f, import.meta.url));
 const SCRIPT = here("./id-collisions.mjs");
 const APPLY26 = here("./id-collisions.apply26.fixture.json");
 const ADR0023 = here("./id-collisions.adr0023.fixture.json");
+const CDESO52 = here("./id-collisions.cdeso52.fixture.json");
+const REPO = here("../../");
 const load = (f) => JSON.parse(readFileSync(f, "utf8"));
 const run = (fx) => findCollisions({ develop: developIds(fx.develop.files, fx.develop.adrFiles), prs: fx.prs });
 
@@ -195,4 +197,127 @@ test("--pr N: exit 1 only when PR N is in a collision; default output is unchang
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// BL-2276: CR ids above 99 and the exec seats' ruling ids. CR-239 records the clash that showed the gap.
+const EXEC = "docs/agents/exec/RULINGS.md";
+const develop3 = () =>
+  developIds(
+    {
+      [RULINGS]: "### CR-47 Audit\n### CR-16 to CR-18 (31 Oct 2026)\n### CR-230 Stream 4 (27 Nov 2026)\n### CR-241 x\n",
+      [EXEC]: "### CPO-105 x\n### CPrivO-61 x\n### CDesO-65 x\n### CDO-33 x\n### CR-144 Standing delegation\n",
+      "docs/legal/compliance-register.md": "| CR-001 | COPPA |\n### CR-002 x\n",
+    },
+    [],
+  );
+
+test("CR: two open PRs claiming the same three-digit CR-246 collide, and reusing develop's CR-230 collides with develop", () => {
+  const prs = [
+    { number: 2301, files: [addTo(RULINGS, "### CR-246 First claim (4 Dec 2026)")] },
+    { number: 2302, files: [addTo(RULINGS, "### CR-246 Second claim", "### CR-230 Reused")] },
+  ];
+  const r = findCollisions({ develop: develop3(), prs });
+  assert.deepEqual(r.collisions, [
+    { kind: "CR", id: "CR-230", prs: [2302], onDevelop: true },
+    { kind: "CR", id: "CR-246", prs: [2301, 2302], onDevelop: false },
+  ]);
+  assert.match(report(r), /COLLISION CTO ruling CR-246: added by #2301, #2302\./);
+});
+
+test("CR: a two-digit clash still works next to three-digit ids, and a three-digit range heading defines each id", () => {
+  const prs = [
+    { number: 1, files: [addTo(RULINGS, "### CR-48 a", "### CR-250 to CR-252 (5 Dec 2026)")] },
+    { number: 2, files: [addTo(RULINGS, "### CR-48 b", "| CR-251 | table form | x |", "### CR-5 one digit, as CR-1 to CR-9 are")] },
+  ];
+  const r = findCollisions({ develop: develop3(), prs });
+  assert.deepEqual(r.collisions.map((c) => [c.id, c.prs]), [["CR-48", [1, 2]], ["CR-251", [1, 2]]]);
+  assert.deepEqual(r.added.map((a) => a.ids), [["CR-48", "CR-250", "CR-251", "CR-252"], ["CR-5", "CR-48", "CR-251"]]);
+});
+
+test("CR: the docs/legal CR-001 family never counts, in docs/legal or as a zero-padded heading in RULINGS.md", () => {
+  assert.equal(developIds({ "docs/legal/compliance-register.md": "| CR-001 | COPPA |\n### CR-001 x\n### CR-230 x\n" }, []).CR.size, 0);
+  assert.equal(definedIds("CR", RULINGS, ["### CR-001 x", "| CR-002 | y |", "### CR-001 to CR-003 z", "### CR-0230 w"]).size, 0);
+  const prs = [
+    { number: 1, files: [addTo("docs/legal/compliance-register.md", "| CR-001 | COPPA again |", "### CR-002 x")] },
+    { number: 2, files: [addTo("docs/legal/compliance-register.md", "| CR-001 | COPPA |")] },
+  ];
+  const r = findCollisions({ develop: develop3(), prs });
+  assert.deepEqual(r.collisions, []);
+  assert.deepEqual(r.added, []);
+});
+
+test("exec: two open PRs claiming the same CPrivO-62 collide, and reusing develop's CPO-105 collides with develop", () => {
+  const prs = [
+    { number: 10, files: [addTo(EXEC, "### CPrivO-62 First claim (4 Dec 2026, CPrivO)")] },
+    { number: 11, files: [addTo(EXEC, "### CPrivO-62 Second claim", "### CPO-105 Reused", "### CPO-106 New")] },
+  ];
+  const r = findCollisions({ develop: develop3(), prs });
+  assert.deepEqual(r.collisions, [
+    { kind: "CPO", id: "CPO-105", prs: [11], onDevelop: true },
+    { kind: "CPrivO", id: "CPrivO-62", prs: [10, 11], onDevelop: false },
+  ]);
+  assert.match(report(r), /COLLISION exec ruling CPrivO-62: added by #10, #11\./);
+});
+
+test("exec: CDO-5 and CDesO-5, or CPO-5 and CPrivO-5, are different ids and never collide", () => {
+  const prs = [
+    { number: 20, files: [addTo(EXEC, "### CDO-5 Data", "### CPO-5 Product")] },
+    { number: 21, files: [addTo(EXEC, "### CDesO-5 Design", "### CPrivO-5 Privacy")] },
+  ];
+  const r = findCollisions({ develop: developIds({}, []), prs });
+  assert.deepEqual(r.collisions, []);
+  assert.deepEqual(r.added.map((a) => a.ids), [["CPO-5", "CDO-5"], ["CPrivO-5", "CDesO-5"]]);
+  assert.equal(definedIds("CDO", EXEC, ["### CDesO-5 x"]).size, 0);
+  assert.equal(definedIds("CPO", EXEC, ["### CPrivO-5 x"]).size, 0);
+  assert.equal(definedIds("CDesO", EXEC, ["### CDO-5 x"]).size, 0);
+});
+
+test("exec: ids count only in the exec log, as headings; mentions and other files do not define one", () => {
+  assert.equal(definedIds("CPO", RULINGS, ["### CPO-1 x"]).size, 0);
+  assert.equal(definedIds("CPO", EXEC, ["Per CPO-10 and CPrivO-12.", "- **CPO-10** applies", "text ### CPO-11", "### CPO-0 x", "### CPO-12-a x"]).size, 0);
+  assert.deepEqual([...definedIds("CPO", EXEC, ["### CPO-59 to CPO-61 (range)"])], [59, 60, 61]);
+  assert.deepEqual([...definedIds("CDesO", EXEC, ["### CDesO-52 to 54 (range)"])], [52, 53, 54]);
+});
+
+test("the real CDesO-52 to 54 clash (CR-239): #2163 and #2167 both add them; the CMO and CPrivO ids #2163 adds are free", () => {
+  const r = run(load(CDESO52));
+  assert.deepEqual(r.collisions, ["CDesO-52", "CDesO-53", "CDesO-54"].map((id) => ({ kind: "CDesO", id, prs: [2163, 2167], onDevelop: false })));
+  assert.deepEqual(r.added[0].ids, ["CPrivO-59", "CPrivO-60", "CDesO-52", "CDesO-53", "CDesO-54", "CDesO-55", "CDesO-56", "CMO-23", "CMO-24"]);
+});
+
+test("every exec heading prefix in docs/agents/exec/RULINGS.md is a kind, and every such heading defines an id", () => {
+  const text = readFileSync(join(REPO, EXEC), "utf8");
+  const lines = text.split("\n");
+  assert.deepEqual([...unknownExecPrefixes(EXEC, lines)], [], "add the new seat to EXEC_KINDS in id-collisions.mjs");
+  const heads = lines.filter((l) => /^#{2,4} +C[A-Za-z]{0,6}O-\d/.test(l));
+  assert.ok(heads.length > 250, `expected the exec log's ruling headings, found ${heads.length}`);
+  for (const l of heads) {
+    const prefix = /^#{2,4} +(C[A-Za-z]{0,6}O)-/.exec(l)[1];
+    assert.equal(definedIds(prefix, EXEC, [l]).size, 1, `no id read from: ${l.slice(0, 60)}`);
+  }
+  for (const k of EXEC_KINDS) assert.ok(KINDS.includes(k));
+});
+
+test("every CR heading in docs/agents/cto/RULINGS.md, the one- and three-digit ones included, defines an id", () => {
+  const lines = readFileSync(join(REPO, RULINGS), "utf8").split("\n").filter((l) => /^#{2,4} +CR-\d/.test(l));
+  const ids = definedIds("CR", RULINGS, lines);
+  assert.ok([...ids].filter((n) => n >= 100).length > 80, "the three-digit CR ids, CR-100 on");
+  for (let n = 1; n <= 9; n++) assert.ok(ids.has(n), `CR-${n}`);
+  for (const l of lines) assert.ok(definedIds("CR", RULINGS, [l]).size >= 1, `no id read from: ${l.slice(0, 60)}`);
+});
+
+test("a heading with an exec prefix the script does not know is reported, not skipped", () => {
+  const r = findCollisions({ develop: developIds({}, []), prs: [{ number: 30, files: [addTo(EXEC, "### CTO-1 New seat", "### CPO-1 Known")] }] });
+  assert.deepEqual(r.unknown, [{ pr: 30, file: EXEC, prefix: "CTO" }]);
+  assert.match(report(r), /unknown: #30 docs\/agents\/exec\/RULINGS\.md heads a ruling CTO-n, but CTO is not in EXEC_KINDS/);
+  assert.deepEqual([...unknownExecPrefixes(RULINGS, ["### CTO-1 x"])], []);
+});
+
+test("next-id's CR and exec numbers count develop and open PRs", () => {
+  assert.equal(nextRulingId("CR", ["### CR-47 x\n### CR-241 y\n", "### CR-246 open PR"]), "CR-247");
+  assert.equal(nextRulingId("CR", ["### CR-16 to CR-18 x"]), "CR-19");
+  assert.equal(nextRulingId("CPrivO", ["### CPrivO-61 x\n### CPO-200 y\n### CDesO-90 z\n"]), "CPrivO-62");
+  assert.equal(nextRulingId("CDO", ["### CDesO-65 x\n### CDO-33 y\n"]), "CDO-34");
+  assert.equal(nextRulingId("CBO", [""]), "CBO-1");
+  assert.throws(() => nextRulingId("BL", [""]), /not CR or an exec kind/);
 });
