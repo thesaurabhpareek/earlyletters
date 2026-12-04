@@ -372,14 +372,29 @@ export function plainRowLine(line, whole = false) {
   if (!/^[\t\x20-\x7e]*$/.test(text)) return false;
   if ((text.match(/`/g)?.length ?? 0) % 2) return false;
   if (opensBlock(text)) return false;
-  const checked = whole || SPANS_UNCLEAR.test(text) ? text : text.replace(CODE_SPAN, "");
-  return !RENDERS_DIFFERENTLY.test(checked) && !ESCAPED_PUNCT.test(checked) && !SHORTCODE.test(checked);
+  if (MATH_OPEN.test(text)) return false;
+  const marked = whole || SPANS_UNCLEAR.test(text) ? text : text.replace(CODE_SPAN, "\0");
+  if (/\$[\0`]|[\0`]\$/.test(marked)) return false;
+  const checked = marked.replace(/\0/g, "");
+  return (
+    !RENDERS_DIFFERENTLY.test(checked) && !ESCAPED_PUNCT.test(checked) && !SHORTCODE.test(checked) && !MATH_PAIR.test(checked)
+  );
 }
 
 // An emoji shortcode (":warning:", ":m:", ":o2:") shows on GitHub as a picture, some of them a
 // letter, so "- :m:ode: human" or "- St:a:tus:" can read as a label. develop has none outside code
-// spans, so a word between colons is refused rather than guessed at.
-const SHORTCODE = /:[a-z0-9_+-]*[a-z][a-z0-9_+-]*:/i;
+// spans, so a word between colons is refused rather than guessed at. The letter is found by a
+// lookahead, so the run is matched once and a colon before a long run of letters stays linear.
+const SHORTCODE = /:(?=[a-z0-9_+-]*[a-z])[a-z0-9_+-]*:/i;
+// GitHub renders inline math in Markdown files: "$\text{Mode: human}$" shows only "Mode: human",
+// and "$\phantom{...}$" shows nothing, so a math span can hide or forge the start of a line.
+// Refused: a "$" before a backslash and "$$" (display math, which can span lines) anywhere on the
+// line; a "$" next to a code span (math written "$`...`$"), or next to a backtick where spans are
+// unclear; and a closed pair "$x...y$" outside code spans. develop's "$" outside code spans are
+// only "$4.99" and "$app_version", and inside them a "$" before a closing backtick ("`Button$`")
+// is not math.
+const MATH_OPEN = /\$[\\$]/;
+const MATH_PAIR = /\$(?=\S)[^$]*\S\$/;
 
 // A backslash before punctuation is an escape a reader never sees ("Mode\\: human", "BL\\-200").
 // develop's backlog has none outside code spans.
