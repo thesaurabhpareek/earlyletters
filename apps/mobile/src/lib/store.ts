@@ -88,6 +88,7 @@ import {
   enqueueHeldDiscard,
   enqueueHeldDraft,
   listConflictCopies,
+  addHeldConflictCopy,
   removeConflictCopy,
   type ConflictCopy,
   type EnqueueContext,
@@ -694,6 +695,7 @@ export function saveLetterFromDraft(draftId: string, e: Entry, audioExists = tru
   });
   bus.emit('entries', 'drafts');
   signalOutbox();
+  tellDraftEnded(draftId); // after the commit: a kept letter leaves nothing that could bring its draft back
   return true;
 }
 
@@ -1655,10 +1657,14 @@ export function purgeThenRecordLaunch(nowMs: number, eraseAudio: AudioEraser, al
 }
 
 // ── Drafts (capture in progress) ─────────────────────────────────────────
-export function createDraft(input: NewDraft): Draft {
+/**
+ * `opts.id` (BL-2377): an id made before the first save (Write), so a rescue file written when that save fails and
+ * the row a later save makes share it. With an id the insert is INSERT OR IGNORE: a row already there is kept as it is.
+ */
+export function createDraft(input: NewDraft, opts: { id?: string } = {}): Draft {
   const c = ctx();
-  const id = c.newId();
-  drafts.insert(c, id, input);
+  const id = opts.id ?? c.newId();
+  drafts.insert(c, id, input, opts.id !== undefined);
   bus.emit('drafts');
   return drafts.get(c, id)!;
 }
@@ -1835,6 +1841,7 @@ export function beginDiscard(id: string): boolean {
   });
   if (done) bus.emit('drafts');
   if (done && held) signalOutbox();
+  if (done) tellDraftEnded(id); // after the commit; a rollback leaves the draft and its rescue file as they were
   return done;
 }
 
@@ -1876,6 +1883,7 @@ export function finishDiscard(id: string): boolean {
   }
   const done = drafts.finishDiscard(ctx(), id);
   if (done) bus.emit('drafts');
+  if (done) tellDraftEnded(id);
   return done;
 }
 
@@ -1905,6 +1913,94 @@ export function deleteDraft(id: string): void {
   });
   bus.emit('drafts');
   if (held) signalOutbox();
+  tellDraftEnded(id); // after the commit: a transaction that threw never reaches here, so the file stays with its draft
+}
+
+// -- Draft ends and device-only copies of a draft (BL-2377) --
+const draftEndedHooks = new Set<(draftId: string) => void>();
+/**
+ * Device files kept per draft (the rescue file) go when the draft ends on this phone: Keep, Let it go and deleteDraft
+ * call this after their transaction commits and before they report success. Never throws into the caller: a file
+ * that will not go is dropped by the launch apply's own rules.
+ */
+export function onDraftEnded(hook: (draftId: string) => void): () => void {
+  draftEndedHooks.add(hook);
+  return () => void draftEndedHooks.delete(hook);
+}
+function tellDraftEnded(draftId: string): void {
+  for (const hook of draftEndedHooks) {
+    try {
+      hook(draftId);
+    } catch {
+      // a device-file cleanup must never turn a Keep, Let it go or delete that happened into a failure
+    }
+  }
+}
+
+/** What one draft holds of the fields Write and Review write, and its sync marks. Null when no row has that id. */
+export interface DraftSurfaceFields {
+  childId: string;
+  state: string;
+  held: boolean;
+  typedText: string | null;
+  /** The typed words as the server last confirmed them (v8); null when never held or never sent. */
+  heldTyped: string | null;
+  /** The server version of its held row (v8); null when not on the server. */
+  heldV: string | null;
+  review: { text: string | null; putBack: string | null; view: string | null; base: string | null };
+}
+export function draftSurfaceFields(id: string): DraftSurfaceFields | null {
+  const r = ctx().db.get<{
+    child_id: string; state: string; held_kind: string | null; typed_text: string | null; held_typed: string | null; held_v: string | null;
+    review_text: string | null; review_put_back: string | null; review_view: string | null; review_base: string | null;
+  }>(
+    'SELECT child_id, state, held_kind, typed_text, held_typed, held_v, review_text, review_put_back, review_view, review_base FROM drafts WHERE id = ?',
+    id,
+  );
+  if (!r) return null;
+  return {
+    childId: r.child_id,
+    state: r.state,
+    held: r.held_kind !== null,
+    typedText: r.typed_text,
+    heldTyped: r.held_typed,
+    heldV: r.held_v,
+    review: { text: r.review_text, putBack: r.review_put_back, view: r.review_view, base: r.review_base },
+  };
+}
+
+/** The letter with this id, deleted ones included: its words, and whether it waits for an erase from elsewhere. */
+export function letterAtId(id: string): { finalText: string; erased: boolean; serverVersion: string | null } | null {
+  const r = ctx().db.get<{ final_text: string | null; sync_state: string | null; server_version: string | null }>(
+    'SELECT final_text, sync_state, server_version FROM entries WHERE id = ?',
+    id,
+  );
+  return r ? { finalText: r.final_text ?? '', erased: r.sync_state === 'erased', serverVersion: r.server_version } : null;
+}
+
+/** Whether a new draft may be made in this book: it is on this phone and neither deleted nor being erased. */
+export function bookTakesNewDrafts(childId: string): boolean {
+  const c = ctx();
+  if (!c.db.get<{ n: number }>('SELECT 1 AS n FROM children WHERE id = ?', childId)) return false;
+  return !wipe.isDeleted(c, childId) && !wipe.erasingIds(c).includes(childId);
+}
+
+/**
+ * Keeps typed words as a held conflict copy of the draft or letter with this id (as the upload's answer and a pull's
+ * adoption keep this phone's words, sync/outbox.ts settleHeldAnswer, sync/merge.ts adoptHeldDraft), unless they are
+ * empty, equal `current` (the words there now) or are already a copy. One transaction. True when a copy was made.
+ */
+export function keepTypedWordsAsCopy(id: string, words: string, current: string, opId: string, serverV: string | null): boolean {
+  const c = ctx();
+  let made = false;
+  c.db.transaction(() => {
+    if (words.trim() === '' || words === current) return;
+    if (listConflictCopies(c.db, id).some((x) => x.words.final_text === words)) return;
+    addHeldConflictCopy(c.db, opId, id, words, serverV, c.now());
+    made = true;
+  });
+  if (made) bus.emit('entries', 'drafts');
+  return made;
 }
 
 // ── Launch sweep support (capture/sweep.ts) ──────────────────────────────

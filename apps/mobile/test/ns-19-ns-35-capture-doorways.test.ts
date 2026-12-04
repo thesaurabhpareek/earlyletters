@@ -413,8 +413,9 @@ describe('[NS-19-R1] a kept letter is never reopened for speech', () => {
     expect(src('lib/capture/recorder.ts')).toMatch(/export async function beginTake\(recorder: AudioRecorder, input: \{ childId: string; promptKey: string \| null \}\)/);
     const body = balanced(src('lib/capture/recorder.ts'), src('lib/capture/recorder.ts').indexOf('{', src('lib/capture/recorder.ts').indexOf('export async function beginTake') + 80), '{', '}');
     expect(body).toMatch(/createRecordingDraft\(\{ childId: input\.childId, promptKey: input\.promptKey,/);
-    // createRecordingDraft mints a fresh id (createDraft: c.newId()).
-    expect(src('lib/store.ts')).toMatch(/export function createDraft\(input: NewDraft\): Draft \{\s*const c = ctx\(\);\s*const id = c\.newId\(\);/);
+    // createRecordingDraft mints a fresh id (createDraft: c.newId()); only Write and its rescue (BL-2377) pass an id, for a new draft.
+    expect(src('lib/store.ts')).toMatch(/export function createDraft\(input: NewDraft, opts: \{ id\?: string \} = \{\}\): Draft \{\s*const c = ctx\(\);\s*const id = opts\.id \?\? c\.newId\(\);/);
+    expect(src('lib/store.ts')).toMatch(/export function createRecordingDraft\([^)]*\)[^{]*\{[^}]*createDraft\(\{[^}]*\}\)/);
     const listen = src('app/listen.tsx');
     expect([...listen.matchAll(/useLocalSearchParams</g)]).toHaveLength(1);
     expect(listen).toMatch(/useLocalSearchParams<\{ promptKey\?: string \}>\(\)/);

@@ -214,6 +214,15 @@ export function expoFileSystem(current: () => Disk) {
       disk.files.delete(this.uri);
       disk.files.set(to.uri, f);
     }
+    /** The synchronous rename (expo-file-system 57 `moveSync`, FileSystemModule.swift), with move's rules. */
+    moveSync(to: { uri: string }, opts: { overwrite?: boolean } = {}): void {
+      const disk = current();
+      const f = disk.files.get(this.uri);
+      if (!f) throw new Error('ERR_FILE_NOT_FOUND');
+      if (disk.files.has(to.uri) && !opts.overwrite) throw new Error('ERR_FILE_EXISTS');
+      disk.files.delete(this.uri);
+      disk.files.set(to.uri, f);
+    }
     create(opts: { overwrite?: boolean } = {}): void {
       const disk = current();
       if (disk.dirs.has(this.uri)) {

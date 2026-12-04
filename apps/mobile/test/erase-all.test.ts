@@ -2379,3 +2379,62 @@ describe('[NS-36] kill during Erase resumes and finishes', () => {
     });
   });
 });
+
+// BL-2377: the rescue folder (lib/rescue) goes in eraseDeviceFiles, first and synchronously, on every erase path.
+describe('[BL-2377] every erase removes the rescue folder', () => {
+  const rescueDir = () => `${h.disk.documents.replace(/Documents\/$/, '')}Library/Application%20Support/rescue`;
+  const rescueFiles = () => {
+    const at = (n: string) => put(h.disk, `${rescueDir()}/${n}`, 120);
+    return [at('w-0199a5b0-0000-7000-8000-0000000c0001.json'), at('r-0199a5b0-0000-7000-8000-0000000c0002.json'), at('w-0199a5b0-0000-7000-8000-0000000c0003.json.tmp')];
+  };
+  const rescueLeft = () => [...h.disk.files.keys(), ...h.disk.dirs].filter((u) => u === rescueDir() || u.startsWith(`${rescueDir()}/`));
+
+  it('Erase everything removes the folder and every file in it, of every owner', async () => {
+    const app = await launch();
+    app.store.addChild({ name: 'Asha', birthday: '2026-03-01', dueDate: null, signsAs: 'Mama' });
+    rescueFiles();
+    expect(await app.all.eraseEverything()).toBe('erased');
+    expect(rescueLeft()).toEqual([]);
+  });
+
+  it('a resumed erase (a kill after the mark, before the device files) removes the folder at the next launch', async () => {
+    const app = await launch();
+    app.store.addChild({ name: 'Asha', birthday: '2026-03-01', dueDate: null, signsAs: 'Mama' });
+    const files = rescueFiles();
+    expect(app.store.eraseEverythingLocal(app.erase.eraseAudioFile, () => { throw new Error('killed'); })).toBe('incomplete');
+    expect(app.store.eraseEverythingPending()).toBe(true);
+    expect(files.every(has)).toBe(true);
+    const next = await launch();
+    expect(await next.all.resumeEraseAtLaunch()).toBe('erased');
+    expect(rescueLeft()).toEqual([]);
+  });
+
+  it('Erase this phone removes the folder', async () => {
+    const app = await launch();
+    const asha = app.store.addChild({ name: 'Asha', birthday: '2026-03-01', dueDate: null, signsAs: 'Mama' }).id;
+    app.store.saveEntry(letter({ id: '0199a5b0-0000-7000-8000-0000000a0003', childId: asha, captureMode: 'typed', audioUri: null, audioSha256: null, audioBytes: null, audioDurationMs: null, finalText: 'Asha, a quiet morning.' }));
+    app.store.setSetting('sync.ownerId', '0199a5b0-0000-7000-8000-00000000aaaa');
+    db.run("UPDATE entries SET sync_state = 'synced'");
+    db.run("UPDATE children SET server_state = 'synced'");
+    db.run('DELETE FROM sync_outbox');
+    rescueFiles();
+    expect(await app.all.eraseThisPhone()).toBe('erased');
+    expect(rescueLeft()).toEqual([]);
+  });
+
+  it('a rescue folder that will not go never skips the days file, and the erase throws its code (the mark then stays)', async () => {
+    const app = await launch();
+    app.store.addChild({ name: 'Asha', birthday: '2026-03-01', dueDate: null, signsAs: 'Mama' });
+    rescueFiles();
+    const days = put(h.disk, `${h.disk.documents.replace(/Documents\/$/, '')}Library/Application%20Support/days/days.v1.json`, 80);
+    const rescue = await import('../src/lib/rescue');
+    const real = rescue.rescueStore.eraseAll;
+    rescue.rescueStore.eraseAll = () => false;
+    try {
+      expect(() => app.all.eraseDeviceFiles()).toThrow('rescue_folder_not_removed');
+    } finally {
+      rescue.rescueStore.eraseAll = real;
+    }
+    expect(has(days)).toBe(false);
+  });
+});

@@ -11,6 +11,7 @@ const h = vi.hoisted(() => ({ disk: null as unknown as Disk, order: [] as string
 vi.mock('expo-file-system', async () => (await import('./helpers/expo-fs-standin')).expoFileSystem(() => h.disk));
 vi.mock('../modules/scribe-files', () => ({ ScribeFiles: { setExcludedFromBackup: () => true, isExcludedFromBackup: () => true } }));
 vi.mock('../src/lib/days', () => ({ setDaysOwner: () => {}, daysStore: { adoptLocal: async () => 'none' } }));
+vi.mock('../src/lib/rescue', () => ({ rescueStore: { setOwner: () => {}, adoptLocal: () => 'none' } })); // BL-2377: run in rescue-file.test.ts
 vi.mock('../src/lib/store', () => ({ onBookErased: () => () => {}, listChildren: () => [], listClosedBooks: () => [], listDeletedBooks: () => [] }));
 
 const auth = await import('../src/lib/auth/auth-store');

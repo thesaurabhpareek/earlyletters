@@ -13,6 +13,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const h = vi.hoisted(() => ({
   calls: [] as string[],
   adopt: (async () => 'adopted') as (store: string, key: string) => Promise<string>,
+  // The rescue folder (BL-2377), the third owner-bound store: recorded apart, so the two-store expectations stand.
+  rescue: [] as string[],
+  rescueAdopt: 'adopted' as string,
 }));
 vi.mock('../src/lib/days', () => ({
   setDaysOwner: (k: string) => h.calls.push(`days.setOwner:${k}`),
@@ -22,6 +25,13 @@ vi.mock('../src/lib/moments', () => ({
   momentsStore: {
     setOwner: (k: string) => h.calls.push(`moments.setOwner:${k}`),
     adoptLocal: (k: string) => (h.calls.push(`moments.adopt:${k}`), h.adopt('moments', k)),
+  },
+}));
+
+vi.mock('../src/lib/rescue', () => ({
+  rescueStore: {
+    setOwner: (k: string, o: { apply: boolean }) => h.rescue.push(`rescue.setOwner:${k}:${o.apply ? 'apply' : 'wait'}`),
+    adoptLocal: (k: string) => (h.rescue.push(`rescue.adopt:${k}`), h.rescueAdopt),
   },
 }));
 
@@ -36,6 +46,8 @@ beforeEach(() => {
   auth.resetAuthStoreForTests();
   h.calls.length = 0;
   h.adopt = async () => 'adopted';
+  h.rescue.length = 0;
+  h.rescueAdopt = 'adopted';
 });
 
 describe('[CPO-30] the owner key', () => {
@@ -161,5 +173,45 @@ describe('[CPO-30] session-provider wiring', () => {
     const t = readFileSync(join(__dirname, '..', 'src/lib/auth/session-provider.tsx'), 'utf8');
     expect(t).toMatch(/adoptDeviceOnlyLocal\(cur\.userId\)\.then\(\(ok\) => ok && confirmAccountClaim\(cur\.userId\)\)/);
     expect(t).toMatch(/bindDeviceOnlyOwners\(\)/);
+  });
+});
+
+describe('[BL-2377] the rescue folder is the third owner-bound store', () => {
+  it('a released sign-in sets its owner and applies; sign-out sets local and applies, with no early return', () => {
+    const off = bindDeviceOnlyOwners();
+    auth.setClaimReaders({ owner: () => ASHA, hasLocalData: () => false });
+    auth.publishAuth({ status: 'ready', userId: ASHA, sync: 'on' } as never);
+    auth.publishAuth(signedOut());
+    auth.publishAuth(signedOut()); // the same owner again still applies (the stores' setOwner early return is not inherited)
+    expect(h.rescue).toEqual([`rescue.setOwner:${ownerKey(ASHA)}:apply`, 'rescue.setOwner:local:apply', 'rescue.setOwner:local:apply']);
+    off();
+  });
+
+  it('a launch with no session applies once the session is settled, never while it is still being restored', () => {
+    const off = bindDeviceOnlyOwners();
+    auth.publishAuth({ status: 'restoring' } as never);
+    expect(h.rescue).toEqual(['rescue.setOwner:local:wait']);
+    auth.publishAuth(signedOut());
+    expect(h.rescue).toEqual(['rescue.setOwner:local:wait', 'rescue.setOwner:local:apply']);
+    off();
+  });
+
+  it('a session already released when the binding mounts applies at once (subscribeAuth does not replay)', () => {
+    auth.setClaimReaders({ owner: () => ASHA, hasLocalData: () => false });
+    auth.publishAuth({ status: 'ready', userId: ASHA, sync: 'on' } as never);
+    const off = bindDeviceOnlyOwners();
+    expect(h.rescue).toEqual([`rescue.setOwner:${ownerKey(ASHA)}:apply`]);
+    off();
+  });
+
+  it('Keep in this account adopts the local rescue files before the owner is set; a failed adopt holds the claim', async () => {
+    const off = bindDeviceOnlyOwners();
+    auth.setClaimReaders({ owner: () => null, hasLocalData: () => true });
+    auth.publishAuth({ status: 'ready', userId: ASHA, sync: 'on' } as never);
+    if (await adoptDeviceOnlyLocal(ASHA)) auth.confirmAccountClaim(ASHA);
+    expect(h.rescue).toEqual([`rescue.adopt:${ownerKey(ASHA)}`, `rescue.setOwner:${ownerKey(ASHA)}:apply`]);
+    off();
+    h.rescueAdopt = 'failed';
+    expect(await adoptDeviceOnlyLocal(ASHA)).toBe(false);
   });
 });

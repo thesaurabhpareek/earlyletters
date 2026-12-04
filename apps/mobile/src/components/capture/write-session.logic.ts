@@ -40,6 +40,12 @@ export type WriteSessionIo = {
   /** Whether the draft holds a recording (reached from Review with ?draftId=): such a draft is never deleted here. */
   hasRecording: (draftId: string) => boolean;
   deleteDraft: (draftId: string) => void;
+  /**
+   * The words became empty while the draft has no row yet (BL-2377): nothing is left to rescue, so the rescue file of a
+   * first save that threw goes (lib/rescue writeRescue). Called on the keystroke that empties the field and on Close;
+   * a swipe and unmount write the empty words, which reach the same delete through `persist`.
+   */
+  cleared?: () => void;
 };
 
 type Timers = { set: (fn: () => void, ms: number) => unknown; clear: (handle: unknown) => void };
@@ -100,6 +106,7 @@ export function createWriteSession(
     change(value) {
       latest = value;
       unsaved = true;
+      if (!value.trim() && !io.draftId()) io.cleared?.();
       cancelPause();
       pause = timers.set(() => {
         pause = null;
@@ -127,6 +134,7 @@ export function createWriteSession(
         return true;
       }
       if (latest.trim() && !write(latest)) return false;
+      if (!latest.trim() && !id) io.cleared?.(); // nothing typed and no row: no rescued words may outlive Write
       unsaved = false;
       return true;
     },

@@ -67,7 +67,8 @@ import { haptic } from '@/lib/haptics';
 import { PendingPhotoThumb } from '@/components/photos/pending-photo-thumb';
 import { useMotion } from '@/lib/motion';
 import { footerPlacement } from '@/lib/review-layout.logic';
-import { createDraft, deleteDraft, getActiveChild, getDraft, listEntriesForChild, setDraftTyped, todayISO } from '@/lib/store';
+import { rescueStore, writeRescue } from '@/lib/rescue';
+import { createDraft, deleteDraft, getActiveChild, getDraft, listEntriesForChild, setDraftTyped, todayISO, uuidv7 } from '@/lib/store';
 
 const ANNOUNCE_EVERY_MS = 10_000;
 
@@ -88,6 +89,10 @@ export default function Write() {
   const [text, setText] = useState(initialText);
   const [saveState, setSaveState] = useState<SaveState>('none');
   const draftId = useRef<string | null>(existing?.id ?? null);
+  // BL-2377: a new letter's id is made before its first save, so a rescue file written when that save fails and the
+  // row a later save (or the launch apply) makes share it.
+  const pendingId = useRef<string>(existing?.id ?? uuidv7());
+  const currentId = () => draftId.current ?? pendingId.current;
   const lastAnnounced = useRef(0);
 
   // Plus (F14-REQ-040): the plan from usePlan, and letters kept read once when Write opens (never awaited). Null until
@@ -132,9 +137,12 @@ export default function Write() {
    */
   const persist = (value: string, quiet = false): boolean => {
     if (!child) return false;
-    const create = (v: string) => createDraft({ childId: child.id, captureMode: 'typed', promptKey, audioUri: null, audioDurationMs: null, typedText: v }).id;
+    const create = (v: string) => createDraft({ childId: child.id, captureMode: 'typed', promptKey, audioUri: null, audioDurationMs: null, typedText: v }, { id: pendingId.current }).id;
     const r = writeWords({ create, update: setDraftTyped }, draftId.current, value);
     draftId.current = r.draftId;
+    // Words a write could not keep also go to the rescue file, synchronously, quiet writes and the background's
+    // included; a good save, or an empty field with no row, drops it (lib/rescue).
+    writeRescue(rescueStore, { id: currentId, childId: child.id, promptKey: () => promptKey }).afterWrite(r, value);
     if (quiet) return r.ok;
     // "Not saved yet" after a write that did not go through; the next good write puts "Saved on this phone" back and
     // releases Close, Android's back and the swipe.
@@ -171,6 +179,7 @@ export default function Write() {
         // An empty typed draft is nothing; a recording draft is always kept.
         hasRecording: (id) => !!getDraft(id)?.audioUri,
         deleteDraft,
+        cleared: () => rescueStore.drop('w', currentId()),
       },
       { initial: initialText },
     ),
@@ -187,6 +196,8 @@ export default function Write() {
   // Leaving any other way (a swipe down within the pause, a relaunch of the stack): a pending autosave is written now,
   // never dropped. After a write that did not go through, the swipe down is refused instead, as Close is (below).
   useEffect(() => () => session.unmount(), [session]);
+  // While Write is open the launch apply leaves this draft's rescue file alone (a screen's older words never go over it).
+  useEffect(() => rescueStore.holdOpen(currentId), []); // eslint-disable-line react-hooks/exhaustive-deps
   // The app leaving the foreground (the phone locked, another app opened): the newest words are written now. iOS pauses
   // the pause's timer in the background and may end the app there, so waiting for it could lose the last words (QE-06).
   useEffect(() => {
@@ -246,6 +257,7 @@ export default function Write() {
       try {
         deleteDraft(draftId.current);
         draftId.current = null;
+        pendingId.current = uuidv7(); // the next words start a new letter, with an id of its own
       } catch {
         // Kept as it is: the draft keeps its first question.
       }

@@ -180,6 +180,7 @@ import { cleanSpoken, spokenEditLevel } from '@/lib/transcription-queue/clean';
 import { useSpeechDownload, useWordsJob } from '@/lib/transcription-queue/use-words';
 import { announce, useIsAccessibilitySize, useScreenReader, useTheme } from '@/lib/a11y';
 import { footerPlacement } from '@/lib/review-layout.logic';
+import { reviewRescue, rescueStore } from '@/lib/rescue';
 import { countRowText, foldApplies, foldedControlsShow, foldHint, foldIsOpen, foldToggledTo, keepLine, keepLinesShow, markCardTiming, type KeepLineKind } from '@/lib/review-fold.logic';
 
 /** Labels per edit; `script` is a punctuation edit that only wrote characters in the author's script (core describeEdit). */
@@ -357,14 +358,18 @@ export default function Review() {
     notSavedSaid.current = true;
     announce(copy.write.notSaved);
   }, []);
+  // BL-2377: what a write could not keep also goes to the rescue file, synchronously, until nothing waits.
+  const [rescue] = useState(() => (draftId && !later ? reviewRescue(rescueStore, { id: draftId, childId: draft?.childId ?? '', base: () => persist.current.base }) : null));
   const [writer] = useState(() =>
     reviewWriter((patch) => {
       if (draftId && persist.current.on) setDraftReview(draftId, persist.current.base, patch);
     }, TYPED_WRITE_DEBOUNCE_MS, undefined, () => setNotSaved(false), () => {
       notSavedSaid.current = false;
       showNotSaved();
-    }),
+    }, rescue),
   );
+  // While Review is open the launch apply leaves this draft's rescue file alone.
+  useEffect(() => (draftId && !later ? rescueStore.holdOpen(() => draftId) : undefined), [draftId, later]);
   useEffect(() => {
     gone.current = false;
     const sub = AppState.addEventListener('change', (s) => {

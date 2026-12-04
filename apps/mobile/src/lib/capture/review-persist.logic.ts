@@ -194,6 +194,11 @@ export interface ReviewWriter {
  * "Not saved yet" then, at once, as Write shows its line on a write that did not go through, so a change taken back (the
  * first view chosen again, a put-back undone) that could not be written never leaves Close saying "Saved on this
  * phone". It is never called in ordinary saving or for a refusal.
+ *
+ * `rescue` (BL-2377, lib/rescue): after a write throws, it is handed the full waiting state (every part, not the last
+ * patch), and again after any good write that still leaves something waiting, so the rescue file always holds what
+ * waits and is sealed against the row as it is now; it is told `settled` when nothing waits any more. Never called in
+ * ordinary saving.
  */
 export function reviewWriter(
   write: (patch: ReviewPatch) => void,
@@ -201,6 +206,7 @@ export function reviewWriter(
   timers: Timers = realTimers,
   settled: () => void = () => {},
   unsettled: () => void = () => {},
+  rescue: { waiting: (w: ReviewPatch) => void; settled: () => void } | null = null,
 ): ReviewWriter {
   // The newest value of each part not yet on the draft; a part is absent when it does not wait.
   const waiting: ReviewPatch = {};
@@ -212,6 +218,13 @@ export function reviewWriter(
     handle = null;
   };
   const nothingWaits = () => Object.keys(waiting).length === 0;
+  const keep = (fn: () => void) => {
+    try {
+      fn();
+    } catch {
+      // the rescue file is a second copy; the words stay waiting on screen either way
+    }
+  };
   // Writes what waits, now, in one patch: everything, or only the put-backs and the view (a put-back or view change
   // leaves typed words to their own timer). What it carried stops waiting once the store has answered, true or false
   // (a refusal is final); a throw leaves it waiting.
@@ -230,6 +243,7 @@ export function reviewWriter(
         failed = true;
         unsettled();
       }
+      if (rescue) keep(() => rescue.waiting({ ...waiting }));
       return;
     }
     // write is synchronous, so nothing newer arrived while it ran: what it carried is what waited.
@@ -237,7 +251,8 @@ export function reviewWriter(
     if (failed && nothingWaits()) {
       failed = false;
       settled();
-    }
+      if (rescue) keep(() => rescue.settled());
+    } else if (failed && rescue) keep(() => rescue.waiting({ ...waiting }));
   };
   const flush = () => {
     disarm();
