@@ -58,7 +58,8 @@ import { downloadingLine } from '@/lib/models/speech-download.logic';
 import { planFor } from '@/lib/models/speech-packs';
 import { springConfig, useMotion } from '@/lib/motion';
 import { isReadItBack } from '@/lib/read-it-back';
-import { bookArrivals, bookOutline, deleteEntry, getEntry, getSetting, listBookRange, setSetting, subscribe, todayISO, undeleteEntry, type Entry } from '@/lib/store';
+import { bookArrivals, bookOutline, deleteEntry, getEntry, getSetting, listBookRange, restoreRefusal, setSetting, subscribe, todayISO, undeleteEntry, type Entry } from '@/lib/store';
+import { restoreRefusedLine } from '@/components/book/restore-refused.logic';
 import { languageFor } from '@/lib/transcription-queue';
 import { useSpeechDownload, useWordsJob } from '@/lib/transcription-queue/use-words';
 import { bookHandoff, createArrivalGate, watchBook, firstBookViewThisSession, firstSeen, parseSeen, secondFreeOnArrival, withLeaving } from '@/components/book/book.logic';
@@ -303,7 +304,7 @@ export default function Book() {
             onPress: () => {
               deleteToastUp.current = false;
               // BL-1959: Undo is a restore; a left book refuses it, so no wash, and the toast says so. No analytics event (CR-225).
-              if (!undeleteEntry(gone.id)) return toast.show({ message: copy.settings.delete.restoreRefusedToast });
+              if (!undeleteEntry(gone.id)) return toast.show({ message: restoreRefusedLine(restoreRefusal(gone.id)) }); // BL-2330: a removed member is not told they left
               wash([gone.id]);
             },
           },

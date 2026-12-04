@@ -80,6 +80,35 @@ export function listLeft({ db }: RepoContext): Child[] {
 }
 
 /**
+ * BL-2330: the setting that records that this phone's own Leave took this person out of the book (written when
+ * `leave_child` answers 'left'). The server's `gone` says only `not_member`, for a leave and a removal alike, so this
+ * is the one way the phone tells "you left" from "you are no longer in it". The value is '1' and nothing else; the key
+ * holds the book id (L3, like `book.readMark.<child id>`), so erasing the book takes it (wipe.ts keysNaming), and
+ * joining the book again clears it (sync/merge.ts mergeBook).
+ */
+export const leftHereKey = (childId: string): string => `family.leftHere.${childId}`;
+
+/** Records that this phone left the book (BL-2330). */
+export function markLeftHere({ db }: RepoContext, childId: string): void {
+  db.run('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', leftHereKey(childId), '1');
+}
+
+/**
+ * Why a refused Undo or Restore of this letter was refused, for its line (BL-2330): its book is left and this phone
+ * made the leave ('leftHere'); its book is left but this phone did not see a leave, so the person may have been
+ * removed ('notLeftHere'); or anything else ('other': not a left book, or no row).
+ */
+export type RestoreRefusal = 'leftHere' | 'notLeftHere' | 'other';
+export function restoreRefusal({ db }: RepoContext, entryId: string): RestoreRefusal {
+  const book = db.get<{ id: string }>(
+    "SELECT c.id AS id FROM entries e JOIN children c ON c.id = e.child_id WHERE e.id = ? AND c.server_state = 'left'",
+    entryId,
+  );
+  if (!book) return 'other';
+  return db.get<{ n: number }>('SELECT 1 AS n FROM settings WHERE key = ?', leftHereKey(book.id)) != null ? 'leftHere' : 'notLeftHere';
+}
+
+/**
  * A left book that holds nothing: no letter row (live or deleted) and no draft aimed at it (BL-1960). Its `children`
  * row (name, birth date) is all that is left of it, and nothing on the phone reads it, so the delete rule removes it.
  * A draft keeps it: removing the book would drop the row but not the recording's file. So does an op still queued for
