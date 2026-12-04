@@ -14,6 +14,7 @@
     "mobile": "npm run start -w @scribe/mobile",
     "test:db": "node supabase/tests/run.mjs",
     "test:db:perf": "node supabase/tests/run.mjs perf",
+    "test:db:stack": "node supabase/tests/stack/invite_claim_two_connections.stack.mjs",
     "test:functions": "npx -y deno@2.9.6 test --no-prompt --allow-read --sloppy-imports supabase/functions/purge-worker supabase/functions/analytics-forget supabase/functions/apple-token supabase/functions/_shared supabase/functions/invite-redeem supabase/functions/subscription-status supabase/functions/escrow supabase/functions/new-device-email supabase/functions/new-device-fill scripts/ops",
     "experiment": "npm run experiment -w @scribe/experiments --",
     "release:ready": "node scripts/release/setup-state.mjs",
