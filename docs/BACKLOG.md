@@ -12678,3 +12678,79 @@ Source: reviews of merged PRs #1998, #2007, #2008, #2010, #2012, #2024 and #2026
 - Scope: change the J19 expectation to what web renders after BL-2241 rules (assert on a test id, or on the words from `@scribe/content`, not a hard-coded string). Change nothing else in the flow.
 - Done when: `[J19] a link to Listen does not start recording by itself` passes on a web journeys run.
 - Source: status sync of 24 Nov 2026, fourth batch (CI run 45428180578). Not verified: the web value of `useScreenReader()` was read from the PR text, not from the hook.
+
+## Review follow-ups of 4 Dec 2026 (BL-2251 to BL-2258; filed by the product agent, docs only)
+
+Ids start at BL-2251: the highest id on `develop` is BL-2244 and an open PR title uses BL-2245, plus a gap of five. Every row is a follow-up to a PR open on 4 Dec 2026; none edits a row owned by that PR. The platform age signal module (BL-1030 and its siblings) stays a 1.0.1 must under CCO-29 (`docs/agents/exec/RULINGS.md`, D-17 in `docs/agents/cto/RULINGS.md`); this batch does not touch it.
+
+#### BL-2251 Reads of other members' letters and child details through table access are not gated on sensitive-data consent after withdrawal
+- Status: ready. Mode: agent. Owner: data architect. Milestone: M15. Size: M. Depends on: none.
+- Priority: High. Gate: none.
+- Satisfies: CR-179 (FR-PRV-20); refines BL-2143.
+- Problem and evidence: File 46 gates `sync_pull` and `sync_books`, but a member's own client can still read other members' letters and child details with ordinary table reads that row-level security allows. After a parent withdraws sensitive-data, those reads are not consent-gated. Not verified: which tables and columns are reachable this way was read from the review of PR #2141, not from a policy listing.
+- Scope: list every table and view that an authenticated member can read letters or child details from under RLS, say which ones a withdrawn parent can still reach, and put the question of what counsel's reading of export requires in front of counsel. Then file the gating rows. No migration in this row.
+- Done when: the listing and counsel's reading are recorded in `docs/legal/` or the exec rulings, and each reachable path has its own follow-up row or a recorded reason it stays open.
+- Source: review of PR #2141, 4 Dec 2026.
+
+#### BL-2252 The deleted-letter tombstone guard lists only some columns
+- Status: ready. Mode: agent. Owner: data architect. Milestone: M15. Size: S. Depends on: none.
+- Priority: Medium. Gate: none.
+- Satisfies: refines BL-2143; CR-179.
+- Problem and evidence: The tombstone guard added with the Firsts work (PR #2141) names only some columns. `kind`, `occurred_on`, `prompt_key`, `author_signs_as`, `author_edits`, `locked_spans`, `pack_ref`, `occurred_precision` and `base_direction` can change on a deleted letter without consent.
+- Scope: a new migration (never an edit to an applied one) that guards the missing columns, or flips the guard to name the columns that may change; the migration opens with purpose, rollback and ordering, carries its grants and a `supabase/tests/grants.mjs` and `supabase/APPLY.md` entry; a test that fails on old code for each column.
+- Done when: each listed column rejects a change on a deleted letter in `npm run test:db`, red on the old guard and green after.
+- Source: review of PR #2141, 4 Dec 2026.
+
+#### BL-2253 Docs and the QA row M-27 still say no ZIP64 and a 3.9 GB cap
+- Status: ready. Mode: agent. Owner: export owner. Milestone: M15. Size: XS. Depends on: none.
+- Priority: Low. Gate: none.
+- Satisfies: refines BL-388; NS-52-R17.
+- Problem and evidence: PR #2252 makes exports over 4 GB use ZIP64 and stay one file. `docs/qa/test-plan-b13/03-photos-and-media-library.md` row M-27 still expects a split by child-year and cites 3.9 GB with no ZIP64, so it expects the wrong result. Other docs that say the same: `docs/legal/DELETION_AND_EXPORT_SPEC.md`, `docs/qa/DEVICE_TEST_PLAN.md`, `docs/design/council-rows-requirements-24nov.md`, found by `grep -rn ZIP64 docs`. Not verified: the list is from a grep on `develop`, not read against the merged PR.
+- Scope: after PR #2252 merges, change each stale line to what the code does, and change the M-27 expected result.
+- Done when: a grep for `3.9 GB` and `no ZIP64` in `docs` finds only history, and M-27 expects one file over 4 GB.
+- Source: review of PR #2252, 4 Dec 2026.
+
+#### BL-2254 A pasted code of the wrong length counts as a wrong code
+- Status: ready. Mode: agent. Owner: mobile engineer. Milestone: M15. Size: S. Depends on: none.
+- Priority: Medium. Gate: none.
+- Satisfies: CR-189; refines the 8-digit code work of PR #2275.
+- Problem and evidence: A pasted 7-digit string auto-submits and counts as a wrong code against the per-address limit. Only 6 digits, or the target length the build sets, should submit.
+- Scope: move the length rule into one pure function (accept 6 or the target length, nothing else) in `apps/mobile`, call it from the code field, and table-test it: 5, 6, 7, 8 and 9 digits, spaces, and a paste with a trailing newline.
+- Done when: `npx vitest run` on the new test file passes; a 7-digit paste does not submit and does not count as an attempt.
+- Source: review of PR #2275, 4 Dec 2026.
+
+#### BL-2255 The foreign-key catalog scan can pass while scanning nothing, and composite keys are not covered
+- Status: ready. Mode: agent. Owner: data architect. Milestone: M15. Size: S. Depends on: none.
+- Priority: Medium. Gate: none.
+- Satisfies: refines BL-581; PR #2272.
+- Problem and evidence: The scan over the foreign-key catalog in the sweep tests does not assert that it found any key, so an empty scan passes. It also treats each key as one column, so composite foreign keys are not covered. The `providers` array in the same test is not checked against the real provider list. Not verified: read from the review of PR #2272, not from the test file.
+- Scope: assert the scan is non-empty, cover composite keys, check the `providers` array against the schema, and add a line pointing at `docs/release/FOUNDER_QUEUE.md` (the `UNCONFIRMED_SWEEP=delete` row) beside the test.
+- Done when: `node supabase/tests/run.mjs <the sweep test>` fails when the scan is made empty and passes on the real catalog.
+- Source: review of PR #2272, 4 Dec 2026.
+
+#### BL-2256 Other places still quote the old Welcome line
+- Status: ready. Mode: agent. Owner: content. Milestone: M15. Size: S. Depends on: none.
+- Priority: Medium. Gate: none.
+- Satisfies: refines BL-1469; PR #2270.
+- Problem and evidence: PR #2270 drops the Plus sentence from the Welcome line. These still quote the old line: `docs/legal/CLAIMS-1.0.md` row A-01, `docs/design/e2e/E-foundations-and-system-states/WORDS.md` line 264, the Plus section copy on the /support page, the other design records found by a grep for `first two letters are free` in `docs`, and `scripts/qa/release-catalog.rows.mjs` row RT-PLN-06. Not verified: whether the /support copy is generated from `packages/content` or typed.
+- Scope: after PR #2270 merges, make each place say what the app says (counsel sees `CLAIMS-1.0.md` before it publishes), and change RT-PLN-06 to expect the new line.
+- Done when: the grep above finds only history, and `npm test -w packages/content` passes.
+- Source: review of PR #2270, 4 Dec 2026.
+
+#### BL-2257 Device check of the Storage row for a recording that will not delete
+- Status: ready. Mode: agent. Owner: qa engineer. Milestone: M15. Size: S. Depends on: none.
+- Priority: Low. Gate: none.
+- Satisfies: refines BL-1446; PR #2266.
+- Problem and evidence: PR #2266 shows a recording that will not delete in Storage with Remove now. Two things only a phone shows: what VoiceOver announces on the still-there state and where focus lands after the row clears, and whether the row holds at Dynamic Type AX5.
+- Scope: write the run sheet rows and the evidence file from `docs/qa/evidence/TEMPLATE.md`; the phone run is a row for `docs/release/FOUNDER_QUEUE.md` only if no agent device can do it.
+- Done when: the evidence file records the announcement, the focus target and an AX5 note, each passed or noted.
+- Source: review of PR #2266, 4 Dec 2026. Not verified: no device was used.
+
+#### BL-2258 A distinct wire name for the support cancel refusal, if the app needs its own copy
+- Status: ready. Mode: agent. Owner: platform. Milestone: M15. Size: XS. Depends on: none.
+- Priority: Low. Gate: none.
+- Satisfies: refines BL-551; PR #2268.
+- Problem and evidence: The cancel refusal in the support deletion path (PR #2268) shares a wire name with another refusal. If the app is to show its own line for it, the two must be told apart; if not, nothing changes.
+- Scope: decide whether the app needs separate copy; if yes, add a distinct wire name through the wire-name steps in `docs/engineering/` and the contract test; if no, close this row with the reason.
+- Done when: a decision is recorded in the PR body, and any new wire name has a contract test.
+- Source: review of PR #2268, 4 Dec 2026. Not verified: which name it shares was read from the review, not the code.
