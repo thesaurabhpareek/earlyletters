@@ -51,7 +51,7 @@ Karma posts the approval only after the CCO has approved the same head and all o
 - A ruling `CR-<n>` records the approval: what changed, why, and the way back.
 
 ## Limits (true today)
-- **Runs from the default branch.** GitHub takes a `pull_request_target` workflow from the default branch (since 8 Dec 2025). The default branch is `develop` (CR-9, applied 31 Oct 2026), so the fence runs on every PR, and it reads the rules from each PR's base.
+- **Runs on `pull_request` (HOLD fallback, only if the Actions event policy for `pull_request_target` cannot be set).** The workflow file comes from the PR's merge commit, so a PR that edits `.github/workflows/compliance-fence.yml` runs its own edited copy and can drop the check. The rules and `fence.mjs` still come from the PR's base commit through the API, so a PR cannot loosen the rules while the check runs. The backstops for a hostile edit are the two counted reviews, the CR-70 security lens on `.github/**`, and Karma merging. Way back: revert this change and set the event policy.
 - **Required on `develop` only** (CR-32, set 31 Oct 2026). Not on `main`: `main` has no `FENCE.json` yet, so the bootstrap path fails any PR into `main` that carries compliance paths, and the release PR from `develop` will. On `main` the check is advisory until the release lands a `FENCE.json` there.
 - **Text matching, not parsing.** Content markers catch a compliance table named in a diff in any case. SQL that builds a name from pieces at run time would slip past; review is the backstop.
 - **Not identity.** Every Claude session posts as the founder's account (CR-20). The label and the approvals prove that the procedure ran, not who ran it. The fix is the separate automation identity in CR-20 (after 9 Nov).

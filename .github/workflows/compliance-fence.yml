@@ -3,12 +3,15 @@
 # approval and a Karma approval bound to the current head commit. CCO-review paths (the age gate, consent
 # SQL) need the CCO approval on the head. Migrations are also caught by what their diff mentions.
 #
-# Runs on pull_request_target. Since 8 Dec 2025 GitHub always takes a pull_request_target workflow file from
-# the DEFAULT branch, whatever the PR's base (github.blog changelog 2025-11-07). The default branch is develop
-# (CR-9), so edits to this file take effect once they reach develop. It
-# never checks out or runs pull request code: the changed files, labels and comments come from the API, and
-# the rules (compliance/FENCE.json) and the checker (compliance/fence/fence.mjs) come from the PR's BASE
-# commit through the API, so a pull request cannot loosen its own fence. Any API error fails closed.
+# HOLD FALLBACK (not the plan): runs on pull_request because GitHub blocks pull_request_target by default in
+# public repos since 2 Dec 2026 (github.blog changelog 2026-11-02) and no Actions event policy allows it. The
+# workflow file now comes from the PR's merge commit, so a PR that edits this file runs its own edited copy.
+# The rules (compliance/FENCE.json) and the checker (compliance/fence/fence.mjs) still come from the PR's BASE
+# commit through the API, and the job never checks out or runs pull request code: the changed files, labels
+# and comments come from the API. The token is read-only (fork PRs get a read-only token and no secrets).
+# This file is itself a protected path in FENCE.json, so a PR that changes it needs the assigned-agent label
+# plus CCO and Karma approvals on its head, but only if the edited copy still runs fence.mjs: see the PR body.
+# Any API error fails closed.
 # Approvals count only from the repository owner's login, never from a bot, so an unattended agent run
 # cannot approve its own PR.
 #
@@ -24,7 +27,7 @@
 name: Compliance fence
 
 on:
-  pull_request_target:
+  pull_request:
     # edited: a change of base branch re-runs the check against the new base's fence.
     types: [opened, synchronize, reopened, edited, labeled, unlabeled, ready_for_review]
 
@@ -42,6 +45,24 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     steps:
+      - name: Flag a pull request that edits this workflow
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          MERGE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error title=compliance-fence::$1"; exit 1; }
+          path=.github/workflows/compliance-fence.yml
+          base_sha="$(gh api "repos/$REPO/pulls/$PR" --jq .base.sha)" || fail "could not read the pull request; failing closed"
+          raw() { gh api -H 'Accept: application/vnd.github.raw' "repos/$REPO/contents/$path?ref=$1"; }
+          running="$(raw "$MERGE_SHA")" || fail "could not read the running workflow; failing closed"
+          base="$(raw "$base_sha")" || fail "could not read the base workflow; failing closed"
+          if [ "$running" != "$base" ]; then
+            echo "::warning title=compliance-fence::this pull request edits the workflow that checks it; the protected tier below still applies, and a human must read the diff of $path"
+          fi
       - name: Check protected compliance paths
         shell: bash
         env:
