@@ -209,21 +209,23 @@ export function ruleV2(input: RegistryInput): RuleFailure[] {
 }
 
 /**
- * The first argument of every `track(` call, comments removed: a bare `track(`, and any member call `<expr>.track(` or
- * `<expr>?.track(` whatever the receiver (`analytics`, `a`, `this.analytics`, `get().track(`). The one way out is a receiver
+ * The first argument of every `track(` call, comments removed: a bare `track(`, and any member call `<expr>.track(`,
+ * `<expr>?.track(` or `<expr>!.track(`, each also as an optional call `.track?.(`, whatever the receiver (`analytics`, `a`, `this.analytics`, `get().track(`). The one way out is a receiver
  * named in `otherReceivers` (an object whose own `track` method is not analytics, such as `finalizing` in recorder.ts),
  * so nothing is skipped by default.
  *
  * What it still cannot see: a function renamed on import or by destructuring (`import { track as send }`,
  * `const { track: t } = a`), a bracket call (`a['track'](`), `track.call(` or `track.apply(`, a comment opener inside a string,
- * and a name argument holding a comma or a closing parenthesis before the name ends. It is the standard's backstop; the
+ * a call with an explicit type argument (`track<T>(`), and a name argument holding a comma or a closing parenthesis
+ * before the name ends. It is the standard's backstop; the
  * typed `track` and the runtime checks V11 to V13 stand in front of it.
  */
 export function trackCallArgs(text: string, otherReceivers: readonly string[] = []): string[] {
   const code = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
   // No lookbehind: the barrel ships in the app bundle, so every pattern here stays within what any JS engine parses.
   // Three ways in: a member call on a plain name (group 1 is that name), a member call on `)` or `]`, or a bare call.
-  const re = /(?:([\w$]+)\s*\??\.\s*|[)\]]\s*\??\.\s*|(?:^|[^.\w$]))track\s*\(\s*([^,)]*)/gm;
+  // A receiver may carry a non-null assertion (`a!.track(`), and the call may be optional (`track?.(`).
+  const re = /(?:([\w$]+)\s*!?\s*\??\.\s*|[)\]]\s*!?\s*\??\.\s*|(?:^|[^.\w$]))track\s*(?:\?\.)?\s*\(\s*([^,)]*)/gm;
   const out: string[] = [];
   for (let m = re.exec(code); m; m = re.exec(code)) {
     if (m[1] !== undefined && otherReceivers.includes(m[1])) continue;
