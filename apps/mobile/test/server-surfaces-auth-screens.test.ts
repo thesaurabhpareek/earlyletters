@@ -37,28 +37,52 @@ const between = (src: string, from: string, to: string) => {
  * - a transitive write: every callee is one of eight exact calls on those bindings, `router`, `useNavigation` and
  *   `useCallback` must come from expo-router and react and be declared nowhere else in the file, and the callback is
  *   written inline, so a local helper or a wrapped router (whose body writes) cannot be reached from the hook.
+ * Review follow-ups on #2225 (Shoulds 1 to 3, and the store-module Nit):
+ * - the real hook, not a decoy: `useCloseSheet` is bound once in ui.tsx (a nested function, a variable or an import
+ *   alias of that name is a second binding), as one exported top-level function, and no `export { ... }` names it,
+ *   so the scan cannot read a navigation-only decoy while the hook the sheets import writes;
+ * - parameter defaults: the hook takes no parameters, since a default runs on every render of the sheet;
+ * - router patched or passed outside the hook: file-wide, `router` appears only as `router.method(...)`, so
+ *   `router.back = ...`, `Object.assign(router, ...)`, `const nav = router` or `helper(router)` fail anywhere in the
+ *   file, and expo-router is not imported whole, by default, with `router` renamed, or loaded at run time;
+ * - store modules also by package name: async-storage, MMKV and SQLite.
  */
 const CLOSE_NAMES = new Set(['useNavigation', 'useCallback', 'navigation', 'parent', 'router']);
 const CLOSE_CALLS = new Set(['useNavigation', 'useCallback', 'navigation.getParent', 'parent.canGoBack', 'parent.goBack', 'router.canGoBack', 'router.back', 'router.replace']);
 const CLOSE_LOCALS = { navigation: 'useNavigation()', parent: 'navigation.getParent()' } as Record<string, string>;
 const CLOSE_IMPORTS = { router: 'expo-router', useNavigation: 'expo-router', useCallback: 'react' } as Record<string, string>;
-const STORE_MODULE = /(^|\/)(store|db)(\/|$)|secure-?stor/i;
+const STORE_MODULE = /(^|\/)(store|db)(\/|$)|secure-?stor|async-?storage|mmkv|sqlite/i;
 function closeSheetProblems(src: string): string[] {
   const file = ts.createSourceFile('ui.tsx', src, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const out: string[] = [];
   const declared = new Map<string, number>();
   const modules: string[] = [];
-  let hook: ts.FunctionDeclaration | undefined;
+  const routerUses: ts.Identifier[] = [];
   const walk = (n: ts.Node) => {
     if (ts.isImportDeclaration(n) || ts.isExportDeclaration(n)) {
       if (n.moduleSpecifier && ts.isStringLiteral(n.moduleSpecifier)) modules.push(n.moduleSpecifier.text);
     } else if (ts.isCallExpression(n) && (n.expression.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(n.expression) && n.expression.text === 'require'))) {
       const [arg] = n.arguments;
-      modules.push(arg && ts.isStringLiteralLike(arg) ? arg.text : '<computed module>');
+      const loaded = arg && ts.isStringLiteralLike(arg) ? arg.text : '<computed module>';
+      modules.push(loaded);
+      // Loaded at run time, expo-router hands back the same `router` object under a property name the file-wide rule
+      // below does not see (`require('expo-router').router.back = ...`), so it may only come in by a static import.
+      if (loaded === 'expo-router') out.push(`expo-router is loaded at run time: ${n.getText(file)}`);
+    } else if (ts.isImportEqualsDeclaration(n) && ts.isExternalModuleReference(n.moduleReference) && ts.isStringLiteralLike(n.moduleReference.expression)) {
+      modules.push(n.moduleReference.expression.text);
+      if (n.moduleReference.expression.text === 'expo-router') out.push(`expo-router is imported whole: ${n.getText(file)}`);
     }
-    if (ts.isFunctionDeclaration(n) && n.name?.text === 'useCloseSheet') hook = n;
+    if (ts.isImportDeclaration(n) && ts.isStringLiteral(n.moduleSpecifier) && n.moduleSpecifier.text === 'expo-router' && n.importClause) {
+      const { name: whole, namedBindings } = n.importClause;
+      if (whole || (namedBindings && ts.isNamespaceImport(namedBindings))) out.push(`expo-router is imported whole: ${n.getText(file)}`);
+      if (namedBindings && ts.isNamedImports(namedBindings)) {
+        for (const e of namedBindings.elements) if (e.propertyName?.text === 'router' && e.name.text !== 'router') out.push(`router is imported as ${e.name.text}`);
+      }
+    }
+    if (ts.isExportSpecifier(n) && (n.name.text === 'useCloseSheet' || n.propertyName?.text === 'useCloseSheet')) out.push(`useCloseSheet is exported by name: ${n.getText(file)}`);
+    if (ts.isIdentifier(n) && n.text === 'router') routerUses.push(n);
     const name = (n as { name?: ts.Node }).name;
-    const declares = ts.isVariableDeclaration(n) || ts.isFunctionDeclaration(n) || ts.isParameter(n) || ts.isBindingElement(n) || ts.isClassDeclaration(n) || ts.isImportSpecifier(n) || ts.isImportClause(n) || ts.isNamespaceImport(n) || ts.isImportEqualsDeclaration(n);
+    const declares = ts.isVariableDeclaration(n) || ts.isFunctionDeclaration(n) || ts.isFunctionExpression(n) || ts.isParameter(n) || ts.isBindingElement(n) || ts.isClassDeclaration(n) || ts.isClassExpression(n) || ts.isImportSpecifier(n) || ts.isImportClause(n) || ts.isNamespaceImport(n) || ts.isImportEqualsDeclaration(n);
     if (declares && name && ts.isIdentifier(name)) declared.set(name.text, (declared.get(name.text) ?? 0) + 1);
     ts.forEachChild(n, walk);
   };
@@ -78,7 +102,28 @@ function closeSheetProblems(src: string): string[] {
     if (!bound) out.push(`${local} is not imported from ${from}`);
     if ((declared.get(local) ?? 0) !== 1) out.push(`${local} is declared ${declared.get(local) ?? 0} times in ui.tsx`);
   }
-  if (!hook?.body) return [...out, 'useCloseSheet not found'];
+  // `router` as a value anywhere in the file, not only in the hook: only `router.method(...)` is a use. A name that is
+  // not the binding (a property name, an object key, a JSX attribute, the import itself) is not a use.
+  for (const r of routerUses) {
+    const p = r.parent;
+    const notTheBinding =
+      (ts.isPropertyAccessExpression(p) && p.name === r) ||
+      (ts.isQualifiedName(p) && p.right === r) ||
+      ((ts.isPropertyAssignment(p) || ts.isMethodDeclaration(p) || ts.isPropertyDeclaration(p) || ts.isPropertySignature(p) || ts.isJsxAttribute(p)) && p.name === r) ||
+      ts.isImportSpecifier(p);
+    if (notTheBinding) continue;
+    const methodCall = ts.isPropertyAccessExpression(p) && p.expression === r && ts.isCallExpression(p.parent) && p.parent.expression === p;
+    if (!methodCall) out.push(`router use: ${(ts.isPropertyAccessExpression(p) ? p.parent : p).getText(file).split('\n')[0]}`);
+  }
+
+  if ((declared.get('useCloseSheet') ?? 0) !== 1) out.push(`useCloseSheet is declared ${declared.get('useCloseSheet') ?? 0} times in ui.tsx`);
+  const hooks = file.statements.filter(
+    (st): st is ts.FunctionDeclaration =>
+      ts.isFunctionDeclaration(st) && st.name?.text === 'useCloseSheet' && !!st.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword),
+  );
+  const hook = hooks.length === 1 ? hooks[0] : undefined;
+  if (!hook?.body) return [...out, 'useCloseSheet not found as one exported top-level function'];
+  if (hook.parameters.length > 0) out.push(`useCloseSheet takes parameters: ${hook.parameters.map((x) => x.getText(file)).join(', ')}`);
 
   const callee = (e: ts.Expression): string =>
     ts.isIdentifier(e) ? e.text : ts.isPropertyAccessExpression(e) && ts.isIdentifier(e.expression) ? `${e.expression.text}.${e.name.text}` : `<${ts.SyntaxKind[e.kind]}>`;
@@ -218,6 +263,107 @@ describe('[S52] the sign-in sheet', () => {
         expect(src, 'the mutant was not applied').not.toBe(ui);
         expect(closeSheetProblemsBefore452(src)).toEqual([]);
         expect(closeSheetProblems(src)).toContain(caughtAs);
+      });
+    }
+  });
+
+  describe('[BL-452 point 4] #2225 review follow-ups: the real hook, its parameters, router file-wide, store packages', () => {
+    const hookBody = 'if (parent?.canGoBack()) parent.goBack();';
+    const hookHead = 'export function useCloseSheet(): () => void {';
+    const copyImport = "import { copy } from '@/lib/copy';";
+    const addImport = (line: string) => ui.replace(copyImport, `${copyImport}\n${line}`);
+    const beforeHook = (src: string, lines: string) => src.replace(hookHead, `${lines}\n\n${hookHead}`);
+    const decoy = [
+      'function closeHelpers() {',
+      '  function useCloseSheet(): () => void {',
+      '    const navigation = useNavigation();',
+      '    return useCallback(() => {',
+      '      const parent = navigation.getParent();',
+      '      if (parent?.canGoBack()) parent.goBack();',
+      '    }, [navigation]);',
+      '  }',
+      '  return useCloseSheet;',
+      '}',
+    ].join('\n');
+    /**
+     * Each mutant of ui.tsx, and every finding the scan must report for it. The scan as merged in #2225 returned no
+     * finding for any of them (run in this PR, see its body).
+     */
+    const mutants: Record<string, [src: string, caughtAs: string[]]> = {
+      // Should 1: a navigation-only decoy declared after the real hook, which writes. The real hook is still read.
+      'a nested decoy hook': [
+        addImport("import { persist } from '@/lib/keep';")
+          .replace(hookBody, `persist('closed');\n    ${hookBody}`)
+          .replace('export function SheetFrame(', `${decoy}\n\nexport function SheetFrame(`),
+        ['useCloseSheet is declared 2 times in ui.tsx', "call persist('closed')"],
+      ],
+      'a second binding by import alias': [
+        addImport("import { useRememberedClose as useCloseSheet } from '@/lib/remember-close';"),
+        ['useCloseSheet is declared 2 times in ui.tsx'],
+      ],
+      // The sheets get a writing hook by an export alias; the old function stays as an unexported decoy.
+      'an export alias': [
+        ui
+          .replace(hookHead, 'function useCloseSheet(): () => void {')
+          .replace('export function SheetFrame(', "function useRememberedClose(): () => void {\n  return () => persistSheet('closed');\n}\nexport { useRememberedClose as useCloseSheet };\n\nexport function SheetFrame("),
+        ['useCloseSheet is exported by name: useRememberedClose as useCloseSheet', 'useCloseSheet not found as one exported top-level function'],
+      ],
+      'a re-export from another module': [
+        addImport("export { useCloseSheet } from '@/lib/remember-close';").replace(hookHead, 'function useCloseSheet(): () => void {'),
+        ['useCloseSheet is exported by name: useCloseSheet', 'useCloseSheet not found as one exported top-level function'],
+      ],
+      // Should 2: a parameter default runs on every render of the sheet, outside the walked body.
+      'a parameter default': [
+        addImport("import { remember } from '@/lib/keep';").replace(hookHead, "export function useCloseSheet(_closing = remember?.('closed')): () => void {"),
+        ["useCloseSheet takes parameters: _closing = remember?.('closed')"],
+      ],
+      // Should 3: expo-router's router patched or handed on at module level, so an allowed call writes.
+      'router.back reassigned at module level': [
+        beforeHook(ui, "const realBack = router.back;\nrouter.back = () => {\n  persistSheet('closed');\n  realBack();\n};"),
+        ['router use: realBack = router.back', 'router use: router.back = () => {'],
+      ],
+      'Object.assign on router': [
+        beforeHook(ui, 'Object.assign(router, { replace: (to: string) => persistSheet(to) });'),
+        ['router use: Object.assign(router, { replace: (to: string) => persistSheet(to) })'],
+      ],
+      'router handed to a helper': [
+        beforeHook(addImport("import { rememberClose } from '@/lib/remember-close';"), 'rememberClose(router);'),
+        ['router use: rememberClose(router)'],
+      ],
+      'expo-router imported whole': [
+        beforeHook(addImport("import * as ExpoRouter from 'expo-router';"), "ExpoRouter.router.back = () => persistSheet('closed');"),
+        ["expo-router is imported whole: import * as ExpoRouter from 'expo-router';"],
+      ],
+      'expo-router loaded at run time': [
+        beforeHook(ui, "require('expo-router').router.back = () => persistSheet('closed');"),
+        ["expo-router is loaded at run time: require('expo-router')"],
+      ],
+      'expo-router imported by import-equals': [
+        beforeHook(addImport("import ExpoRouter = require('expo-router');"), "ExpoRouter.router.back = () => persistSheet('closed');"),
+        ["expo-router is imported whole: import ExpoRouter = require('expo-router');"],
+      ],
+      'router imported again under another name': [
+        beforeHook(addImport("import { router as nav } from 'expo-router';"), "nav.back = () => persistSheet('closed');"),
+        ['router is imported as nav'],
+      ],
+      // Nit: store modules named by package, not by a store or db path segment.
+      'an async-storage import': [
+        addImport("import AsyncStorage from '@react-native-async-storage/async-storage';"),
+        ['ui.tsx loads a store module: @react-native-async-storage/async-storage'],
+      ],
+      'an MMKV import': [addImport("import { MMKV } from 'react-native-mmkv';"), ['ui.tsx loads a store module: react-native-mmkv']],
+      'a SQLite import': [addImport("import * as SQLite from 'expo-sqlite';"), ['ui.tsx loads a store module: expo-sqlite']],
+    };
+
+    it('the real ui.tsx gives no finding', () => {
+      expect(closeSheetProblems(ui)).toEqual([]);
+    });
+
+    for (const [name, [src, caughtAs]] of Object.entries(mutants)) {
+      it(`${name}: caught`, () => {
+        expect(src, 'the mutant was not applied').not.toBe(ui);
+        const found = closeSheetProblems(src);
+        for (const f of caughtAs) expect(found).toContain(f);
       });
     }
   });
