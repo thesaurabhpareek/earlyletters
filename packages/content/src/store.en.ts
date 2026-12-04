@@ -3,6 +3,14 @@
 // Limits: appName <= 30, subtitle <= 30, promotionalText <= 170, keywords <= 100 (comma-separated,
 // no spaces, no words already in the name or subtitle), whatsNew <= 4000, captions <= 40.
 //
+// Each sentence of the description and the promotional text has a row in the claims JSON file beside this one, the
+// file that store-listing-words.test.ts reads (BL-1337, BL-2266; this file never names it, because that test fails on
+// any source that does). Change the row in the same pull request as the words: a changed sentence moves its claims
+// row (`say` is the sentence as the listing reads, with {brand.name} for the name, plus its build facts and a source);
+// a new keyword needs its own keywords entry, with a source; each feature clause of a new What's New sentence needs
+// its whatsNewFeatures entry, whose claim heading is in the description, and a sentence that names no feature needs
+// its frame in whatsNewFrames. The test fails on a sentence with no row and on a row whose sentence is gone.
+//
 // The first store build (D-121, staged release), as amended: server features are on in production (D-157, D-170), so
 // sign-in is required (D-160); there is no co-parent entry point in any store build (D-126, D-161, D-162); backup and
 // status report are off; analytics is off in production until D-163's gate clears (BL-1886); English only, Plus on.
