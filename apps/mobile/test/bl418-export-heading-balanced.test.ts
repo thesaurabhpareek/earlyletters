@@ -16,7 +16,7 @@ const code = (rel: string) =>
   readFileSync(join(SRC, rel), 'utf8').replace(/\{\/\*[\s\S]*?\*\/\}/g, '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
 const N = String.fromCharCode(0xa0);
 const JOIN_IMPORT = "import { joinLastTwoWords } from '@/components/onboarding/finale-title.logic';";
-const HEADING = /<Text role="heading" className="text-lg font-medium text-foreground">\s*\{joinLastTwoWords\(e\.ready\)\}\s*<\/Text>/;
+const HEADING = /<Text role="heading" className="shrink text-lg font-medium text-foreground">\s*\{joinLastTwoWords\(e\.ready\)\}\s*<\/Text>/;
 
 describe('[BL-418] Export: the export-ready heading is balanced when it wraps', () => {
   const f = code('app/settings/export.tsx');
