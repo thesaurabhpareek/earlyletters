@@ -329,7 +329,7 @@ const TITLE_MAX = 40;
 const BODY_MAX = 110;
 
 /**
- * FR-NTC-10, BL-2323 (CTO ruling, to be confirmed by CPO and CDesO): a named title or body that would pass its limit is
+ * FR-NTC-10, BL-2323 (CTO ruling, confirmed by CPO and CDesO, exec read 4 Dec 2026): a named title or body that would pass its limit is
  * replaced by the same note's existing names-off line. A name is never cut and no new words are added, and the name
  * limit stays CHILD_NAME_MAX (60): cutting would change what the family wrote, and a lower limit would break names
  * already stored. Counted as `String.length` (UTF-16 units), as the FR-NTC-10 tests count; that is never less than the

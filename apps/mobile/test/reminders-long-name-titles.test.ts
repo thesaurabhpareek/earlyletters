@@ -1,6 +1,6 @@
 /**
  * FR-NTC-10, BL-2323: a named title at most 40 characters and a body at most 110, with names up to CHILD_NAME_MAX (60).
- * CTO ruling (to be confirmed by CPO and CDesO): a named line that would pass its limit uses the same note's existing
+ * CTO ruling (confirmed by CPO and CDesO, exec read 4 Dec 2026): a named line that would pass its limit uses the same note's existing
  * names-off line instead. Never cut, never new words, no lower name limit. Lengths are `String.length`, as the
  * FR-NTC-10 test in reminders-notification-words.test.ts counts. Fixtures: the fictional family Asha, with Avi.
  */
@@ -133,6 +133,19 @@ describe('[FR-NTC-10] [BL-2323] a name that fits still shows', () => {
     expect(fitsBirthday.length).toBe(22);
     expect(birthday(fitsBirthday).title).toBe(`Happy birthday to ${fitsBirthday}`);
     expect(birthday(`${fitsBirthday}a`).title).toBe(N.birthday.title);
+  });
+
+  it('at exactly 110 the named body stays; one character more and the names-off body is used', () => {
+    // "A new month is open for ", " and " and "." leave 80 characters for the two names.
+    const first = 'Asha Zoya Kiran Neelambari Avantika Asha'; // 40
+    const second = 'Avi Neel Zoya Kiranmala Ashavari Neelamb'; // 40
+    expect(first.length + second.length).toBe(80);
+    const exact = month(first, second);
+    expect(exact.body).toBe(`A new month is open for ${first} and ${second}.`);
+    expect(exact.body.length).toBe(110);
+    const over = month(first, `${second}a`);
+    expect(over.body).toBe(N.lockBody);
+    expect(over.title).toBe(en.notifications.monthOpen.title.replace('{month}', '7'));
   });
 
   it('names off is unchanged: the names-off lines, whatever the name length', () => {
