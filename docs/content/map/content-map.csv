@@ -2132,7 +2132,7 @@ release/app-review.en.ts#demoPassword,store,app review notes,packages/content/sr
 release/app-review.en.ts#notesServersOn,store,app review notes,packages/content/src/release/app-review.en.ts,en,"${brand.name} is a memory book that parents fill by talking. A parent speaks or types a short letter to their child. The app never rewrites what a person says. It makes only small marked fixes to the words it writes down (stray sounds, repeated words, a misheard name from the family's own word list, punctuation), and each fix can be put back. The birthday or due date a parent enters is used to file letters by month of age. This is not a health or medical service and gives no health advice.
 
 SIGN-IN IS REQUIRED
-An account keeps the words of a parent's letters with them on a new phone. Recordings stay on the phone that made them. Sign-in is Sign in with Apple, or a link and a 6-digit code sent by email. There are no passwords in the app.
+An account keeps the words of a parent's letters with them on a new phone. Recordings stay on the phone that made them. Sign-in is Sign in with Apple, or a link and a code sent by email. There are no passwords in the app.
 Only if our sign-in service is down, the first screen also offers ""${authCopy.outage.startLocal}"". It is a stopgap for an outage, not a way to review the app, and the letters made there can be moved into an account later.
 
 DEMO ACCOUNT (about 3 minutes)
@@ -2141,7 +2141,7 @@ Password: ${demoPassword}
 The password opens the mailbox for that address, where the code arrives. It is not typed into the app. If you prefer, use Sign in with Apple with your own Apple Account instead.
 1. On the first screen, tap Sign in with email.
 2. Type the email address above in Email, then tap Send link.
-3. Open the new email in that mailbox. Type its 6-digit code in Code, then tap Continue. Tapping the link on this iPhone also works.
+3. Open the new email in that mailbox. Type its code in Code, then tap Continue. Tapping the link on this iPhone also works.
 4. Tap Agree and continue, then answer ""Are you 18 or older?"" with Yes.
 5. Set up a book for a made-up child, for example Asha, and try a short letter by speaking or typing.
 Sharing a book with a second parent is not needed to review the app.
@@ -2152,7 +2152,7 @@ Settings, Delete account. It shows what happens to each book, then asks you to t
 PLUS
 The first two letters are free. Plus is asked for at Keep: keep two letters, then try to keep a third, or open Settings, Plan, to reach the Plus sheet. Please use a sandbox account. Nothing else is behind Plus, and every letter already kept stays readable, playable and exportable.
 
-Contact: ${brand.support.email}",2228,held,"app-review notes, sent to Apple only; build-dependent: true for servers on only",,,,cmo,live on develop,content
+Contact: ${brand.support.email}",2212,held,"app-review notes, sent to Apple only; build-dependent: true for servers on only",,,,cmo,live on develop,content
 release/testflight.en.ts#feedbackEmail,store,testflight,packages/content/src/release/testflight.en.ts,en,{feedbackEmail},15,,,,,,cmo,live on develop,content
 release/testflight.en.ts#feedbackLine,store,testflight,packages/content/src/release/testflight.en.ts,en,"When you send feedback through TestFlight, Apple sends us your name, your email address and details about your phone, such as its model, iOS version, battery, free space, network type, language and time zone. A screenshot shows whatever is on your screen, so please pick a screen without your letters, and never put your child's name or your letters' words in what you write. You can stop testing at any time in TestFlight, and ask us to delete your feedback.",459,,,,,,cmo,live on develop,content
 release/testflight.en.ts#groupLines.family,store,testflight,packages/content/src/release/testflight.en.ts,en,"Everyone on the testing team can see what you send through TestFlight, and the name and email address of every tester. The team is the founder and the family members who test.",175,,,,,,cmo,live on develop,content
@@ -2263,7 +2263,7 @@ For parents of babies and young children, from the first weeks to the first year
 Terms of Service: ${brand.web.terms}
 Privacy Policy: ${brand.web.privacy}",3374,build-dependent,build-dependent: true for servers on only,,,,cmo,live on develop,content
 store.en.ts#storeListing.supportUrl,store,store listing,packages/content/src/store.en.ts,en,${brand.web.origin}/support,27,,,,,,cmo,live on develop,content
-store.en.ts#storeListing.reviewNotes,store,store listing,packages/content/src/store.en.ts,en,"A family memory journal: parents speak or type short letters to their child. The app never rewrites what a person says. It makes only small marked fixes to the transcript (stray sounds, repeated words, a misheard name from the family's own word list, punctuation), and each fix can be put back. Signing in is required, with Sign in with Apple or an emailed link and 6-digit code. An account keeps the words of a parent's letters with them on a new phone. Recordings stay on the phone that made them. The birthday or due date a parent enters is used to file letters by month of age. This is not a health or medical service and gives no health advice.",649,build-dependent,build-dependent: true for servers on only,,,,cmo,live on develop,content
+store.en.ts#storeListing.reviewNotes,store,store listing,packages/content/src/store.en.ts,en,"A family memory journal: parents speak or type short letters to their child. The app never rewrites what a person says. It makes only small marked fixes to the transcript (stray sounds, repeated words, a misheard name from the family's own word list, punctuation), and each fix can be put back. Signing in is required, with Sign in with Apple or an emailed link and code. An account keeps the words of a parent's letters with them on a new phone. Recordings stay on the phone that made them. The birthday or due date a parent enters is used to file letters by month of age. This is not a health or medical service and gives no health advice.",641,build-dependent,build-dependent: true for servers on only,,,,cmo,live on develop,content
 store.en.ts#storeListing.primaryCategory,store,store listing,packages/content/src/store.en.ts,en,Lifestyle,9,,,,,,cmo,live on develop,content
 store.en.ts#storeListing.whatsNewV1,store,store listing,packages/content/src/store.en.ts,en,"This is the first version of ${brand.name}. Talk or type a letter to your child, keep your voice with it, read together at bedtime, and export your book any time.",162,,,,,,cmo,live on develop,content
 stories.en.ts#onboardingStories.0.headline,app screen,in-app,packages/content/src/stories.en.ts,en,Talk for a minute.,18,,,,,,content,live on develop,content

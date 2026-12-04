@@ -66,6 +66,22 @@ describe('[CR-189] email code length', () => {
     expect(codeStep).not.toMatch(/six digits/i);
   });
 
+  it('the code field holds the whole target: the typed text is cleaned and cut at the target, and maxLength leaves room for 4 separators', async () => {
+    // Without these two pins `.slice(0, 6)` or `maxLength={6}` stops the field at 6 digits and every 8-digit code is refused (review B item 2).
+    expect([...codeStep.matchAll(/normaliseCode\(/g)]).toHaveLength(1);
+    expect(codeStep).toMatch(/const digits = normaliseCode\(v\)\.slice\(0, EMAIL_CODE_LENGTH\);/);
+    expect([...codeStep.matchAll(/maxLength=/g)]).toHaveLength(1);
+    expect(codeStep).toMatch(/maxLength=\{EMAIL_CODE_LENGTH \+ 4\}/);
+    expect(codeStep).toMatch(/onChangeText=\{onCode\}/);
+    // The cleaner keeps all 8 digits of a pasted code with separators, within maxLength at the default target of 8.
+    const { normaliseCode } = await import('../src/lib/auth/errors.logic');
+    const { EMAIL_CODE_LENGTH } = await lengthWith(undefined);
+    for (const pasted of ['1234-5678', '12 34 56 78', ' 1234 - 5678 ']) {
+      expect(normaliseCode(pasted).slice(0, EMAIL_CODE_LENGTH)).toBe('12345678');
+    }
+    expect('12-34-56-78-'.length).toBeLessThanOrEqual(EMAIL_CODE_LENGTH + 4);
+  });
+
   it('no timer submits a code: no setTimeout or setInterval reaches verify, and verify is called only from typing and Continue', () => {
     // Each wrong code counts toward the pause, so a partial code must never be sent on a timer.
     const timers = timerCalls(codeStep);
@@ -73,6 +89,10 @@ describe('[CR-189] email code length', () => {
     expect(timers.filter((t) => VERIFY.test(t))).toEqual([]);
     // The two call sites: the auto-send in onCode and the Continue button. A new call site (a debounce, an effect) fails here.
     expect([...codeStep.matchAll(/(?<![.\w])verify\(/g)].length).toBe(2);
+    // verify is named exactly 3 times (the definition and the two calls), so a timer that reaches it by reference outside
+    // the setTimeout brackets (`.then(verify.bind(null, digits))`, an aliased setTimeout) fails here (review A item 3).
+    expect([...codeStep.matchAll(/(?<![.\w])verify\b/g)].length).toBe(3);
+    expect(codeStep).toMatch(/const verify = async \(value: string\) => \{/);
     expect(codeStep).toMatch(/digits !== submitted\.current\) void verify\(digits\);/);
     expect(codeStep).toMatch(/onPress=\{\(\) => void verify\(code\)\}/);
   });
