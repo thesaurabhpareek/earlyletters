@@ -12788,15 +12788,6 @@ Filed on develop `e42d673de` (27 Nov 2026, 17:18 UTC) from the second split of 2
 - Done when: each CDesO-60 case has a test that fails on the old code; the words are the ruled keys.
 - Source: second split of 27 Nov 2026 (stream 6, newly blocked), review of PR #2144. Not verified: whether the other PRs the split named on these files (#2097, #2147, #2181, all now merged) changed the toast; not reread.
 
-#### BL-2256 Weekly card: the safety first-message text follows its row, the legal_date boundary, the P0 wording, the under-18 target (FU-15a)
-- Status: ready. Mode: agent. Owner: platform (stream 15). Milestone: M15. Size: S. Depends on: none.
-- Priority: Low. Gate: none.
-- Satisfies: refines BL-2102.
-- Problem and evidence: review notes on the weekly card that PR #2162 did not take: the safety first-message text does not follow its section 0 row; the `legal_date` boundary and the extended P0 wording are not pinned by a test; the under-18 internal 10-day target is not flagged on the card.
-- Scope: `scripts/ops/lib/weekly-card.ts` and `scripts/ops/test/weekly-card.test.ts` only; one test per item.
-- Done when: each of the four items has a test that fails on its mutant.
-- Source: second split of 27 Nov 2026 (stream 15), reviews of PR #2162. Not verified: the review notes were read from the split, not from the PR.
-
 #### BL-2257 Merge queue: refuse symlink and gitlink modes on the CR-149 merge (CR-70's mode check) (FU-17a)
 - Status: done (PR #2213 merged as `d73d07aa3`: `scripts/agents/merge-queue.mjs` defines `SPECIAL_MODES` (120000 and 160000) for the CR-149 merge; status sync of 27 Nov 2026, evening). Was: in-review (PR #2213). Mode: agent. Owner: platform (stream 17). Milestone: M15. Size: S. Depends on: none.
 - Priority: Medium. Gate: none.
@@ -12805,15 +12796,6 @@ Filed on develop `e42d673de` (27 Nov 2026, 17:18 UTC) from the second split of 2
 - Scope: `scripts/agents/merge-queue.mjs` reads `git diff-tree -r --raw <base> <tree>` and refuses either mode on both paths; tests in `merge-queue.test.mjs`.
 - Done when: a test with each mode fails the queue, and fails on the old code.
 - Source: second split of 27 Nov 2026 (stream 17), reviews of PRs #2157 and #2170. Not verified: PR #2213 was read from its title and Satisfies line only.
-
-#### BL-2258 Merge queue hardening: bidi and zero-width characters, ready lines at line start, the attributes the queue trusts (FU-17b)
-- Status: ready. Mode: agent. Owner: platform (stream 17). Milestone: M15. Size: XS. Depends on: BL-2257.
-- Priority: Low. Gate: none.
-- Satisfies: CR-70, CR-149.
-- Problem and evidence: same reviews as BL-2257: `clean()` keeps bidi and zero-width characters; ready lines match anywhere, not at line start (`^#\d+ ready`); the header does not say the queue trusts the local checkout's `.gitattributes` and `info/attributes`; the `CR70_EXTRA_PATHS` CR-229 entries duplicate the trace-gate class.
-- Scope: the four changes in `scripts/agents/merge-queue.mjs` and `merge-queue.test.mjs`, after BL-2257 (same files).
-- Done when: each change has a test that fails on the old code; the duplicate entries are gone and the suite passes.
-- Source: second split of 27 Nov 2026 (stream 17), reviews of PRs #2157 and #2170. Not verified: not reread on develop.
 
 #### BL-2259 Account deletion names only forgettable analytics ids, once (FU-5a)
 - Status: done (PR #2219 merged as `24a13ba3a`: `ConsentStore.allIds()` applies `cleanRetiredIds` with the current id first, and `forgetSomeIds` compares without case; the old `allIds()` body fails two package tests and `apps/mobile/test/account-deletion-forget-clean-ids.test.ts`; read from the PR body; the case both reviews left, a phone whose every stored id is malformed is never wiped, is BL-2288; status sync of 27 Nov 2026, evening). Mode: agent. Owner: analytics engineer (stream 5). Milestone: M15. Size: XS. Depends on: none.
@@ -12895,15 +12877,6 @@ Filed on develop `e42d673de` (27 Nov 2026, 17:18 UTC) from the second split of 2
 - Scope: on the change to names off, a re-plan dismisses our delivered notes of those kinds whose title or body is not one of the public lines; others' notifications and notes already showing a public line stay; a test per kind, and a test that nothing is dismissed again on every later re-plan.
 - Done when: each kind's test fails on the old code; no delivered note of ours names a child after names go off.
 - Source: reviews of PR #2168; PR #2133 Not verified. Not verified: PR #2215 (which also carries the BL-1009 remainder) was read from its body only.
-
-#### BL-2268 e2e-web: the first-letter reminder card misses its 8 s wait under load (FU-3a)
-- Status: ready. Mode: agent. Owner: qa engineer (stream 3). Milestone: M15. Size: S. Depends on: none.
-- Priority: Medium. Gate: none.
-- Satisfies: refines BL-1991; journeys J06 (J06e, J06f).
-- Problem and evidence: `noRemindersAfterFirstLetter` in `apps/mobile/e2e-web/support/app.ts` (lines 128 to 132 on develop; line 109 at PR #2161's head) waits 8 s for the heading "A gentle nudge, now and then?". In PR #2161's local runs it did not show in 7 of 14 runs while the 15-minute load average was 17.6 on 4 cores; in 16 runs at lower load it showed after 4.3 to 4.9 s. Cause not found. J06e and J06f use the helper.
-- Scope: find what the card waits on (a timer, the save, the plan read) and wait on that signal, or give the wait a reason in a comment with a bound that holds on a loaded runner. Do not weaken what the flow proves.
-- Done when: the helper passes 20 of 20 repeats on a loaded runner, or the PR names the cause and a row for it.
-- Source: PR #2161 Not verified. Not verified: the timing is from that PR's body; nothing was run here.
 
 #### BL-2269 Security lens covers the four CR-229 trace gate paths (record, FU-17c)
 - Status: done (PR #2170 merged as `23344b6b0`: the security lens names the four trace gate paths of CR-229; status sync of 27 Nov 2026, afternoon). Mode: agent. Owner: platform (stream 17). Milestone: M15. Size: XS. Depends on: none.
@@ -13072,7 +13045,7 @@ Filed on develop `e42d673de` (27 Nov 2026, 17:18 UTC) from the second split of 2
 - Priority: High. Gate: before sign-in is switched on for anyone (D-121, as BL-559). The screen ships only after the exec team approves the `settings.erase.*` words PROPOSED in PR #2222's body and the CPO answers its open question (refuse, confirm, or export first when recordings or pictures are only on this phone); the session item, the tests and the comment do not wait on either and may land first. New words go through content (stream 4 owns `packages/content/src/strings.en.ts`).
 - Satisfies: F17-REQ-026, F17-U38, BL-559 part 3 (the screen); WP-F17-15 (signed-in half); refines BL-2262.
 - Problem and evidence: PR #2222 (merged as `a0293d0a7`) built the logic only: nothing in `apps/mobile/src` calls `eraseThisPhoneOnly` or `eraseThisPhone`, and the Settings row still shows only when `localDeletionAllowed()` (`apps/mobile/src/app/settings/index.tsx` line 190; `app/settings/erase.tsx` line 62). Both reviews at `d03c62b1a` passed with notes that bind the screen PR. (1) The wipe never removes the Supabase session item `scribe.auth` (`SESSION_STORAGE_KEY`, `apps/mobile/src/lib/supabase/client.ts` line 42): `SIGN_IN_LEFTOVERS` (`apps/mobile/src/lib/erase-everything.ts` line 131) does not hold it, and the provider dispatches `SIGNED_OUT` even when `signOut({ scope: 'local' })` throws (`apps/mobile/src/lib/auth/session-provider.tsx` lines 355 to 362), so a failed Keychain delete would leave a session that pulls the letters back onto the wiped phone at the next launch (Review A finding 4, a must-fix for the screen PR; Review B finding 4). (2) Recordings and pictures count in Recently deleted too (`apps/mobile/src/lib/db/repos/wipe.ts` lines 58 and 59), but every recording and picture fixture in `apps/mobile/test/erase-this-phone.test.ts` (from line 321) is on a live letter, so limiting either term to live letters survives (Review A N1, Review B mutants D and E). (3) A live letter whose book row is missing (`c.id IS NULL`, `wipe.ts` line 53) has no test (Review A N3). (4) Nothing holds that a refused `eraseThisPhone` keeps the picture held in memory (`erase-everything.ts` line 178; Review A N2, Review B mutant F). Review B finding 2 adds that `apps/mobile/src/lib/erase-this-phone.logic.ts` lines 11 and 12 promise that everything on the phone is also in the account, while the sign-out removes the days and moments files, which never sync.
-- Scope: `eraseThisPhone` removes `scribe.auth` in its Keychain step (or checks it is gone before the wipe), with a test that a failed local sign-out leaves no session on the wiped phone; tests for a letter in Recently deleted with `audio_uri` and with an `entry_media` row, for a live letter with no book row, and that a refused `eraseThisPhone` keeps the pending picture; the comment at `erase-this-phone.logic.ts` lines 11 and 12 says "nothing the wipe erases" (or the screen's words name days and moments). Then, once the gate holds, the signed-in Settings row and screen: Delete your account (6.2 E, unchanged) and Erase this phone only, which calls `eraseThisPhoneOnly` with the approved words. The signed-out Erase everything (DATA-REQ-024) is unchanged. Open PR #2102 (BL-775) also edits `erase-everything.ts` and `wipe.ts`, so this PR rebases on whichever merges first.
+- Scope: `eraseThisPhone` removes `scribe.auth` in its Keychain step (or checks it is gone before the wipe), with a test that a failed local sign-out leaves no session on the wiped phone; tests for a letter in Recently deleted with `audio_uri` and with an `entry_media` row, for a live letter with no book row, and that a refused `eraseThisPhone` keeps the pending picture; the comment at `erase-this-phone.logic.ts` lines 11 and 12 says "nothing the wipe erases" (or the screen's words name days and moments). Then, once the gate holds, the signed-in Settings row and screen: Delete your account (6.2 E, unchanged) and Erase this phone only, which calls `eraseThisPhoneOnly` with the approved words. The signed-out Erase everything (DATA-REQ-024) is unchanged. PR #2102 (BL-775) also edited `erase-everything.ts` and `wipe.ts` and merged as `ba6a3a793`, so this PR starts from the merged files.
 - Done when: each new test fails on its mutant (the session item left in place; the recordings and pictures terms limited to live letters; `c.id IS NULL` removed from the letters clause; the pending-picture discard run on a refused erase) and passes; and, after the exec read is recorded, a signed-in phone reaches Erase this phone only from Settings with the `[F17-REQ-026]` and `[F17-U38]` tests green.
 - Source: PR #2222 body (its Not verified line: the wipe does not itself remove `scribe.auth`, "open for the screen PR") and its Reviews A and B at `d03c62b1a`; the lines above were read on develop `52329e707`. Not verified: nothing was run; whether a local sign-out can leave `scribe.auth` behind on a real phone was not checked (both reviews list it as not verified).
 
