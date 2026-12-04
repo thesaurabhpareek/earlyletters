@@ -357,6 +357,10 @@ describe('V3: a name reaches track( only as a constant or a literal of a known e
     // Both passes miss this; it is pinned so the unseen list stays true. When the scan learns it, change this row.
     expect(scanTrackCalls("<Text>Don't</Text>{a('//'), track // c\n(nameFromAsha, {})}").args).toEqual([]);
     expect(scanTrackCalls("<Text>Don't</Text>{track // c\n(nameFromAsha, {})}").args).toEqual([]);
+    // A regex after `}` read as a division: its `//` opens a comment that blanks the call.
+    expect(scanTrackCalls("if (ok) {} /[//]/.test(s) && track // c\n(nameFromAsha, {})").args).toEqual([]);
+    // An apostrophe misreads only its own line; a backtick would carry on (see the scan doc).
+    expect(scanTrackCalls("<Text>Don't</Text>\n{track // c\n(nameFromAsha, {})}").args).toEqual(['nameFromAsha']);
   });
 
   it('a trailing line comment hides no track call and no escape (BL-2373): between track and (, on a receiver, in an argument, in a pattern', () => {
