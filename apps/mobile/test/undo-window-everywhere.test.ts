@@ -38,13 +38,12 @@ const offends = (src: string) => UNDO_LABEL.test(src) && (!usesWindow(src) || HA
 
 /**
  * Undo controls that are not on the window yet, each with why. Shrink-only: a new Undo must use the window.
- * - letter/[id].tsx: the letter page's "Letter deleted." Undo; the file is changed by open PR #2267, so it moves after.
+ * (letter/[id].tsx left this list in BL-2342: its Undo is offered through the window and closed by the screen it lands on.)
  * - review.tsx and promise-sample.tsx: "Put back. Undo" undoes the last fix put back, as often as there are put-backs
  *   (A MA-34: no stated seconds, no window); the control is drawn from the same list the action reads, so it cannot go
  *   dead. review.tsx is also changed by open PR #2267.
  */
 const NOT_YET: Record<string, string> = {
-  'app/letter/[id].tsx': 'open PR #2267',
   'app/review.tsx': 'Put it back Undo (MA-34); open PR #2267',
   'components/onboarding/promise-sample.tsx': 'Put it back Undo in the sample (MA-34)',
 };
@@ -70,9 +69,8 @@ describe('[NS-01-R38b] every Undo in the app is offered through the undo window'
 
   // BL-2337: the keys are pinned, so adding an Undo to this table is a second, visible change to this test, not a
   // quiet one-line addition the other tests accept. Shrinking it means deleting a key here too.
-  it('[NS-01-R38b] the list of Undos not yet on the window is exactly these three files', () => {
+  it('[NS-01-R38b] the list of Undos not yet on the window is exactly these two files', () => {
     expect(Object.keys(NOT_YET).sort()).toEqual([
-      'app/letter/[id].tsx',
       'app/review.tsx',
       'components/onboarding/promise-sample.tsx',
     ]);
@@ -106,6 +104,14 @@ describe('[NS-01-R38b] every Undo in the app is offered through the undo window'
     expect(book).toMatch(/offerUndo\(undoPorts, toast, \{\s*message: copy\.settings\.delete\.entryToast,[\s\S]*?seconds: null,/);
     expect(book).toMatch(/bookUndo\.current = offerUndo\(undoPorts, toast, \{ message: copy\.book\.quietDay\.removedToast, label: copy\.notMuch\.undo, seconds: null,/);
     expect(book).toMatch(/return \(\) => \{\s*bookUndo\.current\?\.leave\(\);/);
+  });
+
+  // BL-2342: off the Book, the page offers the Undo itself and hands it to the screen it lands on (lib/undo-landing.ts,
+  // whose behaviour is undo-landing.test.ts). This pins that the page uses both, with no stated seconds as on the Book.
+  it('[NS-33-R15] the letter page offers its "Letter deleted." Undo through the window, closed when the parent leaves the screen it landed on', () => {
+    const page = files.find((f) => f.rel === 'app/letter/[id].tsx')!.src;
+    expect(page).toMatch(/leaveWithLanding\([\s\S]*?\{ current: \(\) => \(root\.getCurrentRoute\(\) as \{ key\?: string \} \| undefined\)\?\.key, onChange: \(changed\) => root\.addListener\('state', changed\) \},\s*offerUndo\(undoPorts, toast, \{\s*message: copy\.settings\.delete\.entryToast,\s*label: copy\.common\.undoButton,\s*seconds: null,/);
+    expect(page).toContain('const root = useNavigationContainerRef();');
   });
 
   it('[NS-33-R15] the quiet-day line\'s Undo runs through its window, which closes when the line leaves', () => {
