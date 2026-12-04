@@ -77,12 +77,12 @@ describe('a letter deleted from its page (S36)', () => {
     expect(page).toMatch(/bookHandoff\.deleted\(gone\)/);
     const book = code(src('app/(tabs)/book.tsx'));
     expect(book).toMatch(/const gone = bookHandoff\.take\(\)/);
-    // A toast with an action has no timer (components/ui/toast); Undo puts the card back with the wash.
-    expect(book).toMatch(/message: copy\.settings\.delete\.entryToast,\s*action: \{/);
+    // Offered through the undo window with no stated seconds (B G-13: by tap, no timer); Undo puts the card back with the wash.
+    expect(book).toMatch(/offerUndo\(undoPorts, toast, \{\s*message: copy\.settings\.delete\.entryToast,[\s\S]*?seconds: null,/);
     // BL-1959: a left book refuses the restore (no wash); otherwise Undo restores, then the wash.
     expect(book).toMatch(/if \(!undeleteEntry\(gone\.id\)\) return [^;]*;[\s\S]*?wash\(\[gone\.id\]\)/);
-    // Leaving the Book takes the toast away.
-    expect(book).toMatch(/if \(deleteToastUp\.current\) \{\s*deleteToastUp\.current = false;\s*toast\.hide\(\);/);
+    // Leaving the Book takes the toast and its Undo away together (BL-954).
+    expect(book).toMatch(/return \(\) => \{\s*bookUndo\.current\?\.leave\(\);/);
   });
 });
 

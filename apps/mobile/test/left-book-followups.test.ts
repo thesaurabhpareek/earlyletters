@@ -84,7 +84,7 @@ describe('screens act on the store refusing (BL-1959)', () => {
   const src = (p: string) => readFileSync(join(__dirname, '..', 'src', 'app', p), 'utf8');
 
   it('the Book never says a quiet-day mark was removed, with Undo, when the delete was refused', () => {
-    expect(src('(tabs)/book.tsx')).toMatch(/if \(!deleteEntry\(id\)\) return;[^\n]*\n\s*toast\.show\(\{ message: copy\.book\.quietDay\.removedToast/);
+    expect(src('(tabs)/book.tsx')).toMatch(/if \(!deleteEntry\(id\)\) return;[^\n]*\n\s*bookUndo\.current = offerUndo\(undoPorts, toast, \{ message: copy\.book\.quietDay\.removedToast/);
   });
 
   it('Home keeps the mark line when the delete was refused and the mark is still there', () => {

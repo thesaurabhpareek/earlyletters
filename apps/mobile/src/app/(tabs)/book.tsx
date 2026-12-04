@@ -48,6 +48,8 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { Lamp } from '@/components/ui/lamp';
 import { PinnedActionLayout } from '@/components/ui/pinned-action';
 import { useToast } from '@/components/ui/toast';
+import { undoPorts } from '@/lib/undo-ports';
+import { offerUndo, type UndoOffer } from '@/lib/undo-window';
 import { authCopy } from '@/lib/auth/copy';
 import { ARRIVAL_SETTING, ARRIVAL_SHOWN, BACKUP_LINE_DONE, BACKUP_LINE_SETTING, arrivalLineOwed, backupLineOwed } from '@/lib/first-run/new-phone.logic';
 import { backupInBuild } from '@/lib/backup/gate';
@@ -121,7 +123,8 @@ export default function Book() {
   const behind = useHiddenBehindCardPage();
   const y = useSharedValue(0);
   const toast = useToast();
-  const deleteToastUp = useRef(false);
+  // The Book's one offered Undo (a deleted letter or a removed quiet-day mark): it closes when the parent leaves the Book.
+  const bookUndo = useRef<UndoOffer | null>(null);
   const listRef = useRef<SectionList<Entry, Chapter> | null>(null);
   // The Months sheet, the chapter at the top of the list (the bar's compact month), whether the bar is up (its
   // buttons take touches and VoiceOver only then), and the list's cross-fade for a jump to a month.
@@ -289,34 +292,27 @@ export default function Book() {
   }, [params.arrived, chapters, loaded]);
 
   // Back on the Book after a letter was deleted from its page (S36): the card leaves its row, and one toast with
-  // Undo sits above the tab bar until Undo, Close or leaving the Book. No timer: it carries an action.
+  // Undo sits above the tab bar until Undo, Close or leaving the Book. The undo window has no stated seconds (B G-13,
+  // NS-21-R7b: by tap, never a timer); leaving the Book closes the toast and its Undo together (lib/undo-window.ts).
   useFocusEffect(
     useCallback(() => {
       const gone = bookHandoff.take();
       if (gone) {
-        deleteToastUp.current = true;
-        toast.show({
+        bookUndo.current = offerUndo(undoPorts, toast, {
           message: copy.settings.delete.entryToast,
-          action: {
-            label: copy.common.undoButton,
-            testID: 'book.undo',
-            onPress: () => {
-              deleteToastUp.current = false;
-              // BL-1959: Undo is a restore; a left book refuses it, so no wash, and the toast says so. No analytics event (CR-225).
-              if (!undeleteEntry(gone.id)) return toast.show({ message: copy.settings.delete.restoreRefusedToast });
-              wash([gone.id]);
-            },
-          },
-          onDismiss: () => {
-            deleteToastUp.current = false;
+          label: copy.common.undoButton,
+          testID: 'book.undo',
+          seconds: null,
+          onUndo: () => {
+            // BL-1959: Undo is a restore; a left book refuses it, so no wash, and the toast says so. No analytics event (CR-225).
+            if (!undeleteEntry(gone.id)) return toast.show({ message: copy.settings.delete.restoreRefusedToast });
+            wash([gone.id]);
           },
         });
       }
       return () => {
-        if (deleteToastUp.current) {
-          deleteToastUp.current = false;
-          toast.hide();
-        }
+        bookUndo.current?.leave();
+        bookUndo.current = null;
       };
     }, [toast, wash]),
   );
@@ -426,10 +422,11 @@ export default function Book() {
   const child = active.name;
   const title = fill(copy.book.title, { child });
   const open = (id: string) => router.push({ pathname: '/letter/[id]', params: { id } });
-  // Remove a quiet-day mark: reversible, with Undo (COMPONENTS 2.14).
+  // Remove a quiet-day mark: reversible, with Undo (COMPONENTS 2.14). No card states seconds for it, so its window
+  // closes only when the parent moves on; leaving the Book is one of those (the focus cleanup above).
   const removeMark = (id: string) => {
     if (!deleteEntry(id)) return; // nothing was removed (a left book, BL-1959): no "removed" line, no Undo
-    toast.show({ message: copy.book.quietDay.removedToast, action: { label: copy.notMuch.undo, onPress: () => undeleteEntry(id) } });
+    bookUndo.current = offerUndo(undoPorts, toast, { message: copy.book.quietDay.removedToast, label: copy.notMuch.undo, seconds: null, onUndo: () => void undeleteEntry(id) });
   };
 
   // Stagger only the first 6 cards on screen, on the first view (MOTION 5f).
