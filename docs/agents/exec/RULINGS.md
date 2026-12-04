@@ -2694,6 +2694,17 @@ The entries in this batch (three stacked PRs) record each role's own ruling on t
 - Revisit when: the store build gets the invite flow (the PR's own test then fails until the line comes off).
 - Signed: Chief Marketing Officer (Claude role); consulted: Chief Legal Officer (Claude role, not a lawyer), Chief Compliance Officer (Claude role, not counsel), Chief Privacy Officer (Claude role, not counsel)
 
+### CMO-25 D-139: the four site lines CMO-21 held take CMO-21's words (4 Dec 2026, CMO via the stream 4 session; Claude role)
+- Question: CMO-21 held four website lines (`comingSoon.line`, `comingSoon.shareTitle`, `comingSoon.shareText`, `welcomeEmail.intro`) as PROPOSED until approved. Do its words go in?
+- Tier and type: T3; clear (words a visitor reads first, so the founder's; tier set by this session from the CTO skill section 4 table).
+- Options considered: put CMO-21's words in as written; write new words; keep the retired descriptor on the four lines
+- Ruling: CMO-21's four lines go in word for word, and the D-139 shrink-only list in `apps/web/test/copy-rules.test.ts` empties. Founder's words, 4 Dec 2026 11:20 UTC, in reply to a list whose item 5 was "yes or not yet on the four CMO-21 lines": "Decide with executive team and take actions. I approve all."
+- Why: the CMO recommends CMO-21's words. They repeat the BRAND.md descriptor and add no new claim; the rest of each line is a sentence the site already says. The site then says one descriptor everywhere.
+- Door: two-way
+- Way back: revert the four lines, put them back on the list, and redeploy.
+- Revisit when: BRAND.md's descriptor changes.
+- Signed: Chief Marketing Officer (Claude role)
+
 ### CDesO-54 BL-524 (PR #2082): the four typed family code lines are approved as written (27 Nov 2026, CDesO via the stream 4 council session; Claude role)
 - Question: CDesO-19 ruled the approach (keys first, council-locked, replaceable, no screen until BL-445's flag flips). PR #2082 (head df53226586393cedcd21b5ff04d6810e77188fdb) writes the four lines where the link words would be untrue for a code. Do these exact words ship?
 - Tier and type: T2; clear (words a parent reads before joining a shared book; tier set by this session from the CTO skill section 4 table).
