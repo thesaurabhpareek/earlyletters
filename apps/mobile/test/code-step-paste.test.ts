@@ -187,6 +187,34 @@ describe('[CR-189] the email code screen sends a whole pasted code only into an 
   });
 });
 
+describe('[CR-189] more digits than the target are never sent at once', () => {
+  it('a stray digit and then a pasted 8-digit code (9 digits): the field keeps 8 and waits for Continue', async () => {
+    const s = open();
+    s.type('1');
+    s.type('112345678');
+    await settle();
+    expect(s.value()).toBe('11234567');
+    expect(h.verifyEmailCode).not.toHaveBeenCalled(); // without the guard the first 8 of the 9 went at once, a wrong code
+    s.pressContinue();
+    await settle();
+    expect(h.verifyEmailCode).toHaveBeenCalledTimes(1);
+    expect(h.verifyEmailCode).toHaveBeenCalledWith('asha@example.com', '11234567');
+  });
+
+  it('a paste with other digits after the code (9 or more in all) also waits, while exactly 8 with separators still sends', async () => {
+    let s = open();
+    s.type('12345678 valid 10 minutes');
+    await settle();
+    expect(s.value()).toBe('12345678');
+    expect(h.verifyEmailCode).not.toHaveBeenCalled();
+    s = open();
+    s.type('Your code: 1234 5678');
+    await settle();
+    expect(h.verifyEmailCode).toHaveBeenCalledTimes(1);
+    expect(h.verifyEmailCode).toHaveBeenCalledWith('asha@example.com', '12345678');
+  });
+});
+
 describe('[CR-189] no timer sends a code the person did not send', () => {
   it('a wrong code is not sent again by any timer: one try, however long the screen stays open', async () => {
     const s = open();

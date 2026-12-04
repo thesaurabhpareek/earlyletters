@@ -69,7 +69,7 @@ describe('[CR-189] email code length', () => {
   it('the code field holds the whole target: the typed text is cleaned and cut at the target, and maxLength leaves room for 4 separators', async () => {
     // Without these two pins `.slice(0, 6)` or `maxLength={6}` stops the field at 6 digits and every 8-digit code is refused (review B item 2).
     expect([...codeStep.matchAll(/normaliseCode\(/g)]).toHaveLength(1);
-    expect(codeStep).toMatch(/const digits = normaliseCode\(v\)\.slice\(0, EMAIL_CODE_LENGTH\);/);
+    expect(codeStep).toMatch(/const all = normaliseCode\(v\);\n\s*const digits = all\.slice\(0, EMAIL_CODE_LENGTH\);/);
     expect([...codeStep.matchAll(/maxLength=/g)]).toHaveLength(1);
     expect(codeStep).toMatch(/maxLength=\{EMAIL_CODE_LENGTH \+ 4\}/);
     expect(codeStep).toMatch(/onChangeText=\{onCode\}/);

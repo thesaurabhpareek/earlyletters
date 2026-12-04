@@ -179,9 +179,13 @@ export default function CodeStep() {
   };
 
   const onCode = (v: string) => {
-    const digits = normaliseCode(v).slice(0, EMAIL_CODE_LENGTH);
+    const all = normaliseCode(v);
+    const digits = all.slice(0, EMAIL_CODE_LENGTH);
     setCode(digits);
     if (error && error !== 'code_paused') setError(null);
+    // More digits came than the target holds (a stray digit and then a pasted 8-digit code): the field keeps the first ones,
+    // which may not be the code, so nothing is sent until Continue.
+    if (all.length > EMAIL_CODE_LENGTH) return;
     // At the target length, or a whole shorter code that arrived at once (AutoFill or paste of a 6-digit code while the server
     // is still on 6). A code typed one digit at a time that stops short waits for Continue: it may be the start of an 8-digit one.
     // A whole code counts only into an empty field: a stray digit and then a pasted 6-digit code are 7 digits, a wrong code that
