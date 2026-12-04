@@ -104,7 +104,7 @@ describe('[BL-E1] Write uses it as the spec says', () => {
 
   it('a press: the tap haptic, the new line said once, and focus left where it is', () => {
     expect(swap).toMatch(/haptic\('tap'\)/);
-    expect(swap.match(/announce\(/g)).toHaveLength(1);
+    expect(swap.match(/\bspeak\(/g)).toHaveLength(1); // announce on iOS, the SpokenLine on Android (BL-2387)
     expect(swap).not.toMatch(/\.focus\(|setAccessibilityFocus/);
   });
 

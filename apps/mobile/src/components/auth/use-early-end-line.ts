@@ -12,13 +12,16 @@ import { useEffect, useRef } from 'react';
 import { announce } from '@/lib/a11y';
 import type { EndedEarly } from './account-view.logic';
 
-/** Whether the line shows; announces `line` once for each move of `said` seen while the page is open. */
-export function useEarlyEndLine(held: EndedEarly, line: string): boolean {
+/**
+ * Whether the line shows; says `line` once for each move of `said` seen while the page is open. `say` is the page's
+ * `speak` (components/ui/spoken-line), so TalkBack hears it too; plain `announce` is VoiceOver only (BL-2387).
+ */
+export function useEarlyEndLine(held: EndedEarly, line: string, say: (line: string) => void = announce): boolean {
   const saidAtVisit = useRef(held.said);
   useEffect(() => {
     if (held.said === saidAtVisit.current) return;
     saidAtVisit.current = held.said;
-    announce(line);
-  }, [held.said, line]);
+    say(line);
+  }, [held.said, line, say]);
   return held.shown;
 }

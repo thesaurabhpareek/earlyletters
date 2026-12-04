@@ -35,7 +35,8 @@ import { useChildren } from '@/components/child/use-children';
 import { Button } from '@/components/ui/button';
 import { ListRow, ListSection } from '@/components/ui/list-row';
 import { Text } from '@/components/ui/text';
-import { announce, useTheme } from '@/lib/a11y';
+import { SpokenLine, useSpoken } from '@/components/ui/spoken-line';
+import { useTheme } from '@/lib/a11y';
 import { authCopy } from '@/lib/auth/copy';
 import { authErrorKind } from '@/lib/auth/errors.logic';
 import { authErrorMessage } from '@/lib/auth/messages';
@@ -73,7 +74,9 @@ function AccountSettings() {
   // BL-451: a wait that ended before the newest letters were sent; the signed-out page says where they are. The auth
   // provider holds the flag (BL-479 point 1, CPO-105), so it shows on the next visit too; this page reads it, and says
   // it once only when it first shows while the page is open (use-early-end-line.ts).
-  const endedEarly = useEarlyEndLine(auth.endedEarly, a.signOutEarly);
+  // What VoiceOver hears through announce, TalkBack hears from the SpokenLine on each branch (BL-2387).
+  const [spoken, speak] = useSpoken();
+  const endedEarly = useEarlyEndLine(auth.endedEarly, a.signOutEarly, speak);
   // Only a sign-out that happens on this page fades; a visit shows the page at once.
   const wasSignedIn = useRef(auth.signedIn);
   const signedOutHere = wasSignedIn.current && !auth.signedIn;
@@ -96,8 +99,8 @@ function AccountSettings() {
 
   // The wait is said once when it starts, for VoiceOver; the row keeps saying it on screen.
   useEffect(() => {
-    if (waitingToSignOut) announce(a.signOutWaiting);
-  }, [waitingToSignOut, a.signOutWaiting]);
+    if (waitingToSignOut) speak(a.signOutWaiting);
+  }, [waitingToSignOut, a.signOutWaiting, speak]);
 
   const say = (message: string | null, err: string | null = null) => {
     setNote(message);
@@ -111,6 +114,7 @@ function AccountSettings() {
     return (
       <ScrollView contentContainerStyle={scroll} contentInsetAdjustmentBehavior="automatic">
         <Stack.Screen options={{ title: a.title }} />
+        <SpokenLine spoken={spoken} testID="account.spoken" />
         <Animated.View key="signedOut" entering={signedOutHere ? PAGE_IN : undefined} style={{ gap: tokens.space[4] }}>
           {expired ? <ErrorLine message={authCopy.errors.session_expired} /> : null}
           {active ? <BookCover name={active.name} size="sm" animate={false} /> : null}
@@ -200,6 +204,8 @@ function AccountSettings() {
   return (
     <ScrollView contentContainerStyle={scroll} contentInsetAdjustmentBehavior="automatic">
       <Stack.Screen options={{ title: a.title }} />
+      {/* Second child on both branches, so a sign-out keeps the same node and does not read its last line again. */}
+      <SpokenLine spoken={spoken} testID="account.spoken" />
       <View style={{ gap: PAGE.gap }}>
         {/* The way in, on paper: the method's mark, how, and the address (shown here only, never logged). */}
         <View className="flex-row items-center px-1" style={{ gap: tokens.space[3] }}>
