@@ -722,7 +722,8 @@ describe('[NX-39-R37] a phase switch removes screens and reads, never a data rig
     expect(bodyIn(flag, 'parsePhotosFlag'), PIN).toBe("(raw ?? '').trim().toLowerCase() === 'on'");
     expect(statementsDeclaring(flag, 'BUILD_VALUE'), PIN).toEqual(['const BUILD_VALUE: boolean = parsePhotosFlag(process.env.EXPO_PUBLIC_PHOTOS);']);
     expect(statementsDeclaring(flag, 'testOverride'), PIN).toEqual(['let testOverride: boolean | null = null;']);
-    expect(bodyIn(flag, 'photosBuildEnabled'), PIN).toBe('testOverride ?? BUILD_VALUE');
+    // CR-273 ruling 3: the build value also needs scribe-photo's resizeStored (photoCapability), which can only turn it off.
+    expect(bodyIn(flag, 'photosBuildEnabled'), PIN).toBe('testOverride ?? photoCapability(BUILD_VALUE, nativePhoto)');
     expect(bodyIn(flag, 'photoSurfaces'), PIN).toBe('{ const on = input.build && !input.paused; return { start: on, lens: on, addActions: on }; }');
     // and nothing else in it touches the build value or the override: declared, set by setPhotosForTest, read once
     const flagCode = stripComments(readFileSync(join(SRC, 'lib', 'photos', 'flag.ts'), 'utf8'));

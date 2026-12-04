@@ -148,15 +148,18 @@ export function expoPhotoFiles(flag?: BackupFlag | null): PhotoFiles {
       try {
         const file = new File(photosDir(), path);
         if (flag.isExcludedFromBackup(file.uri) !== true) return false;
-        // Whole: a copy is stripJpeg's output, which ends at its one end-of-image marker, so a file cut short by a kill
-        // does not end with FF D9. Only the last two bytes and the header's segment heads are read: the sweep stays cheap.
+        // Whole: a copy is stripJpeg's output, which starts with its start-of-image marker (FF D8) and ends at its one
+        // end-of-image marker (FF D9), so a file cut short by a kill, or whose start was never written, fails one end
+        // (CR-273 ruling 5). Only both ends and the header's segment heads are read: the sweep stays cheap.
         const handle = file.open(FileMode.ReadOnly);
         try {
           const size = handle.size ?? 0;
           if (size < 4) return false;
+          handle.offset = 0;
+          const start = handle.readBytes(2);
           handle.offset = size - 2;
           const end = handle.readBytes(2);
-          return end[0] === 0xff && end[1] === 0xd9 && keep(frameSize(handle, size));
+          return start[0] === 0xff && start[1] === 0xd8 && end[0] === 0xff && end[1] === 0xd9 && keep(frameSize(handle, size));
         } finally {
           handle.close();
         }

@@ -4,13 +4,13 @@
  * rights (the sweep, Erase now, Erase everything) work with the switch off (NS-01-R19).
  */
 import * as Crypto from 'expo-crypto';
-import type { ScribePhotoNative } from '../../../modules/scribe-photo';
 import { captureState } from '../speech-gate';
 import { localSqlDb, notifyStoreChanged, uuidv7 } from '../store';
 import { createOrientationBaker } from './baker';
 import { entryMediaStore } from './entry-media';
 import { expoBakedFiles, expoPhotoFiles, expoPickedFiles, photoFilesOf, pickerDestination, storedPhotoFile, type BackupFlag } from './files';
 import { photosBuildEnabled } from './flag';
+import { nativePhoto } from './native-photo';
 import { sweepPhotos } from './housekeeping';
 import { PendingPhoto } from './pending';
 import { createPhotoPicker } from './picker';
@@ -24,20 +24,6 @@ let cached: PhotoDeps | null = null;
 let picked: PickedFiles | null = null;
 
 export const pickedFilesPort = (): PickedFiles => (picked ??= expoPickedFiles());
-
-/**
- * The native module (the picker and ImageIO), when this build has it. Loaded on first use, so a build or a test without
- * it is unaffected.
- */
-function nativePhoto(): ScribePhotoNative | null {
-  if (deviceState.native !== undefined) return deviceState.native;
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    return (require('../../../modules/scribe-photo') as typeof import('../../../modules/scribe-photo')).ScribePhoto;
-  } catch {
-    return null;
-  }
-}
 
 /**
  * ScribeFiles' backup flag (NS-37-R4), for the smaller copies. Null without the module (Expo Go, web, Android): then no
