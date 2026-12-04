@@ -6,7 +6,17 @@
  * Open for `seconds` from `openedAt`, or until the undo line has been spoken plus `seconds`, whichever is later. With
  * Switch Control on (`holdOpen`) it never expires; the parent moving on ends it. The toast closes at `closeDelayMs`
  * and the action checks `windowOpen`, so the button and the action expire together. Times are epoch milliseconds.
+ *
+ * The offered window (`createUndoWindow`, `offerUndo`) also keeps A MOTION MA-44 and CG-3 (BL-2338): its seconds start
+ * once the toast has finished materialising, its clock pauses while the app is in the background, and with VoiceOver
+ * on a line with no `announcementFinished` within 8 s counts as read at 8 s.
  */
+
+/** The toast's glass materialises over 0.25 s (A MOTION MA-44, `glass.styleS`); the stated seconds start after it (CG-3). */
+export const TOAST_MATERIALISE_MS = 250;
+
+/** With VoiceOver on, no `announcementFinished` for the undo line within 8 s of the show counts as read at 8 s (MA-44). */
+export const SPEECH_FALLBACK_MS = 8_000;
 
 /** When the window ends (epoch ms). */
 export function windowEndsAt(openedAt: number, seconds: number, speechDoneAt?: number): number {
@@ -65,7 +75,12 @@ export function createUndoTimer(
     w.speechDoneAt = at;
     arm();
   };
-  return { arm, stop, speechDone };
+  /** Holds the close timer without ending the window; `arm()` starts it again. */
+  const pause = () => {
+    if (handle !== null) ports.clearTimer(handle);
+    handle = null;
+  };
+  return { arm, stop, speechDone, pause };
 }
 
 /**
@@ -74,27 +89,63 @@ export function createUndoTimer(
  */
 export type UndoSeconds = number | null;
 
+export interface UndoWindowPorts extends UndoTimerPorts {
+  /** Calls `change(true)` when the app goes to the background and `change(false)` when it is back; returns the unsubscribe. */
+  onBackground?: (change: (inBackground: boolean) => void) => () => void;
+}
+
 /**
  * ONE offered Undo, and the single owner of "may Undo still run". The control and the action both read it: once it
  * closes (its seconds ran out, the parent moved on, or Undo ran) the Undo runs nothing, so no control that still looks
  * live can act late, and a double tap restores once.
+ *
+ * A timed window runs on the time the app was in front of the parent (A CG-3): its seconds start at the end of the
+ * toast's materialising, and time in the background does not count. `screenReader` is VoiceOver running (the caller's
+ * `useScreenReader()`): then the line counts as read at 8 s unless its `announcementFinished` came first (MA-44).
  */
-export function createUndoWindow(ports: UndoTimerPorts, o: { seconds: UndoSeconds; holdOpen?: boolean }, onExpire: () => void) {
+export function createUndoWindow(
+  ports: UndoWindowPorts,
+  o: { seconds: UndoSeconds; holdOpen?: boolean; screenReader?: boolean },
+  onExpire: () => void,
+) {
   let closed = false;
+  // The window's own clock: wall time less the time spent in the background.
+  let awayMs = 0;
+  let awaySince: number | null = null;
+  const away = () => awayMs + (awaySince === null ? 0 : ports.now() - awaySince);
+  const clock: UndoTimerPorts = { now: () => ports.now() - away(), setTimer: ports.setTimer, clearTimer: ports.clearTimer };
+  const shownAt = ports.now();
+  const fallbackAt = o.screenReader ? shownAt + SPEECH_FALLBACK_MS : undefined;
+  let unlisten: (() => void) | null = null;
   const timer =
     o.seconds === null
       ? null
-      : createUndoTimer(ports, { openedAt: ports.now(), holdOpen: o.holdOpen }, o.seconds, () => {
+      : createUndoTimer(clock, { openedAt: shownAt + TOAST_MATERIALISE_MS, speechDoneAt: fallbackAt, holdOpen: o.holdOpen }, o.seconds, () => {
           if (closed) return;
           closed = true;
+          unlisten?.();
           onExpire();
         });
+  if (timer && ports.onBackground) {
+    unlisten = ports.onBackground((inBackground) => {
+      if (closed) return;
+      if (inBackground && awaySince === null) {
+        awaySince = ports.now();
+        timer.pause();
+      } else if (!inBackground && awaySince !== null) {
+        awayMs += ports.now() - awaySince;
+        awaySince = null;
+        timer.arm();
+      }
+    });
+  }
   timer?.arm();
   /** True only for the call that closed it, so the caller knows its own control is still the one showing. */
   const close = (): boolean => {
     if (closed) return false;
     closed = true;
     timer?.stop();
+    unlisten?.();
     return true;
   };
   return {
@@ -103,14 +154,18 @@ export function createUndoWindow(ports: UndoTimerPorts, o: { seconds: UndoSecond
     use: (undo: () => void): boolean => (close() ? (undo(), true) : false),
     /** The parent moved on (Close, a swipe, a newer toast, leaving the screen): closes with nothing run. */
     moveOn: close,
-    /** The undo line finished being spoken at `at` (a window with no seconds has nothing to move). */
-    speechDone: (at: number) => timer?.speechDone(at),
+    /** The undo line finished being spoken at `at` (a window with no seconds has nothing to move). After the 8 s fallback it moves nothing. */
+    speechDone: (at: number) => {
+      const read = at - away();
+      if (fallbackAt !== undefined && read > fallbackAt) return;
+      timer?.speechDone(read);
+    },
   };
 }
 
 export type UndoWindow = ReturnType<typeof createUndoWindow>;
 
-export interface UndoOfferPorts extends UndoTimerPorts {
+export interface UndoOfferPorts extends UndoWindowPorts {
   /** Calls `done(at)` when the screen reader has finished speaking exactly `sentence`; returns the unsubscribe. */
   onSpoken: (sentence: string, done: (at: number) => void) => () => void;
 }
@@ -131,7 +186,7 @@ export interface UndoToastPort {
 export function offerUndo(
   ports: UndoOfferPorts,
   toast: UndoToastPort,
-  o: { message: string; label: string; testID?: string; seconds: UndoSeconds; holdOpen?: boolean; onUndo: () => void },
+  o: { message: string; label: string; testID?: string; seconds: UndoSeconds; holdOpen?: boolean; screenReader?: boolean; onUndo: () => void },
 ) {
   let unsubscribe: (() => void) | null = null;
   const stopListening = () => {

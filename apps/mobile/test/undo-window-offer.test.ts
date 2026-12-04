@@ -19,6 +19,7 @@ function rig() {
   let nextId = 1;
   const timers = new Map<number, { at: number; fn: () => void }>();
   const heard = new Map<string, ((at: number) => void)[]>();
+  const appState = new Set<(inBackground: boolean) => void>();
   const ports: UndoOfferPorts = {
     now: () => t,
     setTimer: (fn, ms) => {
@@ -30,6 +31,10 @@ function rig() {
     onSpoken: (sentence, done) => {
       heard.set(sentence, [...(heard.get(sentence) ?? []), done]);
       return () => heard.set(sentence, (heard.get(sentence) ?? []).filter((d) => d !== done));
+    },
+    onBackground: (change) => {
+      appState.add(change);
+      return () => void appState.delete(change);
     },
   };
   const store = createToastStore<Opts>();
@@ -47,21 +52,24 @@ function rig() {
   };
   /** VoiceOver finishes speaking `sentence` now. */
   const speak = (sentence: string) => (heard.get(sentence) ?? []).forEach((d) => d(t));
+  /** The app goes to the background (true) or comes back to the front (false) now. */
+  const background = (inBackground: boolean) => [...appState].forEach((f) => f(inBackground));
   let undone = 0;
-  const offer = (seconds: UndoSeconds, holdOpen = false) => offerUndo(ports, toast, { message: LINE, label: UNDO, seconds, holdOpen, onUndo: () => void undone++ });
+  const offer = (seconds: UndoSeconds, holdOpen = false, screenReader = false) =>
+    offerUndo(ports, toast, { message: LINE, label: UNDO, seconds, holdOpen, screenReader, onUndo: () => void undone++ });
   /** Press the Undo of the toast on screen now, as ui/toast.tsx does (its onPress, then its own hide). */
   const press = (o = store.get()?.options) => o?.action?.onPress();
-  return { ports, store, toast, at, speak, offer, press, undone: () => undone, timers };
+  return { ports, store, toast, at, speak, background, offer, press, undone: () => undone, timers, appState };
 }
 
 describe('the undo window, offered on the app toast', () => {
   it('[NS-01-R38b] the toast and its Undo leave in the same moment the window closes', () => {
     const r = rig();
     r.offer(10);
-    r.at(9_999);
+    r.at(10_249);
     expect(r.store.get()?.options.message).toBe(LINE);
     const stale = r.store.get()!.options; // a press already on its way when the window closes
-    r.at(10_000);
+    r.at(10_250);
     expect(r.store.get()).toBeNull();
     r.press(stale);
     expect(r.undone()).toBe(0);
@@ -105,8 +113,66 @@ describe('the undo window, offered on the app toast', () => {
     r.offer(10);
     r.at(5_000);
     r.speak('Letter kept for Asha.');
-    r.at(10_000);
+    r.at(10_250);
     expect(r.store.get()).toBeNull();
+  });
+
+  // BL-2338: the timed path, A MOTION MA-44 and CG-3. The glass materialises over 0.25 s (`glass.styleS`), so 10 stated
+  // seconds end at 10.25 s from the show.
+  it('[NS-01-R38a] the stated seconds start when the toast has finished materialising (A CG-3): 10 s end at 10.25 s', () => {
+    const r = rig();
+    r.offer(10);
+    r.at(10_249);
+    expect(r.store.get()?.options.message).toBe(LINE);
+    r.press();
+    expect(r.undone()).toBe(1);
+
+    const late = rig();
+    late.offer(10);
+    late.at(10_249);
+    expect(late.store.get()).not.toBeNull();
+    late.at(10_250);
+    expect(late.store.get()).toBeNull();
+  });
+
+  it('[NS-33-R15] the clock pauses while the app is in the background and resumes on return (A CG-3)', () => {
+    const r = rig();
+    r.offer(10);
+    r.at(4_000);
+    r.background(true);
+    r.at(64_000); // a minute away from the app
+    expect(r.store.get()?.options.message).toBe(LINE);
+    r.background(false);
+    r.at(70_249); // 4 s before, 6.25 s after: 10.25 s in front of the parent
+    expect(r.store.get()).not.toBeNull();
+    r.at(70_250);
+    expect(r.store.get()).toBeNull();
+    expect(r.appState.size).toBe(0); // the closed window no longer listens to the app's state
+  });
+
+  it('[NS-01-R38a] with VoiceOver on and no announcementFinished, the line counts as read at 8 s (A MA-44): closes at 18 s', () => {
+    const r = rig();
+    r.offer(10, false, true);
+    r.at(17_999);
+    expect(r.store.get()?.options.message).toBe(LINE);
+    r.at(18_000);
+    expect(r.store.get()).toBeNull();
+
+    const tooLate = rig(); // an event after the 8 s does not move the window again
+    tooLate.offer(10, false, true);
+    tooLate.at(9_000);
+    tooLate.speak(SPOKEN);
+    tooLate.at(18_000);
+    expect(tooLate.store.get()).toBeNull();
+
+    const inTime = rig(); // an event inside the 8 s still wins
+    inTime.offer(10, false, true);
+    inTime.at(2_400);
+    inTime.speak(SPOKEN);
+    inTime.at(12_399);
+    expect(inTime.store.get()).not.toBeNull();
+    inTime.at(12_400);
+    expect(inTime.store.get()).toBeNull();
   });
 
   it('[NS-01-R38c] Switch Control keeps Undo until the parent moves on', () => {
