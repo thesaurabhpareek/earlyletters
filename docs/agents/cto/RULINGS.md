@@ -1898,7 +1898,7 @@ Way back: revert the commit.
   4. #2407's body states the runtimeVersion and how far an over-the-air update can reach.
   5. A stored copy counts as a JPEG only when it starts with FF D8 and ends with FF D9.
   6. A take that opens while a resize is running may overlap that one decode. I accept that, with no native cancel. No resize starts during a take, and copy jobs run one at a time: no native call starts while one still runs, even one past its 20 s timeout.
-  7. The sweep's `ownerIdsOf` guard stays: a copy-shaped name that another live row owns is never judged as that row's copy. My working notes from the day did not carry this one; #2407's body and a review cite it, and I confirm it here, because keeping the guard only stops a wrong judgement.
+  7. The sweep's `ownerIdsOf` guard stays: a copy-shaped name that another live row owns is never judged as that row's copy. My working notes from the day did not carry this one, so I confirmed it on #2407 (comment 7426585507); keeping the guard only stops a wrong judgement.
   - The decoder definition: `photos/baker.ts` is no decoder on the capture path (NS-37-R2) as long as the capture path reaches it only by a dynamic import at Keep, pinned by a test (the baker pin).
   - Size: #2407 is accepted at 660 changed lines, 480 of them tests.
 - Why: smaller PRs keep each counted review readable. NS-37-R8 lets only the export read the stored copy, so the letter page shows its existing placeholder and swaps the copy in when it is made. Without ruling 3, Android and a development client built before 2a would draw a blank frame for every picture. Neither `apps/mobile/app.config.ts` nor `eas.json` sets `runtimeVersion`, `updates` or a channel, and `expo-updates` is not a dependency, so JavaScript ships only inside its own binary; a development client loading from Metro is the one way newer JavaScript meets an older binary, and ruling 3 covers it. A copy cut short by a kill does not end at FF D9, and FF D8 catches a file that was never a JPEG. A native call can't be cancelled, so ruling 6 bounds the overlap to one decode instead of promising none. The 480 test lines close #2407's own Review A.
@@ -1915,15 +1915,15 @@ Way back: revert the commit.
 - Door: two-way. Way back: a new ruling that makes a named disguise a must-fix.
 - Revisit when: a disguised migration reaches review, or a BL-2397 follow-up shows an honest spelling the lexer misses. Karma
 
-### CR-275 I merge auth, supabase/** and deletion PRs into develop under the gates; D-041's founder-merge line and D-104 item 1 no longer apply to those merges (4 Dec 2026, Karma via the stream 1 backlog session)
+### CR-275 I merge auth, supabase/** and deletion PRs into develop under the gates; D-041's approve-migration label and D-104 item 1 no longer gate those merges (4 Dec 2026, Karma via the stream 1 backlog session)
 - Verdict: RULED. Founder-only: no. Signed: Karma.
 - Question: Review A on #2423 (comment 7423773901, finding 7) reads D-041 as "this touches auth, so the founder merges". D-104 item 1 says the same for server code, `supabase/**`, auth, payments, migrations and release configuration. Who merges these into develop?
 - Tier and type: T1; clear.
 - Options considered: I merge them under the gates (chosen); the founder merges them, as D-041 and D-104 item 1 read.
-- Ruling: for merges into develop, D-041's founder-merge line and D-104 item 1 are replaced by D-132, D-168 and CR-73. I merge auth, `supabase/**` and deletion PRs into develop once the gates hold (CR-70, CR-73), including the security-lens review CR-73 requires for `supabase/**`. Applying a migration to a hosted project stays the founder's, a physical act queued in `docs/release/FOUNDER_QUEUE.md`.
+- Ruling: for merges into develop, D-041's founder "approve migration" label (which CR-73 already reads as the hosted apply, not a merge step) and D-104 item 1 are replaced by D-132, D-168 and CR-73. I merge auth, `supabase/**` and deletion PRs into develop once the gates hold (CR-70, CR-73), including the security-lens review CR-73 requires for `supabase/**`. Applying a migration to a hosted project stays the founder's, a physical act queued in `docs/release/FOUNDER_QUEUE.md`. This settles only who merges: a deletion or retention change inside such a PR still needs its exec read.
 - Why: D-132 (31 Oct) gave me merge decisions, naming database and auth among them. D-168 (22 Nov) said Karma merges every PR, and CR-73 cut the founder's list to acts only he can do. D-104 is still marked proposed, and its own 17 Oct update says D-107 replaced item 1. D-132 keeps the hosted apply with the founder. D-041's text was never amended, so reviews keep reading it.
 - Door: two-way. Way back: a new ruling, or the founder's own word, which supersedes this entry.
-- Revisit when: the founder says otherwise, or D-041 is amended to point here. Karma
+- Revisit when: the founder says otherwise, or a new D-### entry names D-041 and points here (D-041 itself is not edited, CR-176 item 2). Karma
 
 ### CR-276 Smaller calls of 4 Dec: the letters line, Android announce, a duplicate, three PRs that land as they are, and the merge-day rule (4 Dec 2026, Karma via the stream 1 backlog session)
 - Verdict: RULED (D-168). Founder-only: no. Signed: Karma.
