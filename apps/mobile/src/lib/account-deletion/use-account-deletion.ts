@@ -4,7 +4,9 @@
  * store, analytics and Plus state. Network only on the screen, never at launch.
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { analyticsIdsForDeletion, forgetAnalyticsIds, forgetAnalyticsIdsSome, withdrawAnalytics } from '@/lib/analytics';
+import {
+  analyticsIdsForDeletion, forgetAnalyticsIds, forgetAnalyticsIdsSome, stopAnalyticsForDeletion, withdrawAnalytics,
+} from '@/lib/analytics';
 import { authUserId } from '@/lib/auth/machine.logic';
 import { useAuth } from '@/lib/auth/session-provider';
 import { usePlan } from '@/lib/billing';
@@ -77,6 +79,7 @@ export function useAccountDeletion() {
   // between that render and this write. Writing the ref in render (#2258 at first) made React Compiler skip the whole hook
   // ("Cannot access refs during render", review A Should 1 on #2258), and a render React threw away left the ref ahead of
   // the committed session (review B Nit 2 on #2258).
+  // The only write to `live.current`: keep it in this layout effect (account-deletion-request-session.test.ts holds it here).
   const live = useRef<Session>(session);
   useLayoutEffect(() => {
     live.current = session;
@@ -84,7 +87,9 @@ export function useAccountDeletion() {
   // The state drawn for one session goes when it ends, the read's status and books included: on a Delete account page that
   // stays mounted through a sign-out and another account's sign-in, the other account saw the first account's deletion
   // date, its book lines and Cancel deletion until a read of its own went through, and for as long as it was offline
-  // (review B Must 1 on #2258). The new session's read draws its own.
+  // (review B Must 1 on #2258). The new session's read draws its own. So does the wait on a press: a press from the
+  // session that ended is not the new account's, and without this its Delete account page spun with its buttons disabled
+  // until that old press answered, for as long as a hung connection held it (review A Should 1 at bc716fdd on #2258).
   if (session.of !== userId) {
     setSession({ of: userId, n: session.n + 1 });
     setStatus(null);
@@ -92,9 +97,11 @@ export function useAccountDeletion() {
     setError(null);
     setCancelled(false);
     setOutcomeUnknown(false);
+    setBusy(false);
   }
-  // Every read and every Cancel deletion press takes the next number at its start, so a later one always holds a larger
-  // number. `lastRead` and `lastPress` are the newest of each.
+  // Every read and every press (Delete account or Cancel deletion) takes the next number at its start, so a later one
+  // always holds a larger number. `lastRead` and `lastPress` are the newest of each. Only the newest press ends `busy`,
+  // so a dropped answer from the session that ended never ends the new session's own press.
   const seq = useRef(0);
   const lastRead = useRef(0);
   const lastPress = useRef(0);
@@ -140,9 +147,33 @@ export function useAccountDeletion() {
     if (!client) return false;
     setBusy(true);
     setError(null);
+    // Stamped like a Cancel deletion press. A read that started before it says nothing about the request, so its status is
+    // dropped as refresh drops it for a press.
+    const pressed = stamp(live.current, seq);
+    lastPress.current = pressed.seq;
     const r = await requestDeletion(client, subscriptionNotice ? true : plan.details.status === 'none' ? false : null);
+    // An answer for a session that has ended is dropped: no status and no note. Without this, an answer that landed after
+    // a sign-out and another account's sign-in drew the first account's deletion date on the other account's page, and
+    // recordRequested (keyed on whoever is signed in at write time) wrote the first account's request into the note under
+    // the other account (review B Should 1 at bc716fdd on #2258). The consent copy already went with the sign-out
+    // (forgetSignOutLeftovers), so it is not cleared again: that could only remove the next account's own copy.
+    // Analytics is the phone's, not an account's: consent and the ids are device settings that no sign-out or sign-in
+    // changes. The request went through, so the opt-out takes effect at once (DELETION spec 2.6.1 step 7), whoever is
+    // signed in now, before the forget and without waiting on it: the forget needs a signed-in token and is refused
+    // once the session ended on its own, so before this the phone kept sending under the deleting account's id (review
+    // B Should 1 at caa16064 on #2307). Quietly: withdrawAnalytics would file a `withdraw` act under whoever is signed
+    // in now. The ids are still forgotten, as refresh finishes a pending forget whoever's read it is (a failed forget
+    // is kept and finished by a later read).
+    if (!sameSession(pressed, live.current)) {
+      if (lastPress.current === pressed.seq) setBusy(false);
+      if (r.ok) {
+        await stopAnalyticsForDeletion().catch(() => {});
+        await forgetAnalytics(client, ids, flags, 'account_deletion', uuidv7());
+      }
+      return false;
+    }
     if (!r.ok) {
-      setBusy(false);
+      if (lastPress.current === pressed.seq) setBusy(false);
       setError(r.reason);
       return false;
     }
@@ -155,9 +186,12 @@ export function useAccountDeletion() {
     // analytics-forget. No analytics event is sent for the deletion flow (PM3 IN-K3, R-K3; BL-2175).
     await withdrawAnalytics().catch(() => {});
     await forgetAnalytics(client, ids, flags, 'account_deletion', uuidv7());
-    setStatus({ state: 'scheduled', requestId: r.value.requestId, scheduledFor: r.value.scheduledFor });
-    setBusy(false);
-    return true;
+    // The steps above wait on the network, so the session can end while they run: the date is then the ended session's
+    // and is not drawn on the next one's page.
+    const still = sameSession(pressed, live.current);
+    if (still) setStatus({ state: 'scheduled', requestId: r.value.requestId, scheduledFor: r.value.scheduledFor });
+    if (lastPress.current === pressed.seq) setBusy(false);
+    return still;
   }, [client, subscriptionNotice, plan.details.status]);
 
   const cancel = useCallback(async (): Promise<boolean> => {

@@ -25,6 +25,7 @@ vi.mock('@/lib/analytics', () => ({
   analyticsIdsForDeletion: vi.fn(),
   forgetAnalyticsIds: vi.fn(),
   forgetAnalyticsIdsSome: vi.fn(),
+  stopAnalyticsForDeletion: () => Promise.resolve(),
   withdrawAnalytics: vi.fn(),
 }));
 vi.mock('@/lib/auth/machine.logic', () => ({ authUserId: (s: { userId?: string }) => s.userId ?? null }));
