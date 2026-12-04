@@ -230,11 +230,13 @@ export default function Review() {
   useUnlitRoom();
   const { draftId, entryId, stopped } = useLocalSearchParams<{ draftId?: string; entryId?: string; stopped?: string }>();
   // A letter whose words arrived later, opened from the letter page (see the header); null for every draft.
-  const [later] = useState<Draft | null>(() => (!draftId && entryId ? laterWordsDraft(getEntry(entryId), isOwnEntry) : null));
+  // Read once: the letter's stored signature goes to the From name from this same read (BL-2368), never a second one.
+  const [keptLetter] = useState(() => (!draftId && entryId ? getEntry(entryId) : null));
+  const [later] = useState<Draft | null>(() => laterWordsDraft(keptLetter, isOwnEntry));
   const [draft, setDraft] = useState<Draft | null>(() => (draftId ? getDraft(draftId) : later));
   const [childId, setChildId] = useState(draft?.childId ?? '');
   // NS-16 (BL-980): the From name, settable only on a draft before Keep; a kept letter shows its stored one.
-  const from = useFromName({ draftId: later ? null : (draftId ?? null), keptEntryId: later ? (entryId ?? null) : null });
+  const from = useFromName({ draftId: later ? null : (draftId ?? null), kept: later ? { signsAs: keptLetter?.authorSignsAs ?? null } : null });
   const child = childId ? getChild(childId) : null;
 
   const typed = draft?.typedText != null && draft.typedText.trim().length > 0;

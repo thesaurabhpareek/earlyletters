@@ -81,7 +81,7 @@ describe('[NS-16] Review reads the typed name fail-safe (review B note 3 on #217
     setSignAsOtherRemoteForTest(r.load);
     h.failing.add(SIGN_AS_DRAFT_SETTING);
     h.failing.add(SIGN_AS_RECENT_SETTING);
-    const run = renderHook(() => useFromName({ draftId: D1, keptEntryId: null })); // mutant: the unwrapped read throws here
+    const run = renderHook(() => useFromName({ draftId: D1, kept: null })); // mutant: the unwrapped read throws here
     expect(run.result.current.offered).toBe(true);
     expect(run.result.current.typed).toBe('');
     expect(run.result.current.recent).toEqual([]);
@@ -93,7 +93,7 @@ describe('[NS-16] Review reads the typed name fail-safe (review B note 3 on #217
   it('[NS-16] control: a store that can be read gives the name typed for this draft', () => {
     setSignAsOtherRemoteForTest(remote().load);
     h.settings.set(SIGN_AS_DRAFT_SETTING, serializeDraftName(D1, 'Nani'));
-    const run = renderHook(() => useFromName({ draftId: D1, keptEntryId: null }));
+    const run = renderHook(() => useFromName({ draftId: D1, kept: null }));
     expect(run.result.current.typed).toBe('Nani');
     expect(run.result.current.shown('Mama')).toBe('Nani');
     run.unmount();
@@ -104,7 +104,7 @@ describe('[NS-16][G-18] a pause that lands while Review is open applies at once'
   it('[NS-16][G-18] the pause landing hides the control, keeps the typed name, and what is drawn is what Keep writes', () => {
     const r = remote();
     setSignAsOtherRemoteForTest(r.load);
-    const run = renderHook(() => useFromName({ draftId: D1, keptEntryId: null }));
+    const run = renderHook(() => useFromName({ draftId: D1, kept: null }));
     expect(run.result.current.offered).toBe(true);
     run.result.current.setTyped('Nani');
     expect(run.result.current.typed).toBe('Nani');
@@ -130,7 +130,7 @@ describe('[NS-16][G-18] a pause that lands while Review is open applies at once'
   it('[NS-16] a refresh that does not change the pause draws nothing again', () => {
     const r = remote();
     setSignAsOtherRemoteForTest(r.load);
-    const run = renderHook(() => useFromName({ draftId: D1, keptEntryId: null }));
+    const run = renderHook(() => useFromName({ draftId: D1, kept: null }));
     const before = run.renders;
     r.land({ signAsOther: false, bookSearch: true });
     expect(run.renders).toBe(before);
@@ -140,7 +140,7 @@ describe('[NS-16][G-18] a pause that lands while Review is open applies at once'
   it('[NS-16] Review closing stops listening', () => {
     const r = remote();
     setSignAsOtherRemoteForTest(r.load);
-    const run = renderHook(() => useFromName({ draftId: D1, keptEntryId: null }));
+    const run = renderHook(() => useFromName({ draftId: D1, kept: null }));
     expect(r.subscribes).toBe(1);
     expect(r.listeners.size).toBe(1);
     run.unmount();
@@ -151,7 +151,7 @@ describe('[NS-16][G-18] a pause that lands while Review is open applies at once'
     const r = remote();
     setSignAsOtherRemoteForTest(r.load);
     setSignAsOtherForTest(false);
-    const run = renderHook(() => useFromName({ draftId: D1, keptEntryId: null }));
+    const run = renderHook(() => useFromName({ draftId: D1, kept: null }));
     r.land({ signAsOther: true });
     r.land({ signAsOther: false });
     expect(run.result.current.offered).toBe(false);
@@ -163,7 +163,7 @@ describe('[NS-16][G-18] a pause that lands while Review is open applies at once'
 
   it('[NS-16] fail-open: a reader with no subscribe, or one whose subscribe throws, still draws from the config it reads', () => {
     setSignAsOtherRemoteForTest(() => ({ getRemoteConfig: () => ({ killSwitches: { signAsOther: false } }) }));
-    const plain = renderHook(() => useFromName({ draftId: D1, keptEntryId: null }));
+    const plain = renderHook(() => useFromName({ draftId: D1, kept: null }));
     expect(plain.result.current.offered).toBe(true);
     plain.unmount();
 
@@ -173,7 +173,7 @@ describe('[NS-16][G-18] a pause that lands while Review is open applies at once'
         throw new Error('no remote yet');
       },
     }));
-    const throwing = renderHook(() => useFromName({ draftId: D1, keptEntryId: null }));
+    const throwing = renderHook(() => useFromName({ draftId: D1, kept: null }));
     expect(throwing.result.current.offered).toBe(false);
     expect(throwing.result.current.paused).toBe(true);
     throwing.unmount();

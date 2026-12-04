@@ -296,7 +296,9 @@ describe('[#53] the letter page and Review are wired this way', () => {
   });
 
   it('Review reads such a letter by entryId, and its one Keep step keeps it: the gate first, then keepReviewedWords, then countAfterSave', () => {
-    expect(review).toMatch(/laterWordsDraft\(getEntry\(entryId\), isOwnEntry\)/);
+    // BL-2368: one read of the letter, by entryId, feeds both the draft and the From name's stored signature.
+    expect(review).toMatch(/const \[keptLetter\] = useState\(\(\) => \(!draftId && entryId \? getEntry\(entryId\) : null\)\);/);
+    expect(review).toMatch(/laterWordsDraft\(keptLetter, isOwnEntry\)/);
     const save = between(review, 'const save = async', 'const keepRecordingOnly = async');
     const gate = save.indexOf('if (await keepNeedsPlus(finalText)) {');
     const write = save.indexOf('if (later) keepLaterLetter(draft.id, inBook);');
