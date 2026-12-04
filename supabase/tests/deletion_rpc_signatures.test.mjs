@@ -20,15 +20,26 @@
 //   caller cannot execute, and a trigger or a rule runs without any EXECUTE grant, so neither filter would be sound.
 //   Text is compared after sqlText(): comments removed, U& and E'' spellings decoded, identifiers unquoted, lower case.
 //   3. No caller: nothing but the two functions themselves names either of them as a whole word. ALLOWED_CALLERS.
-//   4. No identity rewrite: nothing writes a request.jwt setting: a set_config call in text that names request.jwt,
-//      a SET (or function SET clause) of a request.jwt name, or a set_config call whose setting name is not a plain
-//      string literal (a name built at run time). ALLOWED_JWT_WRITERS.
-//   5. No other writer: nothing but the two functions inserts into, updates, deletes from, merges into or truncates
-//      deletion_requests, except ALLOWED_WRITERS, each with who may execute it; a service_role entry fails if
-//      authenticated or anon can execute it.
+//   4. No identity rewrite: nothing writes a request.jwt setting: text that names request.jwt and set_config anywhere
+//      (a call, or set_config passed to format() as a value), a SET (or function SET clause) of a request.jwt name, or
+//      a set_config call whose setting name is not a plain string literal (a name built at run time).
+//      ALLOWED_JWT_WRITERS.
+//   5. No other writer: nothing but the two functions names deletion_requests as a whole word together with a write
+//      verb (insert, update, delete, merge, truncate, copy) anywhere in its text, in or out of a string, so a statement
+//      built by format() from 'deletion_requests' counts; trigger definitions are skipped (the function a trigger runs
+//      is swept itself). ALLOWED_WRITERS, each with who may execute it; a service_role entry fails if authenticated or
+//      anon can execute it.
+//   6. No caller of a service_role writer: those entries take a request or profile id from their caller, so nothing
+//      but those entries themselves names one of them. ALLOWED_WORKER_CALLERS.
+//   7. Every dynamic SQL site is listed: text that, with its strings blanked, holds EXECUTE (other than a trigger's
+//      EXECUTE FUNCTION or a GRANT's EXECUTE ON) or calls a function that runs query text (query_to_xml and the other
+//      xml exports, ts_stat, crosstab, dblink, a pg_cron schedule). Dynamic SQL can hide a call, a write and an
+//      identity rewrite at once, so each site is in DYNAMIC_SQL with why it cannot steer deletion and who may execute
+//      it.
 // Each allowlist entry fails once it is no longer found (stale), except an entry marked pending for an open PR.
 // Planted objects, made and rolled back in one transaction before the real checks, show that each detector finds
-// what it looks for, that a comment naming a function is not a call, and that an allowlist entry is accepted.
+// what it looks for, that a comment naming a function is not a call, that a string or a trigger definition holding
+// EXECUTE is not dynamic SQL, and that an allowlist entry is accepted.
 // Mutants this file was written to catch, each loaded as a scratch file after every real migration (PR body): X1 a
 // steerable cancel_account_deletion(p_profile uuid) in a second schema, granted and on the search_path; X1b the
 // same in a schema named authenticated (the catalog pin finds it in any schema; the resolution checks alone would
@@ -36,12 +47,18 @@
 // S1 public.cancel_account_deletion(p_profile uuid default null) that trusts the id; X2 and X2i a wrapper, SECURITY
 // DEFINER or INVOKER, that sets the claim and calls cancel_account_deletion; M3 and W2 a wrapper that sets the claim
 // and reaches it through a helper; M8 a trigger function; M2 a U& spelling of the name; M9 an INSTEAD rule on a
-// view; M10 a function that cancels any request by id without calling either function.
-// What this file does not see: a SET of a request.jwt name assembled from pieces inside dynamic SQL; a function that
-// calls a service_role writer in ALLOWED_WRITERS on a caller's behalf (it names neither deletion function and writes
-// no table itself); a zero-argument function that reads the account from somewhere other than the session (Review
-// B X3, request headers); grants and policies on deletion_requests itself, or a writable view over it (access_matrix
-// and grants.mjs pin those).
+// view; M10 a function that cancels any request by id without calling either function; N1, N1b, O1 and N6 an update
+// built by format() from the table name; N8b a wrapper that calls purge_due; N7 and N10 a claim rewrite and a call
+// built at run time, through EXECUTE and through query_to_xml; O3 set_config passed to format() as a value.
+// What this file does not see: what a listed DYNAMIC_SQL site does at run time (an entry is keyed by signature, so a
+// later body change to it is seen only if its own text trips another sweep); a function outside the list in check 7
+// that runs query text it is handed (for example one an extension added later); a write that reaches
+// deletion_requests under another name (an updatable view, a table that inherits from it, a foreign key's ON DELETE
+// action); a function SET clause whose value holds -- or /* (the clauses are read as one text, so it hides the clauses
+// after it); a request.jwt setting made at role or database level (pg_db_role_setting is not read); a change to
+// either function's own body that reads the account from somewhere other than the session (Review B X3, request
+// headers); grants and policies on deletion_requests itself, or a writable view over it (access_matrix and grants.mjs
+// pin those).
 // Fictional family "Asha" only (CLAUDE.md).
 import { createDb, users } from './harness.mjs';
 
@@ -51,8 +68,9 @@ await sys(`insert into auth.users values ('${MAMA}'),('${PAPA}')`);
 await publishPolicies();
 for (const u of [MAMA, PAPA]) await consent(u);
 
-// The signatures both functions have had since 20261005000000, the latest migration to define either at the time of
-// writing. A later file that re-creates either with the same signature keeps this green.
+// The signatures both functions have had since 20261002020000; 20261005000000 (:408 and :460) re-creates both with
+// the same ones. A later migration that re-creates either with the same signature keeps this green; one that changes
+// a signature fails the pin until this list is updated with it.
 const PINS = [
   { name: 'cancel_account_deletion', identity: '', full: '', types: '', nargs: 0, defaults: 0 },
   { name: 'request_account_deletion', identity: 'p_source text, p_had_active_subscription boolean',
@@ -87,12 +105,38 @@ const ALLOWED_WRITERS = [
   { what: 'public.ops_open_account_deletion(p_profile uuid, p_reason text, p_ticket text, p_skip_grace boolean)',
     reach: 'service_role', pending: '#2268', why: 'support opens an account deletion for someone else (BL-551)' },
 ];
+// The service_role entries above take a request or profile id from their caller, so a function the app can reach that
+// calls one acts on any account. What names one of them, other than the service_role entries themselves (reached only
+// by service_role, which the reach check holds). Empty on develop.
+const WORKERS = ALLOWED_WRITERS.filter((a) => a.reach === 'service_role');
+const ALLOWED_WORKER_CALLERS = [];
+// Every dynamic SQL site: text the sweeps cannot read, because the statement, a table, a setting or a function name
+// is built at run time (EXECUTE, or a function that runs query text). Each one hides a call, a write and an identity
+// change at once, so each is listed with why it cannot steer deletion; a new one fails until it is read and listed.
+// reach as in ALLOWED_WRITERS, plus 'none': neither authenticated nor anon may execute it (a trigger function, or one
+// only another function or service_role calls).
+const DYNAMIC_SQL = [
+  { what: 'public.backup_confirm(p_entry uuid, p_cipher_sha256 bytea)', reach: 'authenticated',
+    why: 'fixed text: reads one storage object\'s size for the caller\'s own entry, path bound by USING; EXECUTE only because storage.objects.metadata may be absent' },
+  { what: 'public.book_purge_held(p_child uuid)', reach: 'none',
+    why: 'fixed text: two read-only legal-hold checks on storage.objects, values bound by USING; EXECUTE only because the owner column differs by version' },
+  { what: 'public.held_drafts_note_gone()', reach: 'none',
+    why: 'trigger function, fixed text: select public.backup_forget_entry($1) with the deleted draft\'s id; EXECUTE only because that function may not exist yet' },
+  { what: 'public.ops_deletion_residue(p_uid uuid, p_phase text)', reach: 'service_role',
+    why: 'read-only select exists over schema, table and column names read from information_schema, quoted by %I, uid bound by USING' },
+  { what: 'public.ops_incident_scope(p_scope jsonb)', reach: 'service_role',
+    why: 'fixed inserts into pg_temp.incident_hits; the one format() argument is a fixed created_at condition or nothing; values bound by USING' },
+  { what: 'public.ops_replay_ledger(p_rows jsonb)', reach: 'service_role',
+    why: 'fixed text: delete from public.audio_blobs by entry id, bound by USING; EXECUTE only because that table may not exist yet' },
+  { what: 'public.ops_storage_owned_by(p_uid uuid, p_limit integer)', reach: 'service_role',
+    why: 'read-only select on storage.objects; format() picks one of three fixed owner conditions by which column exists; values bound by USING' },
+];
 
 // ── SQL text ────────────────────────────────────────────────────────────
 // Comments removed (line and nested block), U&"..." and U&'...' (with UESCAPE) and E'...' decoded, identifiers
 // unquoted, every string written back as a plain single-quoted literal (dollar-quoted ones too, content kept, so
 // dynamic SQL in a string still counts), all lower case.
-const isIdent = (c) => c !== undefined && /[A-Za-z0-9_$\u0080-￿]/.test(c);
+const isIdent = (c) => c !== undefined && /[A-Za-z0-9_$\u0080-\uffff]/.test(c);
 const quoted = (s) => `'${s.replace(/'/g, "''")}'`;
 const readQuoted = (src, i, q) => {
   let s = '';
@@ -159,7 +203,7 @@ const sqlText = (src) => {
     if (c === "'") { let s; [s, i] = readQuoted(src, i + 1, "'"); out += quoted(s); continue; }
     if (c === '"') { let s; [s, i] = readQuoted(src, i + 1, '"'); out += s; continue; }
     if (c === '$' && free) {
-      const tag = /^\$(?:[A-Za-z_\u0080-￿][\w\u0080-￿]*)?\$/.exec(src.slice(i));
+      const tag = /^\$(?:[A-Za-z_\u0080-\uffff][\w\u0080-\uffff]*)?\$/.exec(src.slice(i));
       if (tag) {
         const end = src.indexOf(tag[0], i + tag[0].length);
         out += quoted(src.slice(i + tag[0].length, end < 0 ? src.length : end));
@@ -214,21 +258,40 @@ const corpus = async () => (await sys(`
 const NAMES = /\b(cancel|request)_account_deletion\b/;
 const JWT = /\brequest\s*\.\s*jwt/;
 const SET_JWT = /\bset\s+(?:local\s+|session\s+)?request\s*\.\s*jwt/;
+const SET_CONFIG_WORD = /\bset_config\b/;
 const SET_CONFIG = /\bset_config\s*\(\s*/g;
 const LITERAL_FIRST = /^'(?:[^']|'')*'(?:\s*::\s*[a-z_]+)?\s*,/;
-const WRITES_DELETION_REQUESTS = new RegExp('\\b(?:update\\s+(?:only\\s+)?|insert\\s+into\\s+|delete\\s+from\\s+(?:only\\s+)?'
-  + '|merge\\s+into\\s+(?:only\\s+)?)(?:public\\s*\\.\\s*)?deletion_requests\\b|\\btruncate\\b[^;]*\\bdeletion_requests\\b');
+// A write is any text that names the table as a whole word and holds a write verb anywhere, in or out of a string,
+// so a statement assembled by format() ('update %I.%I ...', 'public', 'deletion_requests') counts too. A FOR UPDATE
+// row lock or an ON DELETE clause counts as well; nothing on develop that is not a writer has either beside the name.
+const DELETION_REQUESTS = /\bdeletion_requests\b/;
+const WRITE_VERB = /\b(?:insert|update|delete|merge|truncate|copy)\b/;
+// Dynamic SQL, read with every string blanked (a message or a literal holding these words is not a site): EXECUTE
+// other than a trigger's EXECUTE FUNCTION f(...) or a GRANT's EXECUTE ON, and every function that runs query text it
+// is handed (the xml exports, ts_stat, crosstab, dblink, a pg_cron schedule).
+const DYNAMIC = new RegExp('\\bexecute\\b(?!\\s+(?:on\\b|(?:function|procedure)\\s+[^\\s(]+\\s*\\())'
+  + '|\\b(?:query_to_xml(?:schema|_and_xmlschema)?|cursor_to_xml(?:schema)?|ts_stat|crosstab\\w*|dblink\\w*)\\s*\\('
+  + '|\\bcron\\s*\\.\\s*schedule\\w*\\s*\\(');
+const blankStrings = (text) => text.replace(/'(?:[^']|'')*'/g, "''");
+const workerName = (w) => /\.([^.(]+)\(/.exec(w.what)[1];
+const WORKER_NAMES = new RegExp(`\\b(?:${WORKERS.map(workerName).join('|')})\\b`);
 
 const callsEither = (r) => !SELF.includes(r.what) && NAMES.test(r.text);
 const writesJwt = (r) => {
   if (SET_JWT.test(r.text)) return true;
-  const calls = [...r.text.matchAll(SET_CONFIG)];
-  return calls.length > 0 && (JWT.test(r.text) || calls.some((m) => !LITERAL_FIRST.test(r.text.slice(m.index + m[0].length))));
+  if (SET_CONFIG_WORD.test(r.text) && JWT.test(r.text)) return true;
+  return [...r.text.matchAll(SET_CONFIG)].some((m) => !LITERAL_FIRST.test(r.text.slice(m.index + m[0].length)));
 };
-const writesDeletionRequests = (r) => !SELF.includes(r.what) && WRITES_DELETION_REQUESTS.test(r.text);
+// Trigger definitions are skipped: one on deletion_requests names the table and its event (AFTER UPDATE), and it
+// runs a function, which is swept itself.
+const writesDeletionRequests = (r) => !SELF.includes(r.what) && !r.what.startsWith('trigger ')
+  && DELETION_REQUESTS.test(r.text) && WRITE_VERB.test(r.text);
+const callsWorker = (r) => !WORKERS.some((w) => w.what === r.what) && WORKER_NAMES.test(r.text);
+const runsDynamicSql = (r) => DYNAMIC.test(blankStrings(r.text));
 const sweep = async () => {
   const rows = await corpus();
-  return { callers: rows.filter(callsEither), jwt: rows.filter(writesJwt), writers: rows.filter(writesDeletionRequests) };
+  return { callers: rows.filter(callsEither), jwt: rows.filter(writesJwt), writers: rows.filter(writesDeletionRequests),
+    workerCallers: rows.filter(callsWorker), dynamic: rows.filter(runsDynamicSql) };
 };
 // What a sweep found that no entry lists, and the entries (pending ones aside) it no longer finds.
 const against = (found, allowed) => {
@@ -276,8 +339,24 @@ try {
       update public.deletion_requests set status = 'cancelled', cancelled_at = now() where id = p_request $f$;
     create function public.harness_undo_cte(p_request uuid) returns void language plpgsql as $f$
       begin with gone as (delete from only "public"."deletion_requests" where id = p_request returning id) select from gone; end $f$;
+    create function public.harness_undo_format(p_request uuid) returns void language plpgsql security definer
+      set search_path = pg_catalog, public, pg_temp as $f$
+      begin execute format('update %I.%I set status = %L where id = $1', 'public', 'deletion_requests', 'cancelled') using p_request; end $f$;
+    create function public.harness_purge_for() returns void language plpgsql security definer
+      set search_path = pg_catalog, public, pg_temp as $f$
+      begin perform public.purge_due(now() + interval '40 days', 100); end $f$;
+    create function public.harness_xml() returns xml language sql security definer
+      set search_path = pg_catalog, public, pg_temp as $f$
+      select query_to_xml(format('select %I.%I()', 'public', 'cancel_' || 'account_deletion'), true, false, '') $f$;
+    create function public.harness_set_format(p_profile uuid) returns void language plpgsql as $f$
+      begin execute format('select %I(%L, %L, true)', 'set_config', 'request.jwt.claim.sub', p_profile); end $f$;
+    create function public.harness_not_dynamic() returns trigger language plpgsql as $f$
+      begin raise notice 'execute this, or query_to_xml(it)'; return new; end $f$;
+    create trigger harness_trigger_only after insert on public.deletion_requests
+      for each row execute function public.harness_not_dynamic();
     grant execute on function harness_steer.cancel_account_deletion(uuid), public.harness_cancel_for(uuid),
-      public.harness_cancel_atomic(uuid), public.harness_undo(uuid) to authenticated;`);
+      public.harness_cancel_atomic(uuid), public.harness_undo(uuid), public.harness_undo_format(uuid),
+      public.harness_purge_for(), public.harness_xml() to authenticated;`);
   const planted = await everyFunctionNamed('cancel_account_deletion');
   check('detector: a planted cancel_account_deletion(uuid) in a second schema is counted beside the public one',
     planted.length === unplanted + 1 && planted.some((r) => r.schema === 'harness_steer' && r.identity === 'p_profile uuid'));
@@ -291,12 +370,21 @@ try {
   check('detector: a body that names either function only in comments is not a caller',
     !callers.includes('public.harness_comment_only()'));
   const jwt = added(now.jwt, base.jwt);
-  check(`detector: planted request.jwt writers are found: set_config with a literal name and with a name passed in, a SET with quoted parts, a function SET clause, a rule (found ${jwt.join(', ')})`,
+  check(`detector: planted request.jwt writers are found: set_config with a literal name and with a name passed in, set_config named only as a format() argument, a SET with quoted parts, a function SET clause, a rule (found ${jwt.join(', ')})`,
     want(jwt, ['public.harness_cancel_invoker(p_profile uuid)', 'public.harness_set_name(p_name text, p_value text)',
-      'public.harness_set_statement()', 'SET clause of public.harness_set_clause()', 'rule harness_steer_insert on public.harness_steer_view']));
+      'public.harness_set_format(p_profile uuid)', 'public.harness_set_statement()', 'SET clause of public.harness_set_clause()',
+      'rule harness_steer_insert on public.harness_steer_view']));
   const writers = added(now.writers, base.writers);
-  check(`detector: planted deletion_requests writers are found: an update by id, a delete from only a quoted name in a CTE (found ${writers.join(', ')})`,
-    want(writers, ['public.harness_undo(p_request uuid)', 'public.harness_undo_cte(p_request uuid)']) && writers.length === 2);
+  check(`detector: planted deletion_requests writers are found: an update by id, a delete from only a quoted name in a CTE, an update built by format('%I.%I'); a trigger on the table is not one (found ${writers.join(', ')})`,
+    want(writers, ['public.harness_undo(p_request uuid)', 'public.harness_undo_cte(p_request uuid)', 'public.harness_undo_format(p_request uuid)'])
+    && writers.length === 3);
+  const workerCallers = added(now.workerCallers, base.workerCallers);
+  check(`detector: a planted function that calls purge_due is found as a caller of a service_role writer (found ${workerCallers.join(', ')})`,
+    JSON.stringify(workerCallers) === JSON.stringify(['public.harness_purge_for()']));
+  const dynamic = added(now.dynamic, base.dynamic);
+  check(`detector: planted dynamic SQL sites are found: EXECUTE format(), query_to_xml; a string holding those words and a trigger's EXECUTE FUNCTION are not (found ${dynamic.join(', ')})`,
+    want(dynamic, ['public.harness_undo_format(p_request uuid)', 'public.harness_xml()', 'public.harness_set_format(p_profile uuid)'])
+    && dynamic.length === 3);
   const listed = against(now.callers, [{ what: 'public.harness_cancel_for(p_profile uuid)' }, { what: 'public.harness_gone()' },
     { what: 'public.harness_soon()', pending: '#0' }]);
   check('detector: an allowlisted caller is accepted, an entry for a missing function is stale, a pending one is not',
@@ -381,5 +469,19 @@ const overreach = ALLOWED_WRITERS.flatMap((a) => found.writers.filter((r) => r.w
   .filter((r) => r.anon || (a.reach === 'service_role' && r.auth)).map((r) => `${r.what} (${[r.auth && 'authenticated', r.anon && 'anon'].filter(Boolean).join(', ')})`));
 check(`[BL-1162] each ALLOWED_WRITERS entry is executable only by whom it says: none by anon, none marked service_role by authenticated (found ${overreach.join(', ') || 'none'})`,
   overreach.length === 0);
+
+const workerCallers = against(found.workerCallers, ALLOWED_WORKER_CALLERS);
+check(`[BL-1162] nothing ${outside} calls a service_role writer (${WORKERS.map(workerName).join(', ')}) but those writers themselves (found ${workerCallers.unlisted.join(', ') || 'none'})`,
+  workerCallers.unlisted.length === 0);
+check(`allowlist: every ALLOWED_WORKER_CALLERS entry is still found (stale: ${workerCallers.stale.join(', ') || 'none'})`, workerCallers.stale.length === 0);
+
+const dynamic = against(found.dynamic, DYNAMIC_SQL);
+check(`[BL-1162] every dynamic SQL site ${outside} (EXECUTE, query_to_xml and the other functions that run query text) is listed in DYNAMIC_SQL with why it cannot steer deletion (found ${dynamic.unlisted.join(', ') || 'none'})`,
+  dynamic.unlisted.length === 0);
+check(`allowlist: every DYNAMIC_SQL entry is still found (stale: ${dynamic.stale.join(', ') || 'none'})`, dynamic.stale.length === 0);
+const dynamicReach = DYNAMIC_SQL.flatMap((a) => found.dynamic.filter((r) => r.what === a.what)
+  .filter((r) => r.anon || (a.reach !== 'authenticated' && r.auth)).map((r) => `${r.what} (${[r.auth && 'authenticated', r.anon && 'anon'].filter(Boolean).join(', ')})`));
+check(`[BL-1162] each DYNAMIC_SQL entry is executable only by whom it says: none by anon, only 'authenticated' entries by authenticated (found ${dynamicReach.join(', ') || 'none'})`,
+  dynamicReach.length === 0);
 
 done();
