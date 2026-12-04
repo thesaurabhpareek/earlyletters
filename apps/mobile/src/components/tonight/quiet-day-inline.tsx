@@ -6,7 +6,9 @@
  * count), and Undo beside it. It stays until Undo or until the person leaves Tonight. The mark it reports stores no
  * words; Tonight saves it (quiet-day.logic.ts newQuietMark). Its Undo is an undo window with no stated seconds
  * (NS-07-C5-6, A CG-9: T4 holds because the line has no timer); the window (lib/undo-window.ts) closes when the line
- * leaves, and runs Undo once, so a second tap during the swap back to the link restores nothing twice.
+ * leaves, and runs Undo once, so a second tap during the swap back to the link restores nothing twice. The Undo leaves
+ * with its window (NS-01-R38b, BL-2339): when the store refuses the delete (a left book), Tonight keeps the mark and
+ * the line, and the line stays without an Undo that could no longer do anything.
  *
  * Motion (Tonight passes it): the link fades out over exitMs and this line fades in over fadeMs from when the link
  * is half gone, with the `soft` haptic on the tap. Under Reduce Motion the same fades. Undo is a control: opaque
@@ -16,7 +18,7 @@
  * Status colours: none (D-110).
  */
 import { MoonIcon } from 'phosphor-react-native/src/icons/Moon';
-import { useEffect, useRef, type ComponentProps } from 'react';
+import { useEffect, useRef, useState, type ComponentProps } from 'react';
 import { View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { Button } from '@/components/ui/button';
@@ -26,8 +28,16 @@ import { copy } from '@/lib/copy';
 import { undoPorts } from '@/lib/undo-ports';
 import { createUndoWindow, type UndoWindow } from '@/lib/undo-window';
 
-export function QuietDayInline({ onUndo, entering }: { onUndo: () => void; entering?: ComponentProps<typeof Animated.View>['entering'] }) {
+export function QuietDayInline({ onUndo: undoMark, entering }: { onUndo: () => void; entering?: ComponentProps<typeof Animated.View>['entering'] }) {
   const { c } = useTheme();
+  // Drawn only while the window is open (NS-01-R38b). The window has no clock, so the one way it closes with the line
+  // still up is the first tap: use() closes it before it calls onUndo, and the control goes in the same render.
+  // Without this, a delete the store refused left a live-looking Undo whose every later tap did nothing.
+  const [undoOpen, setUndoOpen] = useState(true);
+  const onUndo = () => {
+    setUndoOpen(false);
+    undoMark();
+  };
   // Once per appearance: the line mounts when the mark is kept and unmounts on Undo or when Tonight loses focus.
   useEffect(() => {
     announce(copy.notMuch.savedToast);
@@ -46,7 +56,7 @@ export function QuietDayInline({ onUndo, entering }: { onUndo: () => void; enter
         <MoonIcon size={20} color={c.textMuted} weight="regular" />
       </View>
       <Text variant="callout">{copy.notMuch.savedToast}</Text>
-      <Button variant="quiet" size="sm" label={copy.notMuch.undo} onPress={() => void undo.current?.use(onUndo)} />
+      {undoOpen ? <Button variant="quiet" size="sm" label={copy.notMuch.undo} onPress={() => void undo.current?.use(onUndo)} /> : null}
     </Animated.View>
   );
 }
