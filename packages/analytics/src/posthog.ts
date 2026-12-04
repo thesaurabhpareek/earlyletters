@@ -9,7 +9,8 @@
  * 4.78.4 (MIT) and `@posthog/core` 1.55.3: option names, defaults, the
  * `before_send` event shape (`{uuid, event, properties, $set, $set_once,
  * timestamp}`), that `optOut()` does not clear the queue, and that `reset()`
- * keeps it. Re-verify when the SDK version changes (POSTHOG_SDK below).
+ * keeps it. The 20 Nov re-check at POSTHOG_SDK below covered only the items it
+ * lists. Re-verify when the SDK version changes.
  *
  * Lazy by design (TDD 01 3.11.1, A-NFR-002): the SDK is constructed only when
  * consent is granted, so before a yes no PostHog code runs and nothing can be
@@ -19,10 +20,9 @@ import { CRASH_REPORTING, errorTrackingOptions } from './crash';
 import type { AnalyticsProvider } from './provider';
 import { sanitizeOutgoing, type OutgoingEvent, type Violation } from './validate';
 
-/** The SDK version the options below were checked against. */
 /**
- * Re-verified 20 Nov 2026 against the published packages `posthog-react-native` 4.87.1 and `@posthog/core`
- * 1.69.2 (both MIT; optional native plugin `@posthog/react-native-plugin` 2.13.3, MIT): option names, the
+ * The SDK version last checked. Re-verified 20 Nov 2026 against the published packages `posthog-react-native`
+ * 4.87.1 and `@posthog/core` 1.69.2 (both MIT): option names, the
  * `errorTracking.autocapture` keys (`uncaughtExceptions`, `unhandledRejections`, `console`, `nativeCrashes`), the
  * `$exception_list` event shape and `persistence: 'memory' | 'file'`.
  */
@@ -163,7 +163,8 @@ export function createLazyPostHogAdapter(opts: LazyPostHogAdapterOptions): LazyP
 }
 
 /**
- * Required constructor options, checked against posthog-react-native 4.78.4.
+ * Required constructor options. Values and defaults were checked at posthog-react-native 4.78.4 (3 Oct 2026);
+ * the option names were re-checked at the POSTHOG_SDK version (20 Nov 2026).
  * CI (LEGAL-REQ-017) asserts these values. `buildPostHogOptions` spreads them
  * LAST so nothing can override them.
  */
@@ -194,7 +195,7 @@ export const REQUIRED_POSTHOG_OPTIONS = {
   sendFeatureFlagEvent: false,
   /** Default false. Surveys would render PostHog UI in the app. */
   disableSurveys: true,
-  /** Both default true and need the native plugin, which we do not install. Off regardless. */
+  /** Both default true and need a PostHog native module we do not install (FH-13). Off regardless. */
   capturePushNotificationSubscriptions: false,
   capturePushNotificationOpened: false,
   /** A new `$session_id` every launch. Default false. */

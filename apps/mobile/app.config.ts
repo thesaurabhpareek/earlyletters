@@ -21,8 +21,8 @@
  *   EXPO_PUBLIC_APP_ENV  development | preview | production. Set in eas.json
  *                        per profile and in .env.development for local runs.
  * Project values (EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
- * the staging project's URL and anon key for the `preview` alpha; later a Sentry
- * DSN or PostHog key) go in EAS environment variables, created by the founder in
+ * the staging project's URL and anon key for the `preview` alpha; later a
+ * PostHog key) go in EAS environment variables, created by the founder in
  * the EAS dashboard ("sensitive" visibility), never in this file, eas.json or a
  * committed .env file (docs/release/TESTFLIGHT.md step 9). The URL and anon key
  * are public by design (RLS is the authority); no service key ever ships.
