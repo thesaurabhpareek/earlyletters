@@ -27,6 +27,7 @@ import { decideGate } from './age-gate.logic';
 import { bookVisibleTo } from './auth/account-scope.logic';
 import { getAuthSnapshot } from './auth/auth-store';
 import { authUserId } from './auth/machine.logic';
+import { STUCK_AFTER_FAILURES } from './capture/let-it-go.logic';
 import { parsePutBack, parseView, type ReviewPatch, type ReviewSaved } from './capture/review-persist.logic';
 import type { SweepDraft, SweepEntry } from './capture/sweep.logic';
 import { MigrationError, migrate, sweepTakeoverKeys, userVersion, type MigrationResult } from './db/migrations';
@@ -1840,7 +1841,7 @@ export function beginDiscard(id: string): boolean {
 
 /**
  * A let-go draft's delete failed once more (NS-09-R15). Counts only; no id or count is logged. Emits nothing: no list
- * shows it yet (Storage, R6, is a separate row).
+ * shows it; Storage reads stuckLetGoIds when it opens (NS-09-R6).
  */
 export function noteDiscardFailure(id: string): number {
   return drafts.noteDiscardFailure(ctx(), id);
@@ -1849,6 +1850,14 @@ export function noteDiscardFailure(id: string): number {
 /** Failed deletes so far for a draft being let go; 0 when none or the draft is gone. Survives a restart. */
 export function discardFailures(id: string): number {
   return drafts.discardFailures(ctx(), id);
+}
+
+/**
+ * The let-go drafts Storage shows as one line with Remove now (NS-09-R6): still `discarding` after
+ * STUCK_AFTER_FAILURES failed deletes. Ids stay on the phone; the screen shows no list and no count.
+ */
+export function stuckLetGoIds(): string[] {
+  return drafts.stuckDiscardIds(ctx(), STUCK_AFTER_FAILURES);
 }
 
 /**

@@ -252,6 +252,18 @@ export function noteDiscardFailure(ctx: RepoContext, id: string): number {
   return n;
 }
 
+/**
+ * The let-go drafts whose delete has failed at least `atLeast` times (NS-09-R6): still marked `discarding`, with a
+ * failure count at or over it. Ids only, for Remove now to retry; Storage shows one line however many there are,
+ * never a list or a count. A count left for a row that is no longer `discarding` is not read as stuck.
+ */
+export function stuckDiscardIds(ctx: RepoContext, atLeast: number): string[] {
+  return ctx.db
+    .all<{ id: string }>("SELECT id FROM drafts WHERE state = 'discarding' ORDER BY created_at, id")
+    .map((r) => r.id)
+    .filter((id) => discardFailures(ctx, id) >= atLeast);
+}
+
 /** Let it go, step 3: removes a row already marked `discarding`, never any other. Its failure count goes with it. */
 export function finishDiscard({ db }: RepoContext, id: string): boolean {
   let done = false;

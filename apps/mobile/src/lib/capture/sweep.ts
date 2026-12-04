@@ -30,6 +30,7 @@ import {
   reattachOrphanAudio,
   rebaseAudioUri,
   reportOrphanAudio,
+  stuckLetGoIds,
 } from '../store';
 import { removeWholeFrameCopies } from './adts-file';
 import { purgeShelfAtLaunch } from './erase';
@@ -192,4 +193,19 @@ function finishLetGo(id: string): void {
     finishDiscard,
     onFailure: noteDiscardFailure,
   });
+}
+
+/**
+ * Remove now in Storage (NS-09-R6): one more try for each let-go that is stuck, through the same path the launch
+ * sweep takes (finishLetGo, so the same ownership guard and the same failure count), then nothing until the next
+ * press or launch. True when none is left stuck, so the line can go. Never throws into the screen: a store that
+ * cannot be read keeps the line, and the next launch sweep tries again anyway.
+ */
+export function removeStuckLetGoNow(): boolean {
+  try {
+    for (const id of stuckLetGoIds()) finishLetGo(id);
+    return stuckLetGoIds().length === 0;
+  } catch {
+    return false;
+  }
 }

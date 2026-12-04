@@ -19,14 +19,19 @@ import { getPackManifest } from '@/lib/remote';
 import { announce } from '@/lib/a11y';
 import { track } from '@/lib/analytics/track';
 import { languagesInUse, packsShownAsLanguages, SpeechRow } from '@/components/settings/speech-row';
+import { StuckLetGoLine } from '@/components/settings/stuck-let-go-line';
 import { speechSettingsCopy } from '@/lib/models/copy';
 import { useWordsTick } from '@/lib/transcription-queue/use-words';
 
 /**
  * Settings > Storage (founder decision 15): what is downloaded, how big, and
  * a way to remove it. Downloads in progress show their state with Stop and
- * Try again. Letters and recordings never appear here and are never touched
- * (they live in Documents, not in the packs folder).
+ * Try again. Letters and recordings are not listed here and nothing on this
+ * page removes one (they live in Documents, not in the packs folder), with one
+ * exception: a recording the person already let go whose delete keeps failing
+ * (NS-09-R6, BL-1446) shows as one line with Remove now, never a list or a
+ * count (components/settings/stuck-let-go-line.tsx). Remove now only finishes
+ * that let-go; it never touches a letter, a kept recording or any words.
  *
  * Reached from a Settings row (the coordinator adds it to settings/index.tsx).
  *
@@ -112,6 +117,8 @@ export default function Storage() {
           <SpeechRow key={lang} language={lang} />
         ))}
       </ListSection>
+
+      <StuckLetGoLine />
 
       {inFlight.length > 0 && (
         <ListSection title={t.inProgressTitle}>

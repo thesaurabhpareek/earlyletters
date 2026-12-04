@@ -21,6 +21,19 @@ export interface LetItGoSteps {
   onFailure?: (id: string) => void;
 }
 
+/**
+ * NS-09-R6 (`docs/product/prd/08-keeping-and-trust.md`): a let-go whose delete has failed this many times shows in
+ * Storage with Remove now. The count is the one NS-09-R15 keeps (`discard.failures.<draft id>`), one per failed try:
+ * the first try (Review or Listen) and each launch sweep after it, so 3 is the card's "failed on 3 launches" or
+ * sooner, never later. Below it the sweep is still expected to finish the job by itself, and nothing is shown.
+ */
+export const STUCK_AFTER_FAILURES = 3;
+
+/** Whether a let-go with this many failed deletes is shown in Storage (NS-09-R6). */
+export function isStuckLetGo(failures: number): boolean {
+  return failures >= STUCK_AFTER_FAILURES;
+}
+
 /** The file-system side of step 2: a file that is not there counts as removed; a real failure (permission, IO) throws. */
 export function deleteIfPresent(file: { exists: boolean; delete: () => void }): void {
   if (file.exists) file.delete();
