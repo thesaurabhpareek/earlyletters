@@ -1781,6 +1781,14 @@ features/reminders.en.ts#reminderCopy.neutral.evening.7.body,push,push notificat
 features/reminders.en.ts#reminderCopy.neutral.evening.7.title,push,push notification,packages/content/src/features/reminders.en.ts,en,A page for {weekday},20,,,,,,content,live on develop,content
 features/reminders.en.ts#reminderCopy.neutral.typedDay.body,push,push notification,packages/content/src/features/reminders.en.ts,en,Tap to see the words you added for today.,41,,,,,,content,live on develop,content
 features/reminders.en.ts#reminderCopy.neutral.typedDay.title,push,push notification,packages/content/src/features/reminders.en.ts,en,A day you wanted to remember,28,,,,,,content,live on develop,content
+features/reminders.en.ts#reminderCopy.neutral.typedDayLines.0.body,push,push notification,packages/content/src/features/reminders.en.ts,en,Anything you'd like to say about it?,36,,,,,,content,live on develop,content
+features/reminders.en.ts#reminderCopy.neutral.typedDayLines.0.title,push,push notification,packages/content/src/features/reminders.en.ts,en,A day you added,15,,,,,,content,live on develop,content
+features/reminders.en.ts#reminderCopy.neutral.typedDayLines.1.body,push,push notification,packages/content/src/features/reminders.en.ts,en,Talk or type a line about it.,29,,,,,,content,live on develop,content
+features/reminders.en.ts#reminderCopy.neutral.typedDayLines.1.title,push,push notification,packages/content/src/features/reminders.en.ts,en,How's the day going?,20,,,,,,content,live on develop,content
+features/reminders.en.ts#reminderCopy.neutral.typedDayLines.2.body,push,push notification,packages/content/src/features/reminders.en.ts,en,One thing about the day is enough.,34,,,,,,content,live on develop,content
+features/reminders.en.ts#reminderCopy.neutral.typedDayLines.2.title,push,push notification,packages/content/src/features/reminders.en.ts,en,Anything for the book?,22,,,,,,content,live on develop,content
+features/reminders.en.ts#reminderCopy.neutral.typedDayLines.3.body,push,push notification,packages/content/src/features/reminders.en.ts,en,"Say it or type it, whenever suits you.",38,,,,,,content,live on develop,content
+features/reminders.en.ts#reminderCopy.neutral.typedDayLines.3.title,push,push notification,packages/content/src/features/reminders.en.ts,en,A word about the day?,21,,,,,,content,live on develop,content
 features/reminders.en.ts#reminderCopy.together.monthTitle,push,push notification,packages/content/src/features/reminders.en.ts,en,A new month begins,18,,,,,,content,live on develop,content
 features/reminders.en.ts#reminderCopy.together.monthBodyNames,push,push notification,packages/content/src/features/reminders.en.ts,en,A new month is open for {child}.,32,,,,,,content,live on develop,content
 features/reminders.en.ts#reminderCopy.together.monthBodyNeutral,push,push notification,packages/content/src/features/reminders.en.ts,en,A new month is open in each book.,33,,,,,,content,live on develop,content
