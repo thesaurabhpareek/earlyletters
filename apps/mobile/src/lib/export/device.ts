@@ -169,12 +169,15 @@ function orphanRecordings(): SnapshotOrphan[] {
   } catch {
     return [];
   }
-  const byName = new Map<string, string>();
+  // listRecordingFiles gives the whole listing or throws (capture/recordings.ts), so a listing is never half read.
+  let files: { uri: string }[];
   try {
-    for (const f of listRecordingFiles()) byName.set(fileNameOf(f.uri), f.uri);
+    files = listRecordingFiles();
   } catch {
-    byName.clear(); // half a listing could name the wrong folder's file: none
+    files = [];
   }
+  const byName = new Map<string, string>();
+  for (const f of files) byName.set(fileNameOf(f.uri), f.uri);
   return rows.map((o) => {
     const at = byName.get(o.fileName);
     const uri = at !== undefined && fileNameOf(at) === o.fileName ? at : null;
