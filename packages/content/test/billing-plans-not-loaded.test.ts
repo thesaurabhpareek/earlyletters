@@ -24,8 +24,8 @@ describe('BL-430 Plus plans that did not load', () => {
     expect(group.title).not.toBe(billingCopy.gate.unavailable);
   });
 
-  it('names the App Store and says reading, playing and export stay open (D-082)', () => {
-    expect(group.body).toContain('App Store');
+  it('names no cause it cannot know, and says reading, playing and export stay open (D-082)', () => {
+    expect(group.body).not.toMatch(/reach|network|offline|connect|App Store|server/i);
     expect(group.body).toMatch(/read, play and export/);
   });
 

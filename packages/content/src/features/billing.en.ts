@@ -118,8 +118,8 @@ export const billingCopy = {
 
   // PROPOSED (FU-4b, BL-430): words wait for exec approval
   /**
-   * The Plus plans (the App Store products) did not load: the phone could not reach the App Store, so Apple's plan
-   * buttons have nothing to show. Its own state with a retry, distinct from `gate.unavailable` (not offered on this
+   * The Plus plans (the App Store products) did not load, so Apple's plan buttons have nothing to show. The phone
+   * cannot always tell why (no network, an empty product list, a StoreKit error), so the words name no cause. Its own state with a retry, distinct from `gate.unavailable` (not offered on this
    * device) and from `plan.restoreFailed` (a registered disclosure line that keeps its own words). Nothing the person
    * kept changes, and reading, playing and export are never gated (D-082), so the body says that and no more. No price,
    * no "free trial", no count (D-083). The retry button is the app's one Try again label, read from
@@ -127,7 +127,7 @@ export const billingCopy = {
    */
   plansNotLoaded: {
     title: "The Plus plans didn't load",
-    body: "This phone couldn't reach the App Store, and every letter you kept is still yours to read, play and export.",
+    body: "Every letter you kept is still yours to read, play and export.",
     retryButton: en.common.tryAgainButton,
   },
 
