@@ -177,7 +177,7 @@ import { speechAskFor, speechDownloadChoice } from '@/lib/models/speech-consent'
 import { formatBytes } from '@/lib/packs/copy';
 import { cleanSpoken, spokenEditLevel } from '@/lib/transcription-queue/clean';
 import { useSpeechDownload, useWordsJob } from '@/lib/transcription-queue/use-words';
-import { announce, useIsAccessibilitySize, useScreenReader, useTheme } from '@/lib/a11y';
+import { ANNOUNCE_SETTLE_MS, announce, announceAfter, useIsAccessibilitySize, useScreenReader, useTheme } from '@/lib/a11y';
 import { footerPlacement } from '@/lib/review-layout.logic';
 import { countRowText, foldApplies, foldedControlsShow, foldHint, foldIsOpen, foldToggledTo, keepLine, keepLinesShow, markCardTiming, type KeepLineKind } from '@/lib/review-fold.logic';
 
@@ -805,10 +805,11 @@ export default function Review() {
   }, [draft?.id]);
 
   // BL-926: a Let it go the phone would not finish is said aloud once for this recording (iOS VoiceOver ignores live regions).
+  // BL-138 (NS-09-R4b): said after the confirm has closed, never on mount; leaving Review first drops it unsaid.
   useEffect(() => {
     if (!letGoPending || letGoTold.current === draft?.id) return;
     letGoTold.current = draft?.id ?? null;
-    announce(fill(r.letGoPending, { app: brand.name }));
+    return announceAfter(fill(r.letGoPending, { app: brand.name }), ANNOUNCE_SETTLE_MS);
   }, [letGoPending, draft?.id, r.letGoPending]);
 
   const dismissFirstNote = () => {

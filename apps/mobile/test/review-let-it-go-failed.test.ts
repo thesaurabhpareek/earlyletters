@@ -77,7 +77,7 @@ describe('[BL-926] a failed Let it go is not silent', () => {
   });
 
   it('tells VoiceOver once per recording on this visit', () => {
-    expect(screen).toMatch(/useEffect\(\(\) => \{\s*if \(!letGoPending \|\| letGoTold\.current === draft\?\.id\) return;\s*letGoTold\.current = draft\?\.id \?\? null;\s*announce\(fill\(r\.letGoPending, \{ app: brand\.name \}\)\);/);
+    expect(screen).toMatch(/useEffect\(\(\) => \{\s*if \(!letGoPending \|\| letGoTold\.current === draft\?\.id\) return;\s*letGoTold\.current = draft\?\.id \?\? null;\s*return announceAfter\(fill\(r\.letGoPending, \{ app: brand\.name \}\), ANNOUNCE_SETTLE_MS\);\s*\}, \[letGoPending, draft\?\.id, r\.letGoPending\]\);/);
   });
 });
 
@@ -108,7 +108,7 @@ describe('[NS-09-R4a] Let it go in Review with a delete that fails: the line, on
     // toast, second line or second announcement repeats them.
     const reads = words(/\.letGoPending\b(?!")/g);
     expect(count('{fill(r.letGoPending, { app: brand.name })}')).toBe(1);
-    expect(count('announce(fill(r.letGoPending, { app: brand.name }));')).toBe(1);
+    expect(count('announceAfter(fill(r.letGoPending, { app: brand.name }), ANNOUNCE_SETTLE_MS);')).toBe(1);
     expect(count(', r.letGoPending]);')).toBe(1);
     expect(reads).toBe(3);
     expect(c).not.toMatch(/\[\s*['"`]letGoPending['"`]\s*\]/);

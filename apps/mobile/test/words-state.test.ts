@@ -338,7 +338,8 @@ describe('Review uses the card (source)', () => {
     expect(status).toMatch(/title\.current = card\.title;/);
     expect(status).toMatch(/\(\) => \(\) => \{\s*if \(first\.current\) clearTimeout\(first\.current\);\s*\}/);
     expect(status).toMatch(/if \(before\.state !== now\.state\) \{\s*if \(first\.current\) clearTimeout\(first\.current\);\s*first\.current = null;\s*announce\(card\.title\);\s*\} else if \(!before\.later && now\.later\) announce\(card\.body \?\? card\.title\);/);
-    expect(review).toMatch(/import \{ announce, useIsAccessibilitySize, useScreenReader, useTheme \} from '@\/lib\/a11y';/);
+    // Review takes announce from lib/a11y (other names in the same import, such as BL-138's announceAfter, are free).
+    expect(review).toMatch(/import \{[^}]*\bannounce,[^}]*\} from '@\/lib\/a11y';/);
   });
 
   it('Review is an unlit room (5.8 rows 4 and 4a)', () => {

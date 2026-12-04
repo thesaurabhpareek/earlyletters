@@ -3,6 +3,7 @@
  * reading AccessibilityInfo directly, so iOS, Android and web behave the same way.
  *
  *   announce()               speak a short status (iOS VoiceOver); Android uses live regions
+ *   announceAfter()          the same, once, after a wait (a closing sheet settles first); returns a cancel
  *   useFocusOnMount()        move screen-reader focus to a heading or sheet title once
  *   isAccessibilitySize()    Dynamic Type at AX1 or above (UIContentSizeCategory.isAccessibilityCategory)
  *   useIsAccessibilitySize() the same, live; drives row stacking in components
@@ -19,9 +20,9 @@ import { e2eWebSeam } from '@/dev/e2e-web-seam-load';
 import { getAudioMode } from '@/lib/audio-mode';
 import { createGatedAnnounce } from '@/lib/speech-gate';
 
-import { isAccessibilitySize, isLargeText } from './a11y.logic';
+import { announceLater, isAccessibilitySize, isLargeText } from './a11y.logic';
 
-export { FONT_SCALE, isAccessibilitySize, isLargeText } from './a11y.logic';
+export { ANNOUNCE_SETTLE_MS, FONT_SCALE, isAccessibilitySize, isLargeText } from './a11y.logic';
 
 export function useFontScale(): number {
   const real = useWindowDimensions().fontScale || 1;
@@ -57,6 +58,14 @@ export function useIsLargeText(): boolean {
 export function announce(message: string, opts: { queue?: boolean } = {}): void {
   if (!message || Platform.OS === 'android') return;
   gated(message, opts);
+}
+
+/**
+ * Say a status once, `delayMs` from now (NS-09-R4b): announce() after a wait, for a status that follows a sheet or
+ * alert closing. `announceFn` is there so a test can pass a fake. Returns a cancel function for an effect's cleanup.
+ */
+export function announceAfter(text: string, delayMs: number, announceFn: (message: string) => void = announce): () => void {
+  return announceLater(text, delayMs, announceFn);
 }
 
 /** react-native-web has announceForAccessibility only; never throw from a status message. */

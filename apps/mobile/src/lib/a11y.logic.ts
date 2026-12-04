@@ -21,3 +21,19 @@ export function isAccessibilitySize(fontScale: number): boolean {
 export function isLargeText(fontScale: number): boolean {
   return fontScale >= FONT_SCALE.xxxLarge - 0.001;
 }
+
+/**
+ * How long a spoken status waits for a closing sheet or alert to settle, so VoiceOver does not cut it off with its own
+ * focus move (the same wait useFocusOnMount uses).
+ */
+export const ANNOUNCE_SETTLE_MS = 350;
+
+/**
+ * Say `text` once, `delayMs` from now, through `announceFn` (NS-09-R4b). Nothing is said at once. Returns a cancel
+ * function, so a screen's effect can drop a status that has not been said yet when it goes away. a11y.ts wraps this
+ * as announceAfter, whose default `announceFn` is announce().
+ */
+export function announceLater(text: string, delayMs: number, announceFn: (message: string) => void): () => void {
+  const id = setTimeout(() => announceFn(text), delayMs);
+  return () => clearTimeout(id);
+}
