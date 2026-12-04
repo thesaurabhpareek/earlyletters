@@ -10,7 +10,7 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { checkRank } from "./rank-check.mjs";
-import { ROOT, loadRoster, ownerMap, externalOwners, parseBacklog, readText, STATUS_VALUES } from "./lib.mjs";
+import { ROOT, loadRoster, ownerMap, externalOwners, parseBacklog, readText, STATUS_VALUES, eligibility } from "./lib.mjs";
 import { lintCharters, missingScriptCitations } from "./charter-lint.mjs";
 
 const CLAUDE_MODELS = new Set(["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-4-5-20251001"]);
@@ -59,9 +59,12 @@ export function checkStatuses(tasks, baseline = STATUS_BASELINE) {
       continue;
     }
     // Up to three words before any parenthesis or punctuation: "decided", "next", "in review".
-    const word = t.statusText.match(/^[^(,.;:]*/)[0].trim().split(/\s+/).slice(0, 3).join(" ").toLowerCase() || "(empty)";
-    if (fix) warnings.push(`${where}: status "${echo(word, WORD_MAX)}" is not a listed status value (baselined, BL-2277); the backlog owner changes it to ${fix}`);
-    else errors.push(`${where}: status "${echo(word, WORD_MAX)}" is not a listed status value; start the Status line with one of: ${STATUS_VALUES.join(", ")} (docs/BACKLOG.md header, ADR 0011)`);
+    // Escaped before it is lower-cased, so a lookalike such as the Kelvin sign in "bloc\u212aed"
+    // shows as its escape, not as the ASCII letter toLowerCase turns it into.
+    const raw = t.statusText.match(/^[^(,.;:]*/)[0].trim().split(/\s+/).slice(0, 3).join(" ");
+    const word = echo(raw, WORD_MAX).toLowerCase() || "(empty)";
+    if (fix) warnings.push(`${where}: status "${word}" is not a listed status value (baselined, BL-2277); the backlog owner changes it to ${fix}`);
+    else errors.push(`${where}: status "${word}" is not a listed status value; start the Status line with one of: ${STATUS_VALUES.join(", ")} (docs/BACKLOG.md header, ADR 0011)`);
   }
   for (const id of baseline.keys()) {
     if (!ids.has(id)) warnings.push(`backlog ${id}: baseline entry no longer needed, the row is not in docs/BACKLOG.md; delete it from STATUS_BASELINE in scripts/agents/check.mjs`);
@@ -76,38 +79,80 @@ const CONSEQUENCE = {
   done: "which does not count it done, so rows that depend on it stay blocked",
 };
 
+// What the dispatcher does with each listed value, asked of lib.mjs eligibility() itself rather
+// than restated here: RUNS holds the values it ever starts (a row with that status, no blockers
+// and no open dependencies is eligible), COUNTS_DONE the values that satisfy a dependent's
+// "Depends on". Today these are { ready, blocked } and { done }; lib.test.mjs pins that.
+const asTask = (value, extra = {}) => ({ id: "BL-0", mode: "agent", status: value.split(" ")[0], blockers: [], dependsOn: [], ...extra });
+export const RUNS = new Set(STATUS_VALUES.filter((v) => eligibility(asTask(v), new Map()).ok));
+export const COUNTS_DONE = new Set(STATUS_VALUES.filter((v) => eligibility(asTask("ready", { dependsOn: ["BL-1"] }), new Map([["BL-1", asTask(v)]])).ok));
+
+// Trailing text that means nothing: separators, whitespace, markdown markup and invisible
+// characters (controls, zero-width and bidi marks, variation selectors). Only a value followed by
+// nothing else gets the exact rewrite; "ready?", "done!" or a cross mark after "done" do not.
+const NOISE = String.raw`[\s,;:./\-*_` + "`" + String.raw`~\p{Cc}\p{Default_Ignorable_Code_Point}]`;
+const ONLY_NOISE = new RegExp(`^${NOISE}*$`, "u");
+const NOISE_ENDS = new RegExp(`^${NOISE}+|${NOISE}+$`, "gu");
+const BLOCKED_HINT = 'write "blocked (BL-n)" with the ids of the rows it waits on';
+
 /**
- * What to write instead of a misread listed value. Only a value with nothing meaningful after it
- * ("done;", "ready,", a zero-width space) gets an exact rewrite. Text after the value may say the
- * row waits on something ("ready, once X", "done, once PR #1 merges"); folding it into "ready (once
- * X)" would have the dispatcher run the row now, or count it done, so the hint names the choice
- * instead. "blocked" always needs its ids in a parenthesis: a bare "blocked" has no blockers, so
- * the dispatcher runs it at once (lib.mjs eligibility).
+ * What to write instead of a misread listed value. Agents apply a "write ..." hint as written, so
+ * no option may make the row run earlier, or count as done, than the value its author wrote:
+ * - a value the dispatcher never runs (needs-decision, in-review, deferred, ...): that value, with
+ *   any text after it moved into a parenthesis, which the dispatcher ignores for such a value;
+ * - "ready": "ready" if it is ready now, or "blocked (BL-n)" naming the rows it waits on;
+ * - "done": "done" if it is finished now, or "in-review (<rest>)" if it waits on a merge or
+ *   review; never "blocked", which would run a finished row again once its blockers are done;
+ * - "blocked": always "blocked (BL-n)", since a bare "blocked" has no blockers and runs at once.
+ * The dispatcher reads "partly" for "partly done", so that value never reaches here.
  */
 function hint(statusText, value) {
-  if (value === "blocked") return 'write "blocked (BL-n)" with the ids of the rows it waits on';
+  if (value === "blocked") return BLOCKED_HINT;
   const m = statusText.match(new RegExp(`^\\s*${value.replace(/ /g, "\\s+")}`, "i"));
   const rest = statusText.slice(m ? m[0].length : 0);
-  if (!/[\p{L}\p{N}]/u.test(rest)) return `write "${value}"`;
-  return `write "${value}" if the row really is ${value} now, or "blocked (BL-n)" if it waits on something`;
+  if (ONLY_NOISE.test(rest)) return `write "${value}"`;
+  const core = rest.replace(NOISE_ENDS, "");
+  // "done, (PR #9)" becomes "in-review (PR #9)", not "in-review ((PR #9))".
+  const inner = /^\([^()]*\S[^()]*\)$/.test(core) ? core.slice(1, -1).trim() : core;
+  const shown = echo(inner, REST_MAX);
+  if (value === "ready") return `write "ready" if the row really is ready now, or "blocked (BL-n)" with the ids of the rows it waits on if it waits on other rows`;
+  if (value === "done") return `write "done" if the row is finished now, or "in-review (${shown})" if it waits on a merge or review`;
+  if (!RUNS.has(value) && !COUNTS_DONE.has(value)) return `write "${value} (${shown})"`;
+  // A value the dispatcher runs or counts done that no case above names: offer only the author's own.
+  return `write "${value}" if the row really is ${value} now`;
 }
 
-// Longest backlog text a message echoes (echo), and the shorter cap for a word the message names
-// (what the dispatcher reads, or an unlisted status's first words), a few characters on any real row.
+// Longest backlog text a message echoes (echo), the shorter cap for a word the message names
+// (what the dispatcher reads, or an unlisted status's first words), a few characters on any real
+// row, and the cap for the text a hint moves into a parenthesis.
 const ECHO_MAX = 120;
 const WORD_MAX = 40;
+const REST_MAX = 80;
 
-/** Backlog text as a message shows it: printable ASCII only (visible), cut to `max` with "...". */
+/**
+ * Backlog text as a message shows it: printable ASCII only (visible), cut to `max` with "...".
+ * The cut is made between whole escapes, never inside "\u2069" or "\"".
+ */
 function echo(s, max = ECHO_MAX) {
-  const out = visible(String(s).slice(0, max + 1)); // bounded work on a huge line
-  if (out.length <= max && String(s).length <= max) return out;
-  // Never end on half of a \u escape.
-  return `${out.slice(0, max - 3).replace(/\\(u[0-9a-f]{0,3})?$/, "")}...`;
+  const str = String(s);
+  const whole = visible(str.slice(0, max + 1)); // bounded work on a huge line
+  if (whole.length <= max && str.length <= max) return whole;
+  let out = "";
+  for (const c of str.slice(0, max)) {
+    const part = visible(c);
+    if (out.length + part.length > max - 3) break;
+    out += part;
+  }
+  return `${out}...`;
 }
 
-/** Shows characters outside printable ASCII, such as a zero-width space, as \u escapes. */
+/**
+ * Shows characters outside printable ASCII, such as a zero-width space, as \u escapes, and a
+ * double quote or backslash as \" or \\, so backlog text can neither close the quotes a message
+ * puts around it (and forge a `write "done"`) nor pass a typed "\u202e" off as an escape.
+ */
 function visible(s) {
-  return s.replace(/[^\x20-\x7e]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
+  return s.replace(/["\\]|[^\x20-\x7e]/g, (c) => (c === '"' || c === "\\" ? `\\${c}` : `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`));
 }
 
 export function check(root = ROOT) {
