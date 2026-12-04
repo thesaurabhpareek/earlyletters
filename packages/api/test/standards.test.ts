@@ -55,7 +55,7 @@ describe('[DECISION-17] every endpoint the app calls meets the API standard', ()
 
   it('[F19-REQ-011] every server-feature endpoint names its build flag, and the M14 ones their kill switch', () => {
     // Sign-in and consent acts have no kill switch by design (forceReauthEpoch is sign-in's lever, LEGAL-REQ-040).
-    const signInFamily = ['signIn', 'appleToken', 'recordPolicyAct', 'policyActionsNeeded'];
+    const signInFamily = ['signIn', 'appleToken', 'recordPolicyAct', 'policyActionsNeeded', 'withdrawSensitiveData'];
     // Stepping back is never paused: cancel an invite, leave, remove a family member, undo a join (DATA-REQ-016, LEGAL-REQ-009).
     // Restore must never be stopped by `backupUploads`, and stopping a restore must never be stopped by `escrow`.
     const alwaysAvailable = ['revokeInvite', 'leaveChild', 'removeChildMember', 'undoParentJoin', 'backupRegisterDevice', 'backupPendingRequests', 'backupApproveRequest', 'backupCancelRequest',
