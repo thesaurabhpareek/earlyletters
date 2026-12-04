@@ -8,7 +8,8 @@
  * One field, one instruction line and no checkbox (NS-16-R18, ruling D9: an instruction to the parent, not an
  * attestation; nothing is recorded). The field reads nothing from Contacts and suggests only this phone's own typed
  * names (NS-16-R4): no textContentType, autofill or autocorrect. A name over 30 characters is announced and Done is off;
- * Keep refuses it too (NS-16-R6), and then this sheet opens with the same line.
+ * Keep refuses it too (NS-16-R6), and then this sheet opens with the same line. Under the remote pause the control is
+ * hidden, so a refused Keep shows that line under the plain From line instead (`PausedFromRefusal`, BL-2350).
  */
 import * as React from 'react';
 import { Pressable, View } from 'react-native';
@@ -17,7 +18,8 @@ import { Button } from '@/components/ui/button';
 import { Sheet } from '@/components/ui/sheet';
 import { Text } from '@/components/ui/text';
 import { TextField } from '@/components/ui/text-field';
-import { checkFromName } from '@/lib/capture/sign-as-other.logic';
+import { announce } from '@/lib/a11y';
+import { checkFromName, pausedRefusalShown } from '@/lib/capture/sign-as-other.logic';
 import type { FromName } from '@/lib/capture/sign-as-other';
 import { copy } from '@/lib/copy';
 
@@ -77,5 +79,25 @@ export function FromNameControl({ from, label }: { from: FromName; label: string
         </View>
       </Sheet>
     </>
+  );
+}
+
+/**
+ * Paused (G-18), Keep refused a typed name over 30 (NS-16-R6, CR-268): the sheet that would say why is hidden, so the
+ * same line shows under the plain From line and is announced once per refused Keep, only while the name is still over
+ * 30 (`pausedRefusalShown`). Nothing here can change the name; the draft waits until the pause lifts.
+ */
+export function PausedFromRefusal({ from }: { from: FromName }) {
+  const shown = pausedRefusalShown(from);
+  React.useEffect(() => {
+    if (shown) announce(w.tooLong);
+  }, [shown, from.refusals]);
+  if (!shown) return null;
+  return (
+    <View className="w-full" accessibilityLiveRegion="polite" testID="review.sheet.from.refused">
+      <Text variant="footnote" tone="caution">
+        {w.tooLong}
+      </Text>
+    </View>
   );
 }

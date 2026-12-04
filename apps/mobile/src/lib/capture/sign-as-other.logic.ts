@@ -61,22 +61,30 @@ export function checkFromName(raw: string): FromNameCheck {
  *
  * `paused` is the remote pause with the build flag on (GAP-LOG A G-18): the control is hidden, but a name already typed
  * for this draft is kept as its signature, shown and not editable, as a kept letter's name is (NS-16-R17); the pause
- * never changes who a letter says spoke. With no typed name it is the parent's. A typed name Keep would refuse (over
- * 30) cannot be put right while the control is hidden, and the pause never stops Keep, so that draft signs as the
- * parent; it is never cut to fit (NS-16-R6).
+ * never changes who a letter says spoke. With no typed name it is the parent's. A typed name over 30 is refused at
+ * Keep, as it is with the control shown (NS-16-R6; CR-268, BL-2350): never signed as the parent and never cut to fit.
+ * The draft waits until the pause lifts and the name can be put right.
  */
 export type KeepSignature = { ok: true; authorSignsAs: string; other: string | null } | { ok: false; code: typeof SIGN_AS_TOO_LONG };
 
 export function signatureForKeep(input: { typed: string; parentSignsAs: string; offered: boolean; paused?: boolean }): KeepSignature {
   if (input.paused) {
     const c = checkFromName(input.typed);
-    return c.ok && c.name !== null ? { ok: true, authorSignsAs: c.name, other: c.name } : { ok: true, authorSignsAs: input.parentSignsAs, other: null };
+    if (!c.ok) return c;
+    return c.name !== null ? { ok: true, authorSignsAs: c.name, other: c.name } : { ok: true, authorSignsAs: input.parentSignsAs, other: null };
   }
   if (!input.offered) return { ok: true, authorSignsAs: input.parentSignsAs, other: null };
   const c = checkFromName(input.typed);
   if (!c.ok) return c;
   return c.name === null ? { ok: true, authorSignsAs: input.parentSignsAs, other: null } : { ok: true, authorSignsAs: c.name, other: c.name };
 }
+
+/**
+ * Paused, the refusal line shows under the plain From line only while Keep has been refused and the typed name is
+ * still over 30 (BL-2350): a name put right before a pause landed never draws it, whatever refusals came before.
+ */
+export const pausedRefusalShown = (input: { paused: boolean; refusals: number; typed: string }): boolean =>
+  input.paused && input.refusals > 0 && !checkFromName(input.typed).ok;
 
 /** The list after `name` was kept: it moves to the front, appears once, and the list stops at 20. */
 export function rememberName(list: readonly string[], name: string): string[] {

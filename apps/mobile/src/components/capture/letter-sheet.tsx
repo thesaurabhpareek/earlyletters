@@ -18,7 +18,7 @@ import { tokens } from '@scribe/design-tokens';
 import { Text } from '@/components/ui/text';
 import { useTheme } from '@/lib/a11y';
 import type { FromName } from '@/lib/capture/sign-as-other';
-import { FromNameControl } from './from-name';
+import { FromNameControl, PausedFromRefusal } from './from-name';
 
 export type LetterHeader = { to: string; toSpoken: string; from: string };
 
@@ -73,6 +73,7 @@ export function LetterHeaderRow({ header, onChangeBook, changeLabel, from }: { h
           {header.from}
         </Text>
       )}
+      {from ? <PausedFromRefusal from={from} /> : null}
     </View>
   );
 }
