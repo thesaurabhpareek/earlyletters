@@ -11,7 +11,8 @@ import { defineConfig, devices } from '@playwright/test';
 
 export default defineConfig({
   testDir: '.',
-  testMatch: /.*\.flow\.ts$/,
+  // TEMPORARY (BL-2159 diagnosis, stream 12): only the J21 flows run on this branch. Never merge this line.
+  testMatch: /j21-.*\.flow\.ts$/,
   globalSetup: './support/global-setup.ts',
   fullyParallel: true,
   workers: process.env.CI ? 2 : 3,

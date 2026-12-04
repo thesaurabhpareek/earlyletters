@@ -44,7 +44,6 @@ test('[J21] invitee: "I was invited", a generic landing before sign-in, then ask
   // wait. The BL-2159 fix (#2078) asks the account again after the accept, but this test still failed in web journeys run
   // 46011299681 (27 Nov 2026); why it still fails after that fix has not been read. No assertion changed. Remove this line in the
   // PR that fixes it: a pass turns the job red.
-  test.fail(true, 'Known failure BL-2159: remove this line in the PR that fixes it');
   const step = journey(record, 'J21', 'co-parent-sharing', 1, 'J01-02');
   const m = await mockServer(app, { user: PAPA, email: 'papa@example.invalid' });
   m.rpc('peek_invite', () => ({ body: { inviter: 'Mama', role: 'parent' } }));
@@ -165,7 +164,6 @@ test('[J21i] invitee: Close before the book arrives while sync runs: the welcome
   // wait. The BL-2159 fix (#2078) asks the account again after the accept, but this test still failed in web journeys run
   // 46011299681 (27 Nov 2026); why it still fails after that fix has not been read. No assertion changed. Remove this line in the
   // PR that fixes it: a pass turns the job red.
-  test.fail(true, 'Known failure BL-2159: remove this line in the PR that fixes it');
   await joinWhileSyncRuns(app, { hasBook: false });
   await btn(app, 'Close').click();
   await expect(app.getByTestId('onboarding.joinWait').getByText(`${CHILD}'s book is on its way to this phone.`)).toBeVisible();
@@ -179,7 +177,6 @@ test('[J21j] invitee: the quiet wait runs out at 30 s (Try again and "Begin the 
   // wait. The BL-2159 fix (#2078) asks the account again after the accept, but this test still failed in web journeys run
   // 46011299681 (27 Nov 2026); why it still fails after that fix has not been read. No assertion changed. Remove this line in the
   // PR that fixes it: a pass turns the job red.
-  test.fail(true, 'Known failure BL-2159: remove this line in the PR that fixes it');
   // The page's clock is ours, so 30 s pass in a moment (critics' pass S2; components/family/join-wait.tsx).
   await app.clock.install();
   const server = { hasBook: false };
