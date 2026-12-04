@@ -431,8 +431,8 @@ if (SERVER_ON || process.env.EXPO_PUBLIC_SUPABASE_URL || process.env.EXPO_PUBLIC
 }
 if (SERVER_ON) {
   const otp = String(process.env.EXPO_PUBLIC_EMAIL_OTP_LENGTH ?? '').trim();
-  unverified(`Email code length: the app expects ${otp || '6 (EXPO_PUBLIC_EMAIL_OTP_LENGTH unset)'} digits; Supabase Auth > Email > "Email OTP length" on staging must be the same number, or every typed code is refused.`);
-  step(7, 'check', `Auth settings, SMTP and templates on staging; OTP length ${otp || '6'}`);
+  unverified(`Email code length: the app targets ${otp || '8 (EXPO_PUBLIC_EMAIL_OTP_LENGTH unset)'} digits and also accepts 6 (CR-189); read Supabase Auth > Email > "Email OTP length" on staging and record it dated, it should be 6 until the console flip and 8 after.`);
+  step(7, 'check', `Auth settings, SMTP and templates on staging; OTP length ${otp || '8'}`);
 
   // Invite links must carry the token in the fragment (B-NFR-002): https://<site>/j#t=<token>. An app that still
   // writes /i/<token> sends every invite opened outside the app to the website with the token in the path, and the

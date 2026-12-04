@@ -39,7 +39,7 @@ import { useFontsReady } from '@/components/ui/fonts';
 import { Text } from '@/components/ui/text';
 import { TextField } from '@/components/ui/text-field';
 import { authCopy } from '@/lib/auth/copy';
-import { EMAIL_CODE_LENGTH, RESEND_WAIT_MS } from '@/lib/auth/email';
+import { EMAIL_CODE_LENGTH, EMAIL_CODE_MIN_LENGTH, RESEND_WAIT_MS } from '@/lib/auth/email';
 import { codeEntryPause, looksLikeEmail, normaliseCode, shouldAnnouncePauseEnd } from '@/lib/auth/errors.logic';
 import type { AuthErrorKind } from '@/lib/auth/machine.logic';
 import { getPendingEmail, setPendingEmail, wrongCodeTimes } from '@/lib/auth/pending';
@@ -55,7 +55,7 @@ import { cn } from '@/lib/utils';
  *  318 pt with spacing and about 258 pt without, in an inner field width of about 317 pt on a 375 pt screen (375 - 2 x 20 gutter - 2 x 8 padding - 2 x 1 border). The figures
  *  are estimates from font metrics and tokens, not measured on a device (A11Y audit FE-9). The size does not change. */
 const CODE_SPACING_AX = 0;
-/** The code is set at title1's size (28 pt), so it takes title1's Dynamic Type cap: six digits stay on one line. */
+/** The code is set at title1's size (28 pt), so it takes title1's Dynamic Type cap: the digits stay on one line. */
 const CODE_TYPE = { fontSize: tokens.type.title1.fontSize, letterSpacing: 6, maxScale: tokens.type.title1.maxScale } as const;
 
 /** "A link and a code are on their way to {email}.": the address in ink, the rest muted. */
@@ -153,7 +153,7 @@ export default function CodeStep() {
   }, [paused, address, k.pauseEnded]);
 
   const verify = async (value: string) => {
-    if (busy || inFlight.current || value.length !== EMAIL_CODE_LENGTH || !looksLikeEmail(address)) return;
+    if (busy || inFlight.current || value.length < EMAIL_CODE_MIN_LENGTH || value.length > EMAIL_CODE_LENGTH || !looksLikeEmail(address)) return;
     inFlight.current = true;
     submitted.current = value;
     setBusy(true);
@@ -182,7 +182,10 @@ export default function CodeStep() {
     const digits = normaliseCode(v).slice(0, EMAIL_CODE_LENGTH);
     setCode(digits);
     if (error && error !== 'code_paused') setError(null);
-    if (digits.length === EMAIL_CODE_LENGTH && digits !== submitted.current) void verify(digits);
+    // At the target length, or a whole shorter code that arrived at once (AutoFill or paste of a 6-digit code while the server
+    // is still on 6). A code typed one digit at a time that stops short waits for Continue: it may be the start of an 8-digit one.
+    const arrivedWhole = digits.length >= EMAIL_CODE_MIN_LENGTH && digits.length - code.length >= EMAIL_CODE_MIN_LENGTH;
+    if ((digits.length === EMAIL_CODE_LENGTH || arrivedWhole) && digits !== submitted.current) void verify(digits);
   };
 
   const resend = async () => {
@@ -246,7 +249,7 @@ export default function CodeStep() {
           fullWidth
           loading={busy}
           label={busy ? authCopy.sheet.busy : k.verify}
-          disabled={code.length !== EMAIL_CODE_LENGTH || !looksLikeEmail(address) || paused}
+          disabled={code.length < EMAIL_CODE_MIN_LENGTH || !looksLikeEmail(address) || paused}
           onPress={() => void verify(code)}
         />
       }>

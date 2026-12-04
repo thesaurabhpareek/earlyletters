@@ -2,7 +2,7 @@
 /**
  * [BL-603] What the app puts in an address, and the read-back the founder owes (SEC-10).
  * The sign-in email link sends a one-time token hash to Supabase in a GET query string (verifyUrl).
- * That is the only place the app does so; the 6-digit code goes in a body. What the hosted projects
+ * That is the only place the app does so; the emailed code goes in a body. What the hosted projects
  * log is read by the founder (docs/ops/runbooks/supabase-logs-readback.md) and recorded in
  * docs/legal/evidence/. These tests cannot read a hosted project; they pin only the app's inventory,
  * and nothing about the paperwork, so filling in the evidence never breaks them.
@@ -34,7 +34,7 @@ describe('[BL-603] the token in a query string', () => {
       .map((f) => relative(APP, f));
     expect(hits.filter((f) => !f.endsWith('email-link.logic.ts'))).toEqual([]);
   });
-  it('the 6-digit code path sends the code to verifyOtp (a body), not into an address', () => {
+  it('the emailed-code path sends the code to verifyOtp (a body), not into an address', () => {
     const email = readFileSync(join(APP, 'src/lib/auth/email.ts'), 'utf8');
     expect(email).toMatch(/verifyOtp\(\{ email: email\.trim\(\), token: code, type: 'email' \}\)/);
   });

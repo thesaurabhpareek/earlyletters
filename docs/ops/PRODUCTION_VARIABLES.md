@@ -20,6 +20,7 @@ Not secret. Changed only by PR; `npm run preflight:production -w @scribe/mobile`
 | `EXPO_PUBLIC_ANALYTICS` | `off` | No analytics SDK in the build; no PostHog key |
 | `EXPO_PUBLIC_ACCOUNT_DELETION` | `on` | Apple 5.1.1(v): in-app account deletion once accounts exist. The purge worker must be proven running on production first |
 | `EXPO_PUBLIC_ENGLISH_ONLY` | `on` | English only in the first store build (D-121 item 1) |
+| `EXPO_PUBLIC_EMAIL_OTP_LENGTH` | `8` | 8-digit email codes gate the store cut (CR-189). The app also accepts a 6-digit code, so it signs in with `scribe-prod` Auth on 6 or 8; not set in the EAS environment |
 
 ## 2. Set by the founder in the EAS `production` environment (expo.dev, `env:list --environment production`)
 
@@ -27,7 +28,6 @@ Not secret. Changed only by PR; `npm run preflight:production -w @scribe/mobile`
 |---|---|---|
 | `EXPO_PUBLIC_SUPABASE_URL` | yes | The `scribe-prod` project URL. Without it a servers-on build signs nobody in |
 | `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | yes | The publishable key only. `EXPO_PUBLIC_SUPABASE_ANON_KEY` is also read, but use one name |
-| `EXPO_PUBLIC_EMAIL_OTP_LENGTH` | only if not 6 | Must equal the Email OTP length in scribe-prod Auth |
 
 ## 3. Must not exist in the production build or its EAS environment
 
