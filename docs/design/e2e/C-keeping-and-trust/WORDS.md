@@ -387,7 +387,7 @@ Banned and checked: failed, error, deleted everywhere, instantly. The BL-925 lin
 | `en.settings.erase.backups` | EXISTING | Exports you already saved, and backups of this phone such as iCloud Backup, are not changed. | `.default` | pages "What stays" |
 | `en.settings.erase.exportFirst` / `exportButton` | EXISTING / CHANGED (PROPOSED, C-S04 sweep) | Save a copy first? / Save a copy | `.default` | NS-11 |
 | `en.settings.erase.button` / `confirmTitle` / `confirmBody` / `confirmButton` / `back` | EXISTING | Erase everything / Erase everything on this phone? / This cannot be undone. / Erase / Keep everything | confirm | - |
-| `en.settings.erase.busy` / `doneA11y` / `failed` | EXISTING | Erasing / Everything on this phone is erased. / Erasing did not finish. ... | `.loading`, done, `.error` | - |
+| `en.settings.erase.busy` / `doneA11y` / `failed` | CHANGED (BL-777, CPrivO-20) | Erasing / Your books, letters, recordings and settings are erased from this phone. / Erasing did not finish. ... | `.loading`, done, `.error` | - |
 
 Audit finding (claims): today's `erase.body` ends "We hold no copy." That is true on a phone that never signed in (the only phone that sees the row today), and false on a signed-out phone whose letters synced, which is where DESIGN G2 and the D1 sign-out line send the parent. `bodySynced` says what is true there. "Every book" includes a book another account left on this phone (J-C05); the line names no account, so B learns nothing about A. For `legal` (claims registry).
 
