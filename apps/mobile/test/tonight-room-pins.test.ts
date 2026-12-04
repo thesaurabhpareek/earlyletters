@@ -28,11 +28,15 @@
  *   copy taken when the module loaded. That is pinned statically: outside tests, the app (apps/mobile/src), its
  *   native modules' JS (apps/mobile/modules) and the shipped code of every shared package (each package root) name
  *   console only to call a method on it, on any object and however the object is written (cast, asserted, wrapped
- *   or aliased), read with the TypeScript parser (so a "//" inside a string or a URL cannot hide a handle). An import of the 'console' or 'node:console' module counts too. Known
- *   limits: a name built at run time (`globalThis[key]`, `Reflect.get(g, k)` where `k` is not the literal
- *   'console', a search of globalThis's values, code made with `Function(...)` or `eval`), and a handle on a
- *   stream's write (`const w = process.stdout.write`), which the stream hooks miss in the same way and this scan
- *   does not look for.
+ *   or aliased), read with the TypeScript parser (so a "//" inside a string or a URL cannot hide a handle). An
+ *   import of the 'console' or 'node:console' module counts too. Known limits: a name built at run time
+ *   (`globalThis[key]`, `Reflect.get(g, k)` where `k` is not the literal 'console', a search of globalThis's
+ *   values, code made with `Function(...)` or `eval`), and a handle on a stream's write
+ *   (`const w = process.stdout.write`), which the stream hooks miss in the same way and this scan does not look for.
+ * - The words check looks for runs of 16 characters or more. A shorter run is not a leak by this test, on purpose:
+ *   15 characters or fewer of a letter ("on the window", "every time") are ordinary phrases the app's own copy and
+ *   labels can hold, so a shorter floor would fail on text that is not a letter. The child's name, however short,
+ *   is matched by the name rule above.
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
