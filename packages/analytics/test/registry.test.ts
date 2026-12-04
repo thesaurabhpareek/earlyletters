@@ -292,7 +292,7 @@ describe('V3: a name reaches track( only as a constant or a literal of a known e
     }
   });
 
-  it('scans long runs of spaces, tabs and newlines, and the comment passes their worst inputs, in linear time (the old single pattern backtracked on them)', () => {
+  it('scans long runs of spaces, tabs and newlines, and the comment passes their worst inputs, in linear time on these inputs (the old single pattern backtracked on them)', () => {
     const call = (run: string) => `a${run}.${run}track${run}(${run}'capture:letter_save')`;
     for (const unit of [' ', '\t', ' \t', '\n']) {
       const run = unit.repeat(200_000 / unit.length);
@@ -353,9 +353,10 @@ describe('V3: a name reaches track( only as a constant or a literal of a known e
     expect(scanTrackCalls('const { track: send } = analytics;').escapes).toEqual([{ check: 'V3.alias', form: 'a rename by destructuring' }]);
   });
 
-  it('known miss, listed in the scan doc (BL-2373): a trailing comment inside a call on a line the second pass misreads', () => {
+  it('known miss, listed in the scan doc (BL-2373): a trailing comment inside a call after text the second pass misreads', () => {
     // Both passes miss this; it is pinned so the unseen list stays true. When the scan learns it, change this row.
     expect(scanTrackCalls("<Text>Don't</Text>{a('//'), track // c\n(nameFromAsha, {})}").args).toEqual([]);
+    expect(scanTrackCalls("<Text>Don't</Text>{track // c\n(nameFromAsha, {})}").args).toEqual([]);
   });
 
   it('a trailing line comment hides no track call and no escape (BL-2373): between track and (, on a receiver, in an argument, in a pattern', () => {

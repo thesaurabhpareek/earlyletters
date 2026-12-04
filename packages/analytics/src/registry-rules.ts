@@ -402,10 +402,11 @@ type TrackRead = { readonly at: number; readonly arg?: string; readonly escape?:
  * characters), `/*` in JSX text, and a call that both passes miss at once: after a `/*` in a string or a regex literal
  * (the first pass reads a comment up to the next close) on a line where the second pass also misreads, such as after an
  * apostrophe in JSX text (`<Text>Don't</Text>{f('/*'), track(x)}` with a block comment close later); and a trailing
- * line comment inside a call, a destructuring pattern or after `.bind`, on a line where the second pass misreads earlier
- * text (an apostrophe in JSX text, or a division read as a regex, before a quoted `//`): the first pass never strips a
- * trailing comment and the second blanks the call, so shapes 1, 3 and 4 of BL-2373 and `.bind` are missed there, and
- * in shape 3 the comment's text is read as the argument. A cast
+ * line comment inside a call (any of the four shapes of BL-2373), a destructuring pattern or after `.bind`, anywhere the
+ * second pass misreads earlier text as a string, template or regex (an apostrophe or `</` in JSX text, a division such
+ * as `i++ / 2`, or a backtick in JSX text, even lines above): the first pass never strips a trailing comment, and the
+ * second either blanks the call or keeps the comment as code, so `<Text>Don't</Text>{track // c` then a new line and
+ * `(x)}` is missed, and in shape 3 the comment's text can be read as the argument. A cast
  * `track as F` is reported as `V3.alias`; it fails closed. A method signature with type parameters but no `extends`
  * (`track<T>(name: T)`) reads as a call. It is the standard's backstop; the typed `track`
  * and the runtime checks V11 to V13 stand in front of it.
