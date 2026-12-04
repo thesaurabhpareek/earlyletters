@@ -67,7 +67,7 @@ export function LensCard({ entry, picture, child, onOpen }: { entry: Entry; pict
       {...('stacked' in size ? { width: '100%', aspectRatio: size.aspect, maxHeight: size.maxHeight } : { width: size.width, height: size.height })}
       onMissing={() => {
         setMissingId(picture.mediaId);
-        remakeCopies(picture);
+        void remakeCopies(picture);
       }}
       testID={`book.photos.thumb.${entry.id}`}
     />

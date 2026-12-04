@@ -80,14 +80,17 @@ export function photoDeps(): PhotoDeps {
  */
 export const copyUri = (p: Pick<StoredPhoto, 'mediaId'>, edge: DerivativeEdge): string => copyFile(p.mediaId, edge)?.uri ?? '';
 
+/** The copy of `edge` is on this phone now, so the frame can draw it (NS-37-R8). */
+export const copyOnPhone = (p: Pick<StoredPhoto, 'mediaId'>, edge: DerivativeEdge): boolean => copyFile(p.mediaId, edge)?.exists === true;
+
 /**
- * A copy was not there to draw (NS-37-R3): when the stored copy is, both copies are made again in the background and
- * true is returned, so the caller shows no error. False when the picture itself is gone.
+ * A copy was not there to draw (NS-37-R3). While the stored copy is, both copies are asked for again through the one
+ * copy queue (derivatives.ts makeDerivativesLater: one picture at a time, a picture already asked for joins its job, and
+ * no decode while a take is open), and the promise settles when that job does. Null when the picture itself is gone.
  */
-export function remakeCopies(p: StoredPhoto): boolean {
-  if (!storedPhotoFile(p.mediaId)?.exists) return false;
-  void import('./derivatives').then((m) => m.makeDerivativesLater(photoDeps(), p), () => {});
-  return true;
+export function remakeCopies(p: StoredPhoto): Promise<void> | null {
+  if (!storedPhotoFile(p.mediaId)?.exists) return null;
+  return import('./derivatives').then((m) => m.makeDerivativesLater(photoDeps(), p), () => {});
 }
 
 /**

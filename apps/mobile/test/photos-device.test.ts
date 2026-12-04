@@ -769,7 +769,7 @@ describe('[NS-01-R13a][NX-39-R36][C10] the switcher snapshot is blank (Karma rul
     const dir = join(SRC, 'components', 'photos');
     const drawsImage = walk(dir).filter((f) => /<Image\b/.test(readFileSync(f, 'utf8'))).map((f) => relative(dir, f));
     expect(drawsImage).toEqual(['photo-frame.tsx']);
-    expect(readFileSync(join(dir, 'photo-frame.tsx'), 'utf8')).toMatch(/usePictureCovered\(\)[\s\S]*if \(covered \|\| failed\)/);
+    expect(readFileSync(join(dir, 'photo-frame.tsx'), 'utf8')).toMatch(/usePictureCovered\(\)[\s\S]*if \(covered \|\| failed \|\| waiting\)/);
   });
 });
 

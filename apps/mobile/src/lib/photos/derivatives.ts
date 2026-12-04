@@ -70,11 +70,23 @@ export async function makeDerivatives(deps: Pick<PhotoDeps, 'files' | 'resizer' 
 
 /** The copy jobs in the order they were asked for. Each job never rejects, so one that fails never stops the next. */
 let jobs: Promise<void> = Promise.resolve();
+/** The job of each picture whose copies are queued or being made: a second ask joins it (review A and B on #2408). */
+const asked = new Map<string, Promise<void>>();
 
 /**
  * The copies of a picture, made on a later turn so Keep never waits for them (NS-37 section 3), one picture after
  * another: a second picture's copies start only once the first's are done, so at most one resize is ever in flight and a
- * take that opens overlaps at most that one decode (NS-37-R2, CR-273 ruling 6; review A on #2407). Never rejects.
+ * take that opens overlaps at most that one decode (NS-37-R2, CR-273 ruling 6; review A on #2407). A picture already
+ * queued or being made is not queued again: Keep, the letter page and every lens card that finds a copy missing get the
+ * same job, so a Book of pictures with no copies asks for each picture once (NS-37-R3). Settles when that picture's
+ * job is done. Never rejects.
  */
-export const makeDerivativesLater = (deps: Pick<PhotoDeps, 'files' | 'resizer' | 'store' | 'busy'>, photo: StoredPhoto): Promise<void> =>
-  (jobs = jobs.then(() => pause(0)).then(() => makeDerivatives(deps, photo)).catch(() => {}));
+export function makeDerivativesLater(deps: Pick<PhotoDeps, 'files' | 'resizer' | 'store' | 'busy'>, photo: StoredPhoto): Promise<void> {
+  const queued = asked.get(photo.mediaId);
+  if (queued) return queued;
+  const job = (jobs = jobs.then(() => pause(0)).then(() => makeDerivatives(deps, photo)).catch(() => {}));
+  asked.set(photo.mediaId, job);
+  // Attached before the caller's own then, so a caller that finds the copy still missing when the job settles can ask anew.
+  void job.then(() => asked.get(photo.mediaId) === job && asked.delete(photo.mediaId));
+  return job;
+}
