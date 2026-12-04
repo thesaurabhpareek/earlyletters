@@ -9,7 +9,7 @@ import { en } from './strings.en';
 export const CONSENT_LOCALE = 'en';
 
 /** `agreement-line` is the sentence the age-gate screen shows and the local rows hash: `beforeBegin.agree` (age-gate-screen.tsx, PRIV-R21). */
-export type ConsentShownId = 'terms' | 'age' | 'sensitive' | 'agreement-line';
+export type ConsentShownId = 'terms' | 'age' | 'sensitive' | 'sensitive-withdraw' | 'agreement-line';
 
 export function consentShownText(id: ConsentShownId): string {
   const t = authCopy.consent.terms;
@@ -21,9 +21,15 @@ export function consentShownText(id: ConsentShownId): string {
       return authCopy.consent.age.body;
     case 'sensitive':
       return [s.title, s.body, s.use, s.declineHelp, s.changeLater].join('\n');
+    case 'sensitive-withdraw': {
+      // BL-1040: what the withdrawal sheet shows. Both forms of the server line are joined, so one hash holds whichever the
+      // build drew; the phone sends this hash with the act (withdraw_sensitive_data), the same way the agree sheets do.
+      const w = en.settings.privacy.withdraw;
+      return [w.title, w.stops, w.phoneKept, w.serverKept, w.serverKeptNoDelete, w.turnOnLater].join('\n');
+    }
     case 'agreement-line':
       return en.beforeBegin.agree;
   }
 }
 
-export const CONSENT_SHOWN_IDS: readonly ConsentShownId[] = ['terms', 'age', 'sensitive', 'agreement-line'];
+export const CONSENT_SHOWN_IDS: readonly ConsentShownId[] = ['terms', 'age', 'sensitive', 'sensitive-withdraw', 'agreement-line'];

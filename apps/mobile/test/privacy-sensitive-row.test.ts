@@ -3,8 +3,8 @@
  * Settings > Privacy's "Sync and family sharing" row tells the truth in a sign-in build (BL-485 option (b), the
  * founder's call of 30 Oct 2026). Until this, nothing registered a source (lib/analytics/privacy-sources.ts), so the
  * row read "Not signed in" for a signed-in person. Now the session provider registers one (lib/auth/sensitive-row.ts)
- * that reads and subscribes to the auth state and offers NO `open`: there is still no way to withdraw the consent
- * (option (a), the follow-up before any friend signs in), so the row must not look or act tappable.
+ * that reads and subscribes to the auth state and offers NO `open`. The withdrawal control arrived with BL-1040: the
+ * Privacy page itself opens the sheet while sync is On (canWithdrawSync), so this source stays read-only.
  *
  * Three layers, so removing any one of them turns something red:
  *   1. the mapping, driven through the real state machine (lib/auth/machine.logic.ts);
@@ -310,12 +310,13 @@ describe('[BL-485] source pins: who registers the row, and that it stays read-on
     expect(source).not.toMatch(/withdraw|recordConsent|record_policy_act|router|Sheet|Alert/i);
   });
 
-  it('Settings > Privacy gives the row no press handler of its own and draws words for every status', () => {
+  it('Settings > Privacy draws words for every status, and presses only through `rowOpen` (an owner\'s `open`, else the withdrawal sheet while On: BL-1040)', () => {
     const screen = code('app/settings/privacy.tsx');
-    expect(screen).toMatch(/onPress=\{sensitive\.open\}/);
-    expect(screen).toMatch(/trailing=\{sensitive\.open \? 'chevron' : 'none'\}/);
+    expect(screen).toMatch(/onPress=\{rowOpen\}/);
+    expect(screen).toMatch(/trailing=\{rowOpen \? 'chevron' : 'none'\}/);
+    expect(screen).toMatch(/const rowOpen = sensitive\.open \?\? \(canWithdrawSync\(sensitive\.status\)/);
     expect(screen).toMatch(/sensitiveStatusWords\(sensitive\.status\)/);
-    // The row has these props and no others: nothing here can withdraw (the analytics switch's withdrawAnalytics is another row).
+    // The row has these props and no others; the control itself is the sheet (test/privacy-withdraw-sensitive.test.ts).
     const row = screen.match(/<ListRow\s+title=\{p\.sensitiveLabel\}[\s\S]*?\/>/)?.[0] ?? '';
     expect([...row.matchAll(/\b(\w+)=\{/g)].map((m) => m[1])).toEqual(['title', 'value', 'trailing', 'onPress', 'disabled']);
   });

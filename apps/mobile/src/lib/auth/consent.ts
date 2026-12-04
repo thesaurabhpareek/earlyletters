@@ -22,7 +22,7 @@ import { sha256Hex } from '../sha256';
 import { idempotencyKey } from '../supabase/client';
 import { errorCode } from '../supabase/errors.logic';
 import { heldAnswers } from './consent-key.logic';
-import { buildConsentAct, isNoCandidate, withoutNewFields, type ConsentEnv } from './consent-record';
+import { buildConsentAct, buildWithdrawArgs, isNoCandidate, withoutNewFields, type ConsentEnv } from './consent-record';
 import type { AuthMethod, ConsentStep, SyncGate } from './machine.logic';
 
 type PolicyDocument = 'terms' | 'sensitive-data';
@@ -146,6 +146,27 @@ export async function recordConsent(
   let { error } = await send(args);
   // Shipped before 20261108000000 was applied (FS-21): the old function has no p_app_build. Retry once, old form, same key.
   if (error && isNoCandidate(errorCode(error))) ({ error } = await send(withoutNewFields(args)));
+  if (error) throw error;
+  answers.confirmed(group);
+}
+
+/**
+ * Withdraws the sensitive-data consent (BL-1040 on BL-1044, D-128, CL-081). One call to `withdraw_sensitive_data`: the
+ * server records the withdrawal as a policy act and deletes nothing, and this phone deletes nothing either. There is no
+ * fallback to `record_policy_act` (the server picks the version and method; the old function is not an alternative): a
+ * server without the function answers 42883 or PGRST202 and the caller shows its error line, the sync stays on.
+ * A retry of an answer the server has not confirmed resends the same key and time (NS-10-R7), so it is one row; after a
+ * reply that was lost, the server answers `withdrawn: false` for the withdrawal it already holds, which is also success.
+ */
+export async function withdrawSensitiveData(sb: SupabaseClient, userId: string): Promise<void> {
+  const answerId = JSON.stringify([userId, 'sensitive-data', 'withdraw']);
+  const group = JSON.stringify([userId, 'sensitive-data']);
+  const held = answers.hold(group, answerId, () => new Date().toISOString());
+  const args = buildWithdrawArgs(
+    { shownText: consentShownText('sensitive-withdraw'), locale: CONSENT_LOCALE, clientRecordedAt: held.recordedAt },
+    consentEnv(),
+  );
+  const { error } = await sb.rpc('withdraw_sensitive_data', args).setHeader(HEADER_IDEMPOTENCY_KEY, held.key);
   if (error) throw error;
   answers.confirmed(group);
 }

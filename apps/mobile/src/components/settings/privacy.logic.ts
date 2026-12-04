@@ -34,3 +34,20 @@ export function privacyPage(input: { sync: boolean; syncStatus: SyncStatus; anal
     noAccountLine: !input.signIn,
   };
 }
+
+/**
+ * The "Sync across your phones" row opens the withdrawal sheet only while sync is On (BL-1040, NS-42-R17, D-128).
+ * Off already is the answer; "Waiting for a connection" and "Not signed in" are not a state to withdraw from, so the row stays
+ * a plain row there (a withdrawal on an unread gate could record nothing true). Turning it on again is Settings, Account.
+ */
+export function canWithdrawSync(status: SyncStatus): boolean {
+  return status === 'on';
+}
+
+/**
+ * What the sheet says about the letters already on our servers: the form that names Delete account only where the build
+ * has it (D-129: the row is a build switch), so the sheet never points at a route this build hides.
+ */
+export function withdrawServerLine(accountDeletion: boolean): 'serverKept' | 'serverKeptNoDelete' {
+  return accountDeletion ? 'serverKept' : 'serverKeptNoDelete';
+}

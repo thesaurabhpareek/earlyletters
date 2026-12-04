@@ -5,9 +5,9 @@
  * register a source here. The session provider registers one (lib/auth/
  * sensitive-row.ts, BL-485 option (b)): it reads and subscribes only, so a
  * signed-in person sees On, Off or Waiting for a connection, and a signed-out
- * phone reads "Not signed in". It registers no `open`: there is still no
- * control that withdraws the consent (BL-485 option (a)), so the row is not
- * pressable. With no source registered the row reads "Not signed in".
+ * phone reads "Not signed in". It registers no `open`: the withdrawal control
+ * (BL-1040) is opened by the Privacy page itself while the status is On, so
+ * this source stays read-only. With no source registered the row reads "Not signed in".
  */
 import { useEffect, useState } from 'react';
 import { authCopy } from '@/lib/auth/copy';

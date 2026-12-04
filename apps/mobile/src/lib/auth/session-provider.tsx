@@ -39,7 +39,7 @@ import { appleCredentialRevoked, clearPendingAppleName, signInWithApple, watchAp
 import { isAppleSession, onAppBecameActive, startAppleRevocationWatch } from './apple-revocation.logic';
 import { adoptDeviceOnlyLocal, bindDeviceOnlyOwners } from './local-claim';
 import { accountClaimPending, confirmAccountClaim, publishAuth, onUploadsDrained, pendingUploads, setClaimReaders, subscribeAuth } from './auth-store';
-import { loadSyncGate, recordConsent as recordConsentAct } from './consent';
+import { loadSyncGate, recordConsent as recordConsentAct, withdrawSensitiveData } from './consent';
 import { RESEND_WAIT_MS, sendEmailLink as sendEmail, verifyEmailCode as verifyCode, verifyEmailLinkPkce } from './email';
 import { openEmailLink } from './email-link.logic';
 import { authErrorKind, codeEntryPause, emailSendWaitMs, emailWaitKey } from './errors.logic';
@@ -108,6 +108,12 @@ export interface AuthApi {
    * record an accept now (Family, Account) and re-read the gate.
    */
   turnOnSync(): Promise<Outcome>;
+  /**
+   * Signed in with sync on: withdraw the sensitive-data consent (Settings, Privacy, BL-1040). The server records it and
+   * deletes nothing; this re-reads the gate, which turns sync off, so the outbox stops and the letters stay on this phone.
+   * On failure sync stays as it was and the error says so.
+   */
+  withdrawSync(): Promise<Outcome>;
   /** Re-reads my_sync_gate (after Settings turns sync on, or on retry). */
   refreshGate(): Promise<void>;
   /** 'waiting' when letters are still uploading; sign-out finishes on its own when they are done. */
@@ -596,6 +602,20 @@ export function SessionProvider({ children, onUnder18 }: Props) {
         } catch (e) {
           return { ok: false, error: isNetworkError(e) ? 'network' : 'consent_unavailable' };
         }
+      },
+
+      async withdrawSync() {
+        const cur = stateRef.current;
+        if (!sb || cur.status !== 'ready' || cur.sync !== 'on') return { ok: false, error: 'unknown' };
+        try {
+          await withdrawSensitiveData(sb, cur.userId);
+        } catch (e) {
+          return { ok: false, error: isNetworkError(e) ? 'network' : 'consent_unavailable' };
+        }
+        // The act is on the server: an unreadable gate here is not a failure of the withdrawal. The next read (foreground, launch)
+        // turns sync off; until then the server already refuses every content write (SCCON) and the outbox pauses on it.
+        await checkGate();
+        return { ok: true };
       },
 
       refreshGate: checkGate,
