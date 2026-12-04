@@ -242,15 +242,6 @@ describe('[BL-1532] a pending claim becomes a claim only when the person chooses
   });
 });
 
-/**
- * BL-1559 (NS-47-R7, E73, E-S24; CPO-30, CDO-24): the device-only days and moments files through the whole claim
- * step, with the real auth store, the real owner binding (local-claim.ts), the real stores on a stand-in disk and the
- * provider's session-end hook (settleReminderSession). The provider itself is not rendered: its two steps are run in
- * its order (Keep: adoptDeviceOnlyLocal, then confirmAccountClaim on true; sign-out: the reducer's SIGNED_OUT, then
- * the session hook on the user id going from the account to null). Its source is pinned by the SOURCE test above.
- * Mutant (run by hand, see the PR): readDays or readMoments skipping the owner comparison lets the second account
- * read the first account's file, which the second-account case catches.
- */
 describe('[BL-388] a phone that holds only orphan recordings still asks before anything is claimed', () => {
   // No book, no letter, no held draft, no owner: only recordings the launch sweep found in no letter or draft.
   // The export carries them for the phone's owner (BL-388), so an account must not become that owner without the choice.
@@ -286,8 +277,27 @@ describe('[BL-388] a phone that holds only orphan recordings still asks before a
     expect(store.accountClaimPending()).toBe(false);
     expect(claimedFor).toEqual([PARENT]);
   });
+
+  it('SOURCE: the app asks the same question: the provider passes phoneHoldsAnyRow over the phone store as hasLocalData', () => {
+    // The tests above wire their own readers; this pins the app's. Comments are stripped so only code counts.
+    const src = readFileSync(join(__dirname, '../src/lib/auth/session-provider.tsx'), 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/(^|[^:'"])\/\/.*$/gm, '$1');
+    const reader = /function\s+(\w+)\s*\(\s*\)\s*:\s*boolean\s*\{\s*return\s+phoneHoldsAnyRow\(\s*localSqlDb\(\)\s*\);?\s*\}/.exec(src);
+    expect(reader).not.toBeNull();
+    expect(src).toMatch(new RegExp(`setClaimReaders\\(\\s*\\{[^}]*hasLocalData:\\s*${reader![1]}\\b`));
+  });
 });
 
+/**
+ * BL-1559 (NS-47-R7, E73, E-S24; CPO-30, CDO-24): the device-only days and moments files through the whole claim
+ * step, with the real auth store, the real owner binding (local-claim.ts), the real stores on a stand-in disk and the
+ * provider's session-end hook (settleReminderSession). The provider itself is not rendered: its two steps are run in
+ * its order (Keep: adoptDeviceOnlyLocal, then confirmAccountClaim on true; sign-out: the reducer's SIGNED_OUT, then
+ * the session hook on the user id going from the account to null). Its source is pinned by the SOURCE test above.
+ * Mutant (run by hand, see the PR): readDays or readMoments skipping the owner comparison lets the second account
+ * read the first account's file, which the second-account case catches.
+ */
 describe('[BL-1559] the device-only files through the claim step', () => {
   const DAY = 'seasonal.synthetic-day';
   const MOMENT = '2026-10-03';
