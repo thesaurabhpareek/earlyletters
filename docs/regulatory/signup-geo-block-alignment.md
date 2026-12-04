@@ -128,3 +128,49 @@ Words and facts only counsel can settle. Each is routed through the spec's secti
 ## 9. Not done here, on purpose
 
 No migration, no hook switch, no data load, no list change, no content change, no `docs/BACKLOG.md` edit, no edit to the spec. Sections 1 and 6 are the lists the owners of mobile, the card and the spec work from.
+
+## 10. GEO-1 run record (BL-1944 item 4)
+
+Attempt of 4 Dec 2026 (stream 7 agent, cloud container). Result: NOT RUN. Tests 4, 5 and 6 of section 8 stay [UNVERIFIED]; nothing above changes on the strength of this attempt.
+
+What was tried, in order:
+1. Supabase CLI 2.119.0, the version CI pins (`SUPABASE_CLI_VERSION` in `.github/workflows/db-cli.yml`), installed outside the repo.
+2. A copy of `supabase/` outside the repo, with the hook switched on for that copy only (never committed; `supabase/config.toml` still leaves the hook unconfigured, see its own comment):
+   ```toml
+   [auth.hook.before_user_created]
+   enabled = true
+   uri = "pg-functions://postgres/public/hook_before_user_created"
+   ```
+3. `supabase start -x studio,imgproxy,edge-runtime,logflare,vector,supavisor,storage-api,realtime,postgres-meta,mailpit` (this attempt left mailpit out; the runbook below keeps it).
+4. The image pull failed: the container's outbound proxy refused the content host behind `public.ecr.aws` ("no rule or network setting allows this host"). No other registry was tried, because that refusal is the environment's rule and not a fault to route around. No container started, so no migration ran and no request reached Auth.
+5. The CLI went on to pull images after reading the config, so it did not reject the hook block at load. That is all it shows: whether 2.119.0 wires that key to Auth is still [UNVERIFIED].
+
+Hosted version (item 6, Source version above). The Supabase project for this app reported status INACTIVE (paused) on 4 Dec 2026 through the management API, so the Auth health endpoint, which names the running version, could not be read. The `master` cites stay as they are, each still marked [V] for master only.
+
+How to run GEO-1 where images can be pulled. Fictional data only: the addresses come from the documentation ranges 203.0.113.0/24 and 198.51.100.0/24, and every email is a new Asha test address on `example.test`, never a real person's. Every step is local; nothing touches a hosted project. The steps below are written from the migration, the auth-js source, the CLI's use in `db-cli.yml` and the Auth `master` reading in section 1, not run.
+1. Stop the repo's own local stack first (`supabase stop` in the repo), because the copy uses the same ports. Copy only the tracked files of `supabase/` to a scratch folder outside the repo (`git archive HEAD supabase | tar -x -C <scratch>`, so no ignored `.temp/` link or `.env` comes along), set `project_id = "scribe-geo1"` in the copy (so it never shares the repo stack's container or volume), add the hook block above, and run `supabase start` there with nothing excluded except Studio (keep mailpit: local sign-in mail goes to it, so a `pass` Send needs it). The migrations apply on start. Load the URLs and keys from the copy only, and stop if that fails or points anywhere but this machine:
+   ```sh
+   unset API_URL ANON_KEY DB_URL
+   env_out="$(supabase status -o env)" || exit 1
+   eval "$env_out"
+   case "$API_URL $DB_URL" in *127.0.0.1*127.0.0.1*) ;; *) echo "not local, stop"; exit 1;; esac
+   ```
+   Run steps 1 to 7 in one shell, or as one script, so the values and the stop hold for every step. Before `supabase start`, check the copy really has its own id (`grep -q '^project_id = "scribe-geo1"' supabase/config.toml || exit 1`). Before step 2, send one request as in step 3 but with its own address, `asha.geo1w@example.test` (never reused below): with nothing seeded yet the expected change is one `geo_unknown`; if no count changed, the hook is not wired, and nothing after it means anything.
+2. Seed two ranges and fresh metadata in the local database (`psql "$DB_URL"`). KP has a country `block` row in the seed; US has none. Do not use `ZZ`, which the lookup skips.
+   ```sql
+   insert into ops.geo_ip_ranges (ip_start, ip_end, country) values
+     ('198.51.100.0', '198.51.100.255', 'US'),
+     ('203.0.113.0', '203.0.113.255', 'KP');
+   insert into ops.geo_ip_meta (source, source_version, row_count) values ('geo1-local', 'test', 2)
+     on conflict (id) do update set loaded_at = now(), row_count = 2;
+   ```
+3. Each request below uses a new address (`asha.geo1a@example.test`, then `b`, `c` and so on), because the hook runs only when a user is created and a repeat also meets the 1-minute email limit. Read `select day, check_name, outcome, jurisdiction, n from ops.compliance_check_counts order by 1, 2, 3, 4;` before and after each request and record the change, not the total. Send the header the app sends, so the body is the one the app parses (auth-js sends `X-Supabase-Api-Version: 2024-01-01`, `fetch.ts:186-187`; without it Auth answers in an older shape):
+   ```sh
+   curl -s -i -X POST "$API_URL/auth/v1/otp" -H "apikey: $ANON_KEY" -H "content-type: application/json" \
+     -H "X-Supabase-Api-Version: 2024-01-01" -H "X-Forwarded-For: 203.0.113.7" \
+     -d '{"email":"asha.geo1a@example.test","create_user":true}'
+   ```
+4. Test 5, wire shape and when email meets the hook (also BL-2199). The request in step 3 from 203.0.113.7: record the status, the whole body (expected `403`, `code` `unknown`, `message` `signup_unavailable_region` and no other field of ours) and whether `select count(*) from auth.users where email = 'asha.geo1a@example.test';` is 0 afterwards. Then the same request from 198.51.100.7 with a new address: expected success, a `pass` change, and the mail in mailpit. Apple and Google need real provider tokens and cannot be run here; they stay with the staging run (BL-2202).
+5. Test 6, the count and the time limit. The refused request in step 4 should add one `block` with `KP`; section 1 says this most likely survives, and this run decides it. For the time limit, in the local database only (never in a migration), create `create table public.geo1_probe (v text, at timestamptz default now());` and replace the hook with a copy of the migration's own definition (keeping `security definer` and both `set` clauses, or the hook meets permission errors and no count moves at all) whose first statement is `insert into public.geo1_probe(v) values (current_setting('statement_timeout'));`. The hook is `security definer`, so the insert runs as the hook's owner; if it fails, the outer handler counts `error` and there is no reading, which is not a fault in the hook. Send one request from 198.51.100.7 with a new address, on the pass path so no refusal can take the reading with it. Record the value beside Auth's own hook timeout (as this Auth version documents it), `select rolconfig from pg_roles where rolname = 'supabase_auth_admin';` and the database default (`select setting from pg_settings where name = 'statement_timeout';` in a fresh session); `set role` does not apply a role's own setting, so read the role's value from `rolconfig`. Compare the values in milliseconds, not their spellings. A value equal to the role or database default, and different from Auth's, means Auth's setting did not reach the hook; if Auth's value equals the default, the reading cannot tell them apart, so say so. Put the original hook back (re-run its `create or replace` from the migration) before step 6.
+6. Test 4, the address. With new addresses each time, send step 3 with no `X-Forwarded-For`, with `198.51.100.9` alone, and with two entries (`203.0.113.7, 198.51.100.9`), and record which outcome each count change shows. If Auth reads the first entry, expect `pass` for 198.51.100.9 alone, `block` for the pair, and with no header whatever the local gateway's own address gives (most likely `geo_unknown`, unchecked); record what happens rather than asserting it. A local result shows how this Auth version reads the header behind the local gateway only; the hosted proxy chain, and whether Auth reads `Sb-Forwarded-For` first there, is not settled by it.
+7. Write the CLI version, the Auth image tag (`docker ps`), each command and each result under this section, with the date. Then tear down: `supabase stop --no-backup` in the copy (as CI does), and delete the copy, so the replaced hook, the probe table, the seed rows and the Asha users never reach the repo's own stack or a `supabase db diff`.
