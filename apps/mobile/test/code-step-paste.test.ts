@@ -104,8 +104,9 @@ function open() {
   };
   return {
     field,
-    /** What the field's text becomes (a keystroke, a paste or AutoFill all arrive as the whole new text). */
-    type: (text: string) => (field().props.onChangeText as (v: string) => void)(text),
+    /** What the field's text becomes (a keystroke, a paste or AutoFill all arrive as the whole new text), cut at the field's
+     *  maxLength as the phone cuts it, so no test feeds the screen text it could never get (review A of #2378). */
+    type: (text: string) => (field().props.onChangeText as (v: string) => void)(text.slice(0, field().props.maxLength as number)),
     pressContinue: () => (cont().props.onPress as () => void)(),
     continueDisabled: () => cont().props.disabled === true,
     value: () => field().props.value as string,
@@ -201,14 +202,15 @@ describe('[CR-189] more digits than the target are never sent at once', () => {
     expect(h.verifyEmailCode).toHaveBeenCalledWith('asha@example.com', '11234567');
   });
 
-  it('a paste with other digits after the code (9 or more in all) also waits, while exactly 8 with separators still sends', async () => {
+  it('a paste with other digits after the code (9 or more in all, within the field) also waits, while exactly 8 with separators still sends', async () => {
     let s = open();
-    s.type('12345678 valid 10 minutes');
+    expect(s.field().props.maxLength).toBe(12);
+    s.type('12345678 10m');
     await settle();
     expect(s.value()).toBe('12345678');
     expect(h.verifyEmailCode).not.toHaveBeenCalled();
     s = open();
-    s.type('Your code: 1234 5678');
+    s.type('1234 - 5678');
     await settle();
     expect(h.verifyEmailCode).toHaveBeenCalledTimes(1);
     expect(h.verifyEmailCode).toHaveBeenCalledWith('asha@example.com', '12345678');
@@ -270,6 +272,19 @@ describe('[CR-189] the code field takes digits only, and asks the phone for a on
     expect(normaliseCode('ASHA 1234-5678')).toBe('12345678');
     expect(normaliseCode('Code: 12.34_56')).toBe('123456');
     expect(normaliseCode('abcdef')).toBe('');
+    // Digits from other scripts are dropped, not read as 0 to 9: Arabic-Indic, full-width and Devanagari one to six.
+    expect(normaliseCode('\u0661\u0662\u0663\u0664\u0665\u0666')).toBe('');
+    expect(normaliseCode('\uff11\uff12\uff13\uff14\uff15\uff16')).toBe('');
+    expect(normaliseCode('\u0967\u0968\u0969\u096a\u096b\u096c')).toBe('');
+    expect(normaliseCode('12\uff13456')).toBe('12456');
+  });
+
+  it('a code in another script\'s digits sends nothing, so no try is spent on digits the server would not read', async () => {
+    const s = open();
+    s.type('\uff11\uff12\uff13\uff14\uff15\uff16');
+    await settle();
+    expect(s.value()).toBe('');
+    expect(h.verifyEmailCode).not.toHaveBeenCalled();
   });
 
   it('letters typed or pasted into the field never reach the field or the server', async () => {

@@ -18,7 +18,8 @@
  *   that length, because the hosted Supabase "Email OTP length" is a console step that flips on its own
  *   day: before it the server sends 6 digits, after it 8, and sign-in must work on both sides. A code is
  *   sent on its own at the target length, or when a whole code of at least 6 digits arrives at once
- *   (AutoFill or paste); a shorter typed code waits for Continue. Never submit a partial code on a timer:
+ *   (AutoFill or paste) into an empty field; a shorter typed code, a paste after a stray digit and more digits
+ *   than the target hold all wait for Continue (code.tsx onCode). Never submit a partial code on a timer:
  *   each wrong code counts toward the pause.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
