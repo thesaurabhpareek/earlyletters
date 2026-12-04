@@ -30,7 +30,7 @@ import { CreditCardIcon } from 'phosphor-react-native/src/icons/CreditCard';
 import { FileTextIcon } from 'phosphor-react-native/src/icons/FileText';
 import { useRef, useState } from 'react';
 import { ActivityIndicator, ScrollView, View, type Text as RNText } from 'react-native';
-import { afterCancel, bookRowKey, bookRowLabel, cancelFailureLine, cancelPressedThisSession, canDelete, confirmDay, failureLine, HELD, loadFailureLine, phoneLine, scheduledDay, whatHappens } from '@/components/settings/delete-account.logic';
+import { afterAccountChange, afterCancel, afterSignInAgain, bookRowKey, bookRowLabel, cancelFailureLine, cancelPressedThisSession, canDelete, confirmDay, failureLine, HELD, loadFailureLine, phoneLine, scheduledDay, STEP_ONE, switchedLine, whatHappens, type ConfirmPage } from '@/components/settings/delete-account.logic';
 import { shelfActions } from '@/components/book/shelf.logic';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -71,11 +71,18 @@ function DeleteAccountPage({ onRetry }: { onRetry: () => void }) {
   const colors = useTheme().c;
   const toast = useToast();
   const d = useAccountDeletion();
-  const [wanted, setWanted] = useState<'review' | 'confirm'>('review');
-  const [typed, setTyped] = useState('');
-  // Step 2 shows a failure only from its own Delete press: S14's hook keeps the last error until the next request,
+  // `tried`: step 2 shows a failure only from its own Delete press: S14's hook keeps the last error until the next request,
   // so without this an old line would come back (and be announced again) on a later visit to step 2.
-  const [tried, setTried] = useState(false);
+  const [p, setP] = useState<ConfirmPage>(STEP_ONE);
+  const { wanted, typed, tried } = p;
+  // BL-362 review: step 2 belongs to the signed-in user it was opened for. When that user changes (a fresh sign-in that
+  // ended in another account, a sign-out), the page goes back to step 1 with the word cleared, adjusted during render as
+  // the hook does, so no frame draws Delete armed for the new account.
+  const [pageSession, setPageSession] = useState(d.session);
+  if (pageSession !== d.session) {
+    setPageSession(d.session);
+    setP(afterAccountChange);
+  }
   // The scheduled page's failure is a Cancel deletion's only once Cancel was pressed: then the line says the outcome is
   // not known yet (BL-491 point 5), never "nothing has changed", which reads as if the request were blocked. Pressed in
   // this session only: after a sign-out and sign-in on the same page, a read that fails is the page's own failure again,
@@ -176,7 +183,7 @@ function DeleteAccountPage({ onRetry }: { onRetry: () => void }) {
   if (step === 'confirm') {
     const date = longDate(confirmDay(new Date()));
     const ready = canDelete(typed, d.busy);
-    const keep = () => (setWanted('review'), setTyped(''), setTried(false));
+    const keep = () => setP(STEP_ONE);
     return (
       <ScrollView
         key="confirm"
@@ -196,7 +203,7 @@ function DeleteAccountPage({ onRetry }: { onRetry: () => void }) {
           label={c.confirm.typeLabel}
           testID="deleteAccount.confirm.input"
           value={typed}
-          onChangeText={setTyped}
+          onChangeText={(t) => setP((q) => ({ ...q, typed: t }))}
           autoCapitalize="none"
           autoCorrect={false}
           autoComplete="off"
@@ -205,6 +212,24 @@ function DeleteAccountPage({ onRetry }: { onRetry: () => void }) {
           editable={!d.busy}
         />
         {tried ? failure : null}
+        {/* BL-362: the server asked for a fresh sign-in, and nothing was requested. Sign in runs it in place and then sends
+            the request once more (useAccountDeletion signInAgain); an email account goes to Settings > Account, as the
+            backup screen's "Sign in again" row does. Nothing is sent again without this press. */}
+        {tried && d.error === 'sign_in' ? (
+          <Button
+            variant="outline"
+            size="lg"
+            className="self-start"
+            disabled={d.busy}
+            label={c.signedOut.button}
+            testID="deleteAccount.confirm.signIn"
+            onPress={async () => {
+              if (!d.signInHere) return router.push('/settings/account');
+              const outcome = await d.signInAgain();
+              setP((q) => afterSignInAgain(q, outcome));
+            }}
+          />
+        ) : null}
         <View className="gap-2">
           {/* Filled in the destructive colour only when it will act; until then, and while the request is on its way, the
               outline of a filled button that waits, with the spinner inside it. */}
@@ -220,7 +245,7 @@ function DeleteAccountPage({ onRetry }: { onRetry: () => void }) {
             onPress={async () => {
               // Once per visit to this step: an offline retry does not play it again (BL-492 point 5).
               if (!tried) haptic('warning');
-              setTried(true);
+              setP((q) => ({ ...q, tried: true }));
               if (await d.request()) keep();
             }}>
             <Text tone={ready ? 'onDestructive' : 'muted'}>{c.confirm.button}</Text>
@@ -297,13 +322,14 @@ function DeleteAccountPage({ onRetry }: { onRetry: () => void }) {
         </Card>
       ) : null}
 
+      <ErrorLine message={switchedLine(p)} />
       {list.known ? null : (
         <>
           {loadFailure}
           {tryAgain}
         </>
       )}
-      <Button variant="outline" size="lg" fullWidth disabled={!list.known} label={c.continueButton} testID="deleteAccount.continue" onPress={() => setWanted('confirm')} />
+      <Button variant="outline" size="lg" fullWidth disabled={!list.known} label={c.continueButton} testID="deleteAccount.continue" onPress={() => setP({ ...STEP_ONE, wanted: 'confirm' })} />
     </ScrollView>
   );
 }

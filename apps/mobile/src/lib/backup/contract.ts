@@ -10,6 +10,7 @@
  * packV1), pinned in test/backup-keys.test.ts.
  */
 import { API_ERROR_CODES, ERROR_DETAILS } from '@scribe/api';
+import { SIGN_IN_AGAIN, signInAgainFor } from '../auth/sign-in-again.logic';
 import { concat, utf8ToBytes } from './bytes';
 
 export const BACKUP_BUCKET = 'entry-audio';
@@ -56,12 +57,12 @@ export const BACKUP_ERRORS = {
    * live session. Ask the person to sign in again, then retry; a silent token refresh cannot
    * satisfy it (S07 #138 `envelope.ts`: `reauth_required`, `tell_user`).
    */
-  stepUp: 'SCSTP',
+  stepUp: SIGN_IN_AGAIN.stepUp,
   /**
    * `28000`: not signed in, or details `session_ended`: the session was ended (the Stop link
    * signs out every session). Sign in again (S07 #138 `envelope.ts`: `unauthorized`, `reauth`).
    */
-  signedOut: '28000',
+  signedOut: SIGN_IN_AGAIN.signedOut,
 } as const;
 
 /**
@@ -70,9 +71,8 @@ export const BACKUP_ERRORS = {
  * `reauth_required` or `unauthorized`, or either detail. Nothing is retried silently.
  */
 export function needsSignIn(e: unknown): boolean {
-  if (!(e instanceof BackupServerError)) return false;
-  const again = ESCROW_DETAILS.signInAgain as readonly string[];
-  return e.code === BACKUP_ERRORS.stepUp || e.code === BACKUP_ERRORS.signedOut || again.includes(e.code) || (e.detail !== null && again.includes(e.detail));
+  // The rule itself is lib/auth/sign-in-again.logic.ts, shared with Delete account (BL-362) so the two cannot drift.
+  return e instanceof BackupServerError && signInAgainFor(e.code, e.detail);
 }
 
 export function isKeyExists(e: unknown): boolean {
@@ -178,7 +178,7 @@ export const ESCROW_DETAILS = {
    * ended (sqlstate `28000`, detail `session_ended`: a Stop signs out every session). Nothing
    * was asked either way. `needsSignIn` checks these with the main project's `SCSTP` and `28000`.
    */
-  signInAgain: ['step_up_required', 'session_ended', 'reauth_required', 'unauthorized'],
+  signInAgain: SIGN_IN_AGAIN.details,
 } as const;
 
 /**

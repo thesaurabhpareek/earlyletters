@@ -251,7 +251,7 @@ describe('[S64] the page', () => {
 
 
   it('step 1: Continue opens step 2, only once every book\'s outcome is on the page; a page that could not list them says so', () => {
-    expect(STATE.review()).toContain("<Button variant=\"outline\" size=\"lg\" fullWidth disabled={!list.known} label={c.continueButton} testID=\"deleteAccount.continue\" onPress={() => setWanted('confirm')} />");
+    expect(STATE.review()).toContain("<Button variant=\"outline\" size=\"lg\" fullWidth disabled={!list.known} label={c.continueButton} testID=\"deleteAccount.continue\" onPress={() => setP({ ...STEP_ONE, wanted: 'confirm' })} />");
     expect(between('{list.known ? null : (', ')}')).toMatch(/\{loadFailure\}\s*\{tryAgain\}/);
   });
 
@@ -291,17 +291,18 @@ describe('[S64] the page', () => {
   it('step 2: the final confirm plays warning once per visit (an offline retry stays quiet, BL-492 point 5), and a request that went through leaves step 2 behind', () => {
     expect(page.match(/haptic\('warning'\)/g)).toHaveLength(1);
     const press = between('variant="destructive"', '</Button>');
-    expect(press).toMatch(/if \(!tried\) haptic\('warning'\);\s*setTried\(true\);\s*if \(await d\.request\(\)\) keep\(\);/);
-    expect(STATE.confirm()).toContain("const keep = () => (setWanted('review'), setTyped(''), setTried(false));");
+    expect(press).toMatch(/if \(!tried\) haptic\('warning'\);\s*setP\(\(q\) => \(\{ \.\.\.q, tried: true \}\)\);\s*if \(await d\.request\(\)\) keep\(\);/);
+    expect(STATE.confirm()).toContain('const keep = () => setP(STEP_ONE);');
   });
 
   it('step 2: a failure shows only after its own Delete press, never a line left from an earlier try (lens B S2)', () => {
     const s = STATE.confirm();
-    expect(page).toContain('const [tried, setTried] = useState(false);');
+    expect(page).toContain('const [p, setP] = useState<ConfirmPage>(STEP_ONE);');
+    expect(page).toContain('const { wanted, typed, tried } = p;');
     expect(s).toContain('{tried ? failure : null}');
     expect(s).not.toMatch(/\{failure\}/);
     // Set before the request starts (so its own failure shows), cleared by Keep my account and after a request that worked.
-    expect(between('variant="destructive"', '</Button>').indexOf('setTried(true)')).toBeLessThan(between('variant="destructive"', '</Button>').indexOf('d.request()'));
+    expect(between('variant="destructive"', '</Button>').indexOf('tried: true')).toBeLessThan(between('variant="destructive"', '</Button>').indexOf('d.request()'));
   });
 
   it('step 2: Keep my account is quiet and the default: VoiceOver\'s escape takes it', () => {

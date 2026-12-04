@@ -10,12 +10,13 @@ import { useAuth } from '@/lib/auth/session-provider';
 import { usePlan } from '@/lib/billing';
 import { bookVisibleNow, currentUserId, deleteSetting, getSetting, listEntriesForChild, setSetting, uuidv7 } from '@/lib/store';
 import {
-  cancelDeletion, forgetAnalytics, loadBooks, loadStatus, requestDeletion, retryForget,
-  type AnalyticsIds, type CancelFailure, type DeletionClient, type FlagStore,
+  cancelDeletion, forgetAnalytics, loadBooks, loadStatus, requestDeletion, retryForget, sessionUserIs,
+  type AnalyticsIds, type DeletionClient, type DeletionFailure, type FlagStore,
 } from './api';
 import { clearConsentCopy } from '@/lib/export/consent-copy';
 import { bookImpacts, impactLines, showSubscriptionNotice, type ServerStatus, type SyncBook } from './logic';
 import { recordCancelled, recordRequested, recordStatus } from './note-store';
+import { freshSignInFor, type SignInAgainOutcome } from './step-up';
 
 const flags: FlagStore = { get: getSetting, set: setSetting, remove: deleteSetting };
 const ids: AnalyticsIds = { ids: analyticsIdsForDeletion, forget: forgetAnalyticsIds, forgetSome: forgetAnalyticsIdsSome, holdsIds: analyticsHoldsIds };
@@ -39,8 +40,9 @@ export function useAccountDeletion() {
   const userId = authUserId(auth.state);
   const [status, setStatus] = useState<ServerStatus | null>(null);
   const [books, setBooks] = useState<SyncBook[] | null>(null);
-  // `limited` and `auth` come only from a Cancel deletion (CDesO-58, CDesO-59); a read or a request sets offline or failed.
-  const [error, setError] = useState<CancelFailure | null>(null);
+  // `limited` and `auth` come only from a Cancel deletion (CDesO-58, CDesO-59); a read or a request sets offline or failed,
+  // and a request also `sign_in`, when the server asks for a fresh sign-in first (BL-362).
+  const [error, setError] = useState<DeletionFailure | null>(null);
   const [cancelled, setCancelled] = useState(false);
   // CDesO-64: a Cancel deletion ended `offline` or `failed`, so the phone does not know whether that press cancelled, and
   // the date the page draws rests on a read from before it. Kept until something settles the request (a status read that
@@ -95,11 +97,12 @@ export function useAccountDeletion() {
   const lines = useMemo(() => (books ? impactLines(bookImpacts(books, myLetterCount)) : null), [books]);
   const subscriptionNotice = showSubscriptionNotice(plan.details);
 
-  const request = useCallback(async (): Promise<boolean> => {
+  // `afterSignIn`: this is the one request a fresh sign-in allows (signInAgain); a second ask for a sign-in is a failure.
+  const request = useCallback(async (afterSignIn = false): Promise<boolean> => {
     if (!client) return false;
     setBusy(true);
     setError(null);
-    const r = await requestDeletion(client, subscriptionNotice ? true : plan.details.status === 'none' ? false : null);
+    const r = await requestDeletion(client, subscriptionNotice ? true : plan.details.status === 'none' ? false : null, afterSignIn);
     if (!r.ok) {
       setBusy(false);
       setError(r.reason);
@@ -161,6 +164,37 @@ export function useAccountDeletion() {
     return true;
   }, [client, userId]);
 
+  // BL-362: the request answered `sign_in`, and the person pressed Sign in. The fresh sign-in runs here, in place (step-up.ts),
+  // and only if it succeeds, as the person who pressed, is the request sent once more. A cancelled or failed sign-in sends
+  // nothing and says that nothing has changed. A sign-in that ended in another account (or whose session cannot be read)
+  // sends nothing either, and answers `other_account`: the page then closes step 2, because the word was typed for the
+  // account that pressed (delete-account.logic.ts afterSignInAgain). Never called on its own: only the person's press on
+  // Sign in starts it, and a second press while one runs starts nothing (one sheet, one request).
+  const freshSignIn = freshSignInFor(auth);
+  const signingIn = useRef(false);
+  const signInAgain = useCallback(async (): Promise<SignInAgainOutcome> => {
+    if (!client || !freshSignIn || signingIn.current) return 'not_requested';
+    signingIn.current = true;
+    try {
+      const who = userId;
+      setBusy(true);
+      setError(null);
+      const signedIn = await freshSignIn();
+      if (!signedIn.ok) {
+        setBusy(false);
+        setError('failed');
+        return 'not_requested';
+      }
+      if (!(await sessionUserIs(client, who))) {
+        setBusy(false);
+        return 'other_account';
+      }
+      return (await request(true)) ? 'requested' : 'not_requested';
+    } finally {
+      signingIn.current = false;
+    }
+  }, [client, freshSignIn, userId, request]);
+
   return {
     configured: auth.configured,
     signedIn: auth.signedIn,
@@ -174,6 +208,9 @@ export function useAccountDeletion() {
     session: session.n,
     request,
     cancel,
+    /** Whether Sign in can run here, in place (false for an email account: the page sends the person to Settings > Account). */
+    signInHere: freshSignIn !== null,
+    signInAgain,
     signOut: auth.signOut,
   };
 }
