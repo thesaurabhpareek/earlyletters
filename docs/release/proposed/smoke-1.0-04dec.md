@@ -77,7 +77,7 @@ Before the run, on the build day, list every PR merged into `develop` after the 
 
 ## 5. First pass, about 30 minutes
 
-One phone, PV build, fresh install, signed in with account 1 (section 2), in this order: 5.2, 5.3, 5.1, then 5.4 to 5.8. The minutes add up to 30, plus the speech download and the one-minute resend wait. On TF, skip 5.2; in 5.3 there is no "Signed in as" line, the name field reads "Name", and the birthday shows only once a letter is typed (#825 changes PV only).
+One phone, PV build, fresh install, signed in with account 1 (section 2), in this order: 5.2, 5.3, 5.1, then 5.4 to 5.7 (5.8 runs inside 5.6, after its step 2). The minutes add up to 30, plus the speech download and the one-minute resend wait. On TF, skip 5.2; in 5.3 there is no "Signed in as" line, the name field reads "Name", and the birthday shows only once a letter is typed (#825 changes PV only).
 
 ### 5.1 The version and the Me tab (1 min, right after 5.3)
 Steps: when first run ends, tap Me. Read the top card (there is no row named "Account"). Scroll to the end.
@@ -153,7 +153,7 @@ Proves: the very short take and the confirmed Let it go, #801 (BL-379); a let-go
 Steps:
 1. Open the letter from the Book. Tap "Change words". Change one word. Save.
 2. On the letter page, tap "Put it back" on that change.
-3. Tap Delete, then "Delete letter".
+3. Run 5.8 now, while this letter is still open (this step deletes the only letter). Then tap Delete, then "Delete letter".
 4. On the Book, see the toast. Tap the Home tab, then the Book tab again.
 5. On Home, tap "Not much today". Read the line, tap its Undo.
 6. Tap "Not much today" again. On the Book, open the quiet-day mark and remove it so "Mark removed." shows. Tap the Home tab, then the Book again.
@@ -172,7 +172,7 @@ Expected: Home shows at most one card or line (a waiting letter, a past letter, 
 Proves: NS-50-R11 as ruled by CR-269 (#2384 erratum E102; tests #2371, #2373). Words: `strings.en.ts:916` and `:917`.
 
 ### 5.8 The app switcher hides a letter (1 min)
-Steps: with App lock off (Me, Privacy), open a letter. Swipe up and hold to show the app switcher.
+Steps: run this inside 5.6, after its step 2, on the letter that is open there (5.6 step 3 deletes the only letter). With App lock off (Me, Privacy), swipe up and hold to show the app switcher, then go back to the app.
 Expected: the app's card shows a cover, not the letter's words.
 Proves: #1442 (BL-1407). No words.
 
@@ -242,7 +242,7 @@ Shorter. Same phone unless it says two phones. Each line: what to do, what you s
 ### 6.7 Export
 - Export on a phone with a recording that has no letter: the file holds a `not-in-the-book/` folder (`packages/content/src/features/export.en.ts:185`). #2243, #2251 (BL-388).
 - PV: the export carries the phone's copy of the consent record, and its README says usage only. #2094, #2008.
-- Queued: Export everything says why it waits. Needs a book with no letter: on TF, after the Erase everything item in 6.2 (run last), make the drill book again (first run: "Asha", a birthday, "Mama"). Me, "Export your book" (`strings.en.ts:1481`). The line "You can export once the book has a letter." shows above the disabled button (`packages/content/src/features/export.en.ts:22`). With VoiceOver on the button, with #2394 merged it reads that line as its hint; without #2394 it gives no reason. #2394 (BL-425).
+- Queued: Export everything says why it waits. Needs a book with no letter. On PV: right after 5.6, the book has no letter left (quiet-day marks are never counted as letters, `apps/mobile/src/lib/export/device.ts:280`). On TF: after the Erase everything item in 6.2 (run last), make the drill book again (first run: "Asha", a birthday, "Mama"). Me, "Export your book" (`strings.en.ts:1481`). The line "You can export once the book has a letter." shows above the disabled button (`packages/content/src/features/export.en.ts:22`). With VoiceOver on the button, with #2394 merged it reads that line as its hint; without #2394 it gives no reason. #2394 (BL-425).
 - PV, only if the Delete account row shows (section 2): with a deletion request open, Export still holds the letters the request moved to Recently deleted. Cancel the request after. #803 (BL-446).
 
 ### 6.8 Words and motion (spot check while doing the above)
