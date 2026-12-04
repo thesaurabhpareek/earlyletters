@@ -49,6 +49,7 @@ vi.mock('../src/lib/account-deletion/api', () => ({
 }));
 vi.mock('../src/lib/account-deletion/note-store', () => ({ recordCancelled: vi.fn(), recordRequested: vi.fn(), recordStatus: vi.fn() }));
 
+import { recordCancelled, recordStatus } from '../src/lib/account-deletion/note-store';
 import { useAccountDeletion } from '../src/lib/account-deletion/use-account-deletion';
 import { renderHook } from './helpers/mini-react';
 
@@ -56,6 +57,8 @@ const settled = () => new Promise((res) => setTimeout(res, 0));
 
 beforeEach(() => {
   h.cancelDeletion.mockReset();
+  vi.mocked(recordCancelled).mockClear();
+  vi.mocked(recordStatus).mockClear();
   h.status = { ok: true, value: { state: 'scheduled', requestId: 'req-asha', scheduledFor: '2026-12-27T00:00:00Z' } };
   h.auth = signedIn('user-asha');
 });
@@ -146,8 +149,12 @@ describe('[review Shoulds on #2217] a cancel answer that lands after the session
     run.rerender();
     await settled();
     expect(run.result.current.session).toBe(2);
+    vi.mocked(recordStatus).mockClear();
     answer({ ok: false, reason: 'failed' });
     expect(await pressed).toBe(false);
+    // A dropped answer writes nothing, the phone's note included (review Should 1 on #2231).
+    expect(recordCancelled).not.toHaveBeenCalled();
+    expect(recordStatus).not.toHaveBeenCalled();
     // Without the drop, the Delete account page drew "Nothing has changed." under this session's date for a press whose
     // outcome is unknown (`cancelTried` is false there, so the page fell to failureLine).
     expect(run.result.current.error).toBeNull();
@@ -174,8 +181,14 @@ describe('[review Shoulds on #2217] a cancel answer that lands after the session
       h.auth = signedIn('user-other');
       run.rerender();
       await settled();
+      vi.mocked(recordCancelled).mockClear();
+      vi.mocked(recordStatus).mockClear();
       answer(late);
       await pressed;
+      // The note on the phone is keyed to the user signed in when it is written, so a late answer that wrote it would put
+      // Asha's cancel or executing state under the other account (review Should 1 on #2231).
+      expect(recordCancelled, late.ok ? 'success' : 'executing').not.toHaveBeenCalled();
+      expect(recordStatus, late.ok ? 'success' : 'executing').not.toHaveBeenCalled();
       expect(run.result.current.status, late.ok ? 'success' : 'executing').toEqual({ state: 'scheduled', requestId: 'req-other', scheduledFor: '2027-01-05T00:00:00Z' });
       expect(run.result.current.cancelled).toBe(false);
       run.unmount();
