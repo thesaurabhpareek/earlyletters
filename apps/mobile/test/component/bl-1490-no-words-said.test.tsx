@@ -206,7 +206,7 @@ describe('[BL-1490] [BL-269] [PER4-018] the no-words card on the mounted Review 
     expect(harness.announced).toEqual([]);
     vi.advanceTimersByTime(1);
     expect(harness.announced).toEqual([wordsCopy.noSpeech.title]);
-    // Only the title: never the body, and never a line that says nobody spoke (D-086).
+    // Only the title: never the body, and never a line that says nobody spoke (D-084).
     expect(harness.announced.join('\n')).not.toContain(wordsCopy.noSpeech.body);
   });
 

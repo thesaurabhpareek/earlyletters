@@ -9,10 +9,11 @@
  * of its actions, "Keep the recording" and the quiet "Write the words", are buttons with their own names and testIDs,
  * whole, with no line limit, not disabled and not hidden from VoiceOver, and nothing else is offered (no Try again, no
  * Record again); on the letter page the note is whole and the card's one action, "Write the words", is the same; and
- * neither line says nobody spoke (D-086). At AX5 the app's own large-text branches run (the a11y hooks read the scale);
+ * neither line says nobody spoke (D-084). At AX5 the app's own large-text branches run (the a11y hooks read the scale);
  * react-native-web draws no text scale, so the markup itself is the same at both sizes.
- * What it does NOT prove: VoiceOver's focus order, the height of the stack on an SE at AX5, or scrolling; those stay on
- * the device plan (docs/qa/DEVICE_TEST_PLAN.md). The spoken title is bl-1490-no-words-said.test.tsx.
+ * What it does NOT prove: VoiceOver's focus order, the height of the stack on an SE at AX5, or scrolling; those are
+ * device checks, and docs/qa/DEVICE_TEST_PLAN.md has no step for this card yet (a follow-up row). The spoken title is
+ * bl-1490-no-words-said.test.tsx.
  *
  * Stood in: the route params, the store (one draft and one kept letter for Asha), the words queue (the done, no-words
  * job), the player, the card-to-page carry, and the parts of both screens that need a phone or never draw in this
@@ -311,7 +312,7 @@ describe.each([
     harness.fontScale = scale;
   });
 
-  it('shows the title as a heading and the body, each whole, and the title never says nobody spoke (D-086)', () => {
+  it('shows the title as a heading and the body, each whole, and the title never says nobody spoke (D-084)', () => {
     const html = renderMarkup(<Review />);
     expect(html).toMatch(new RegExp(`role="heading"[^>]*>${esc(wordsCopy.noSpeech.title)}<`));
     expect(html).toContain(`>${esc(wordsCopy.noSpeech.body)}<`);
@@ -354,7 +355,7 @@ describe.each([
     harness.fontScale = scale;
   });
 
-  it("shows the letter's note whole, and it never says nobody spoke (D-086)", () => {
+  it("shows the letter's note whole, and it never says nobody spoke (D-084)", () => {
     const html = renderMarkup(<LetterScreen />);
     expect(html).toContain(`>${esc(bookCopy.nobodySpoke)}<`);
     expect(bookCopy.nobodySpoke).not.toMatch(/nobody|no one|silen|did not speak|didn.t speak|no talking/i);
