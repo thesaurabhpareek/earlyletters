@@ -187,11 +187,13 @@ describe('[NS-50-R11] Home is not a feed', () => {
   it('the waiting set keeps its list, and no line counts what is waiting', () => {
     const words = en.tonight.draft as Record<string, string>;
     for (const [k, v] of Object.entries(words)) expect(v, k).not.toMatch(/\d|\{count\}|\{n\}/);
-    // The held row shows its words and its list, never its count.
-    expect(code('components/tonight/held-row.tsx')).not.toMatch(/\.count\b/);
-    const cards = ['d1', 'd2', 'd3'].map((n) => draftCard(draft(`0199a5b0-0000-7000-8000-0000000000${n}`), NOW));
-    const slip = chooseSlip(state({ cards }));
+    // The held row shows its words and its list, never its count, by name or by length.
+    expect(code('components/tonight/held-row.tsx')).not.toMatch(/\.count\b|\.length\b/);
+    // Rank 1 keeps its whole list: every waiting draft is in the one waiting slip, each once.
+    const ids = ['d1', 'd2', 'd3'].map((n) => `0199a5b0-0000-7000-8000-0000000000${n}`);
+    const slip = chooseSlip(state({ cards: ids.map((id) => draftCard(draft(id), NOW)) }));
     expect(slip?.type).toBe('waiting');
-    if (slip?.type === 'waiting') expect(slip.rows.length).toBeGreaterThan(0);
+    const shown = slip?.type === 'waiting' ? slip.rows.flatMap((r) => (r.kind === 'held' ? r.cards.map((c) => c.id) : [r.card.id])) : [];
+    expect([...shown].sort()).toEqual([...ids].sort());
   });
 });
