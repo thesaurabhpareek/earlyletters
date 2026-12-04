@@ -210,6 +210,13 @@ const MEDIA_PHASE_VARIABLES = [
 /** The profiles that write them: the store profiles (scripts/release/store-flags.mjs, the same reading as G6). */
 const MEDIA_PHASE_PROFILES: readonly string[] = ['preview', 'production', 'testflight'];
 
+/**
+ * CR-189: the email code length the store builds target, written as "8" in every store profile (the same profiles
+ * as MEDIA_PHASE_PROFILES, so the testflight flip stays one line) and left out of development and e2e. The app also
+ * accepts a 6-digit code (lib/auth/email.ts), so a build works on either side of the hosted "Email OTP length" flip.
+ */
+const STORE_ONLY_VARIABLES = ['EXPO_PUBLIC_EMAIL_OTP_LENGTH'] as const;
+
 /** Project values that come only from EAS environment variables (docs/release/TESTFLIGHT.md step 7). */
 const FROM_EAS_ONLY = [
   'EXPO_PUBLIC_SUPABASE_URL',
@@ -228,7 +235,7 @@ const FROM_EAS_ONLY = [
  */
 function configForProfile(name: string, opts: { easBuild?: boolean; extra?: Record<string, string> } = {}): ExpoConfig {
   const env = { ...(easFile.build[name]?.env ?? {}), ...(opts.extra ?? {}), ...(opts.easBuild ? { EAS_BUILD_PROFILE: name } : {}) };
-  const names = [...PROFILE_VARIABLES, ...ALPHA_ONLY_VARIABLES, ...NON_ALPHA_ONLY_VARIABLES, ...MEDIA_PHASE_VARIABLES, ...FROM_EAS_ONLY, 'EXPO_PUBLIC_E2E', 'EAS_BUILD_PROFILE'];
+  const names = [...PROFILE_VARIABLES, ...ALPHA_ONLY_VARIABLES, ...NON_ALPHA_ONLY_VARIABLES, ...MEDIA_PHASE_VARIABLES, ...STORE_ONLY_VARIABLES, ...FROM_EAS_ONLY, 'EXPO_PUBLIC_E2E', 'EAS_BUILD_PROFILE'];
   const saved = Object.fromEntries(names.map((k) => [k, process.env[k]]));
   try {
     for (const k of names) delete process.env[k];
@@ -272,10 +279,12 @@ describe('eas.json (POPS-02, POPS-08): the alpha profile story (D-106)', () => {
         // D-121: production (the staged 1.0 store build) is English only too, and still shows Delete account.
         const englishOnly = alpha || name === 'production';
         const store = MEDIA_PHASE_PROFILES.includes(name);
-        expect(Object.keys(env).sort(), name).toEqual([...PROFILE_VARIABLES, ...(englishOnly ? ALPHA_ONLY_VARIABLES : []), ...(alpha ? [] : NON_ALPHA_ONLY_VARIABLES), ...(store ? MEDIA_PHASE_VARIABLES : [])].sort());
+        expect(Object.keys(env).sort(), name).toEqual([...PROFILE_VARIABLES, ...(englishOnly ? ALPHA_ONLY_VARIABLES : []), ...(alpha ? [] : NON_ALPHA_ONLY_VARIABLES), ...(store ? [...MEDIA_PHASE_VARIABLES, ...STORE_ONLY_VARIABLES] : [])].sort());
         // BL-858: each media phase switch is written as exactly "off" in a store profile (not "On", " off " or absent),
         // and left out of development, which is not a store build.
         for (const k of MEDIA_PHASE_VARIABLES) expect(env[k], `${name} ${k}`).toBe(store ? 'off' : undefined);
+        // CR-189: the store builds target 8-digit email codes (and still accept 6).
+        expect(env.EXPO_PUBLIC_EMAIL_OTP_LENGTH, name).toBe(store ? '8' : undefined);
         expect(env.EXPO_PUBLIC_ENGLISH_ONLY, name).toBe(englishOnly ? 'on' : undefined);
         // D-125 item 2: the spoken-language list sits next to it and names English alone, so these builds hear as before.
         expect(env.EXPO_PUBLIC_SPOKEN_LANGUAGES, name).toBe(englishOnly ? 'en' : undefined);
@@ -532,7 +541,7 @@ const { getPrebuildConfigAsync } = createRequire(prebuildRequire.resolve('@expo/
 const { compileModsAsync } = prebuildRequire('expo/config-plugins');
 
 async function introspectedIos(name: string, extra: Record<string, string> = {}): Promise<{ entitlements?: Record<string, unknown>; infoPlist?: Record<string, unknown> }> {
-  const names = [...PROFILE_VARIABLES, ...ALPHA_ONLY_VARIABLES, ...NON_ALPHA_ONLY_VARIABLES, ...MEDIA_PHASE_VARIABLES, ...FROM_EAS_ONLY, 'EXPO_PUBLIC_E2E', 'EAS_BUILD_PROFILE'];
+  const names = [...PROFILE_VARIABLES, ...ALPHA_ONLY_VARIABLES, ...NON_ALPHA_ONLY_VARIABLES, ...MEDIA_PHASE_VARIABLES, ...STORE_ONLY_VARIABLES, ...FROM_EAS_ONLY, 'EXPO_PUBLIC_E2E', 'EAS_BUILD_PROFILE'];
   const saved = Object.fromEntries(names.map((k) => [k, process.env[k]]));
   try {
     for (const k of names) delete process.env[k];

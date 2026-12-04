@@ -14,7 +14,7 @@
  * - shouldCreateUser stays true: "new" and "returning" look the same, so the
  *   response never reveals whether an address has an account.
  * - Code length (CR-189, review M4): the store build targets 8 digits (EXPO_PUBLIC_EMAIL_OTP_LENGTH, 6 to
- *   10, default 8; eas.json sets it for preview and production). The field also accepts a code of 6 to
+ *   10, default 8; eas.json sets it in the store profiles). The field also accepts a code of 6 to
  *   that length, because the hosted Supabase "Email OTP length" is a console step that flips on its own
  *   day: before it the server sends 6 digits, after it 8, and sign-in must work on both sides. A code is
  *   sent on its own at the target length, or when a whole code of at least 6 digits arrives at once
