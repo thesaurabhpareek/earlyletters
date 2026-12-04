@@ -38,7 +38,8 @@ export const STATUS_BASELINE = new Map([
  * is right. A "blocked" with no parenthesis naming the rows it waits on has no blockers, so the
  * dispatcher runs it at once: that fails too. Every field copied from the backlog into a message
  * goes through echo(): printable ASCII, at most ECHO_MAX characters; a whole message, error or
- * baselined warning, is at most MESSAGE_MAX (clip).
+ * baselined warning, is at most MESSAGE_MAX (clip). A Status with an invisible character, or one the
+ * dispatcher can run that is not the listed value as written, fails baselined or not (BL-2367).
  */
 export function checkStatuses(tasks, baseline = STATUS_BASELINE) {
   const errors = [];
@@ -65,6 +66,17 @@ export function checkStatuses(tasks, baseline = STATUS_BASELINE) {
       errors.push(clip(`${where}: the Status line has a second "Status:", or a control, format, invisible or line separator character (such as CR, NEL, U+2028, a zero-width space or a bidi mark) that can hide or move a field; write one plain Status line`));
       continue;
     }
+    // A character a reader cannot see anywhere on the line ("ready (Mo<U+200B>de: human)") reads to
+    // a person as something the dispatcher does not, and the dispatcher holds the row (lib.mjs
+    // unreadable), so it fails for every row, baselined or not, with the text shown escaped.
+    if (t.statusInvisible) {
+      // Only a listed value followed by nothing but noise gets the exact rewrite: any other hint
+      // would carry the invisible text into what it says to write.
+      const exact = t.statusValue && hint(t.statusText, t.statusValue);
+      const fixIt = exact === `write "${t.statusValue}"` || exact === BLOCKED_HINT ? exact : "write the Status in plain text";
+      errors.push(clip(`${where}: Status "${echo(t.statusText)}" has a control, format or invisible character, so a reader sees a word the dispatcher does not; ${fixIt}`));
+      continue;
+    }
     // "blocked" with no "(...)" has no blockers, so the dispatcher runs it at once, whatever the
     // spelling (a Kelvin sign lower-cases to "k"). One whose parenthesis names anything but backlog
     // ids never runs (lib.mjs blockers null): it passes.
@@ -72,15 +84,17 @@ export function checkStatuses(tasks, baseline = STATUS_BASELINE) {
       errors.push(clip(`${where}: Status "${echo(t.statusText)}" names no blocker in a parenthesis, so the dispatcher runs it at once; ${hint(t.statusText, "blocked")}`));
       continue;
     }
+    // The dispatcher reads the first word, lower-cased: "bloc<U+212A>ed (BL-1)" with a Kelvin sign
+    // reads as "blocked" and runs once BL-1 is done, though the text is no listed value. A value
+    // the dispatcher can run must be the listed value the text starts with, baselined or not
+    // (lib.mjs unreadable holds the row until then).
+    if (RUNS.has(t.status) && t.statusValue?.split(" ")[0] !== t.status) {
+      errors.push(clip(`${where}: Status "${echo(t.statusText)}" reads as "${t.status}" to the dispatcher, which can run it, but is not that listed value as written (a lookalike letter); write "${t.status}" in plain ASCII`));
+      continue;
+    }
     if (t.statusValue) {
       const first = t.statusValue.split(" ")[0];
       if (t.status === first) {
-        // An accepted value with a character a reader cannot see ("ready (Mo<U+200B>de: human)")
-        // reads to a person as something the dispatcher does not, so it fails, baselined or not.
-        if (t.statusInvisible) {
-          errors.push(clip(`${where}: Status "${echo(t.statusText)}" has a control, format or invisible character, so a reader sees a word the dispatcher does not; write the Status in plain text`));
-          continue;
-        }
         heldNote(t, where, warnings);
         if (fix) warnings.push(`${where}: baseline entry no longer needed, its status "${t.statusValue}" is listed; delete ${t.id} from STATUS_BASELINE in scripts/agents/check.mjs`);
         continue;

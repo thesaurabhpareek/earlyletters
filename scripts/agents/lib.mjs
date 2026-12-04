@@ -323,7 +323,12 @@ export function primaryOwner(task, owners) {
  */
 export function eligibility(task, byId) {
   if (task.mode !== "agent") return { ok: false, reason: `mode ${task.mode ?? "unknown"}` };
-  const done = (id) => byId.get(id)?.status === "done";
+  // A Status line a person and the dispatcher can read two ways never runs, and never counts as
+  // done for a row that depends on it (BL-2367). check.mjs fails each of these, but the dispatcher
+  // reads docs/BACKLOG.md as it is on the base branch, so it holds them itself.
+  const why = unreadable(task);
+  if (why) return { ok: false, reason: why };
+  const done = (id) => byId.get(id)?.status === "done" && !unreadable(byId.get(id));
   if (task.status === "blocked") {
     if (!task.blockers) return { ok: false, reason: "blocked on a non-backlog item" };
     const open = task.blockers.filter((id) => !done(id));
@@ -334,6 +339,23 @@ export function eligibility(task, byId) {
   const deps = task.dependsOn.filter((id) => !done(id));
   if (deps.length) return { ok: false, reason: `depends on ${deps.join(", ")}` };
   return { ok: true };
+}
+
+/**
+ * Why a row's Status line cannot be trusted, or undefined. Set by parseStatusLine: more than one
+ * Status line, a line that hides or moves a field (statusHidden), a character a reader cannot see
+ * (statusInvisible), or a first word the dispatcher reads as a value it runs ("ready", "blocked")
+ * that is not the listed value the text starts with, such as "bloc\u212aed" with a Kelvin sign,
+ * which lower-cases to "blocked". A task built by hand, with no statusText, is read as it is.
+ */
+export function unreadable(task) {
+  if (task.statusLines > 1) return `${task.statusLines} Status lines`;
+  if (task.statusHidden) return "Status line hides or moves a field";
+  if (task.statusInvisible) return "Status has an invisible character";
+  if (task.statusText !== undefined && statusValue(task.statusText)?.split(" ")[0] !== task.status) {
+    return "Status is not a listed value";
+  }
+  return undefined;
 }
 
 /** Backlog ids already being worked on, from open PR branches and titles. */
