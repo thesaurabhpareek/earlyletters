@@ -620,11 +620,12 @@ function labelAnswers(markdown: string): Record<string, string> {
 }
 
 /**
- * The label answers in force when the four texts were last read together (27 Nov 2026, label file 2.2.0). When any
- * answer changes, this test fails: read the four LABEL_TEXTS against the new label, change the ones it makes untrue
+ * The label answers in force when the four texts were last read together (4 Dec 2026, label file 2.3.0). 2.3.0 turns
+ * Other Data Types to Yes (linked, not tracking, App Functionality); the four texts were read against it and none says
+ * or implies that nothing else is collected, so none changed. When any answer changes, this test fails: read the four LABEL_TEXTS against the new label, change the ones it makes untrue
  * (through the content owner), and move this pin, all in the same pull request.
  */
-const PINNED_ANSWERS_SHA256 = '645cf3ec3710d6d72e5e9cad0347dd4f740b11acfba568f9ab608b71c96ac1d7';
+const PINNED_ANSWERS_SHA256 = '62bfeb1df8aa864646cec1b7e826775a9bc109eed39ff0f075650c25678b05cc';
 
 const answersDigest = (answers: Record<string, string>) =>
   createHash('sha256')
