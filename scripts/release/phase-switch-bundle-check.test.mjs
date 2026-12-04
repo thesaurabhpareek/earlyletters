@@ -5,11 +5,13 @@
 // routes, the store profiles and the positive control run on real exports of the real app in
 // phase-switch-bundle-check.bundles.test.mjs.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { align, canaries, census, checkTexts, CHECK_PATHS, isOn, literalValue, loadBundle, main, PHASE_SWITCHES, readerValues } from './phase-switch-bundle-check.mjs';
+import { align, buildEnv, CACHE_PROBE, canaries, census, checkProfile, checkTexts, CHECK_PATHS, exportEmbed, isOn, literalValue, loadBundle, main, PHASE_SWITCHES, readerValues } from './phase-switch-bundle-check.mjs';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const caps = await import(pathToFileURL(join(REPO, 'apps/mobile/src/lib/capabilities.ts')).href);
@@ -258,6 +260,115 @@ test('[BL-2272] --changed-since runs the exports for app, package and check path
   assert.equal(await decide(['scripts/release/phase-switch-bundle-check.mjs']), 'run=true');
   assert.equal(await decide([], 128), 'run=true');
   assert.ok(CHECK_PATHS.some((re) => re.test('scripts/release/phase-switch-bundle-check.bundles.test.mjs')));
+});
+
+// BL-2393: with CI set, export:embed drops --reset-cache, and Metro's transform cache ignores EXPO_PUBLIC_* values, so
+// a warm cache ships an earlier build's value. fakeMetro is Metro with exactly that flaw: its one cache store is
+// <TMPDIR>/metro-cache (or wherever `cacheIn` says), keyed without the value, and the bundle carries the cached
+// value. The real-bundle file reproduces the flaw on the real app and checks the same guarantee there.
+const scratch = [];
+process.on('exit', () => {
+  for (const d of scratch) rmSync(d, { recursive: true, force: true });
+});
+const tmp = (name) => {
+  const d = mkdtempSync(join(tmpdir(), `bl2393-${name}-`));
+  scratch.push(d);
+  return d;
+};
+const fakeMetro = ({ stores = ['FileStore'], probeStatus = 0, probeWrites = false, cacheIn = (env) => join(env.TMPDIR, 'metro-cache'), calls = [] } = {}) =>
+  (cmd, args, opts) => {
+    calls.push({ cmd, env: opts.env });
+    // probeWrites: a config that warms the cache while it loads (say, from a copy it keeps elsewhere).
+    if (cmd === process.execPath && probeWrites) mkdirSync(join(opts.env.TMPDIR, 'metro-cache'), { recursive: true });
+    if (cmd === process.execPath) return { status: probeStatus, stdout: probeStatus ? '' : `${JSON.stringify({ stores })}\n`, stderr: probeStatus ? 'Error: Cannot find module' : '' };
+    const entry = join(cacheIn(opts.env), 'capabilities');
+    if (!existsSync(entry)) {
+      mkdirSync(dirname(entry), { recursive: true });
+      writeFileSync(entry, String(opts.env.EXPO_PUBLIC_VIDEO));
+    }
+    writeFileSync(args[args.indexOf('--bundle-output') + 1], `__d(function () { video: parseServerFeatures(${JSON.stringify(readFileSync(entry, 'utf8'))}); }, 1, []);`);
+    return { status: 0, stdout: '', stderr: '' };
+  };
+const warmEnv = (warm, value) => ({ ...process.env, CI: '1', TMPDIR: warm, EXPO_PUBLIC_VIDEO: value });
+
+test('[BL-2393] fakeMetro has the flaw: two exports on one TMPDIR with CI set, and the second ships the first value', () => {
+  const warm = tmp('warm');
+  const run = fakeMetro();
+  const at = (name, value) => {
+    const out = join(warm, name);
+    run('npx', ['--bundle-output', out], { env: warmEnv(warm, value) });
+    return readFileSync(out, 'utf8');
+  };
+  at('a.jsbundle', 'on');
+  assert.match(at('b.jsbundle', 'off'), /parseServerFeatures\("on"\)/);
+});
+
+test('[BL-2393] each export gets a new empty Metro cache, so a warm TMPDIR with CI set cannot ship an earlier value', () => {
+  const warm = tmp('warm');
+  const out = tmp('out');
+  const calls = [];
+  const run = fakeMetro({ calls });
+  const a = exportEmbed(REPO, warmEnv(warm, 'on'), join(out, 'a'), run);
+  const b = exportEmbed(REPO, warmEnv(warm, 'off'), join(out, 'b'), run);
+  assert.equal(a.status, 'ok', a.reason);
+  assert.equal(b.status, 'ok', b.reason);
+  assert.match(a.text, /parseServerFeatures\("on"\)/);
+  assert.match(b.text, /parseServerFeatures\("off"\)/, 'the second export inlined its own value, not the cached one');
+  assert.deepEqual(readdirSync(warm), [], 'nothing reached the shared TMPDIR');
+  const exports = calls.filter((c) => c.cmd === 'npx');
+  assert.equal(exports.length, 2);
+  const dirs = exports.map((c) => c.env.TMPDIR);
+  assert.notEqual(dirs[0], dirs[1]);
+  for (const c of exports) {
+    assert.notEqual(c.env.TMPDIR, warm);
+    assert.equal(c.env.TMP, c.env.TMPDIR);
+    assert.equal(c.env.TEMP, c.env.TMPDIR);
+    assert.equal(c.env.CI, '1', 'CI stays set, as on a runner: the check does not rely on --reset-cache');
+    assert.equal(existsSync(c.env.TMPDIR), false, 'each fresh cache is removed after its export');
+  }
+  assert.equal(a.cacheEntries, 1);
+});
+
+test('[BL-2393] an export whose Metro cache is not in its new TMPDIR fails, and says the cache may be stale', () => {
+  const elsewhere = tmp('persistent');
+  const r = exportEmbed(REPO, warmEnv(tmp('warm'), 'off'), join(tmp('out'), 'a'), fakeMetro({ cacheIn: () => join(elsewhere, 'metro-cache') }));
+  assert.equal(r.status, 'failed');
+  assert.match(r.reason, /could not prove a fresh Metro cache: Metro wrote no cache entry under this export's new TMPDIR .* may hold an earlier build's EXPO_PUBLIC_\* values/);
+});
+
+test("[BL-2393] a Metro config with more than one cache store, one that does not load, or a cache not empty at the start fails before the export runs", () => {
+  for (const [opts, reason] of [
+    [{ stores: ['FileStore', 'HttpStore'] }, /the app's Metro config has 2 cache stores \(FileStore, HttpStore\)/],
+    [{ stores: [] }, /has 0 cache stores \(none\)/],
+    [{ probeStatus: 1 }, /the app's Metro config did not load, so its cache stores are unknown/],
+    [{ probeWrites: true }, /its new TMPDIR \(.*\) was not empty when the export started/],
+  ]) {
+    const calls = [];
+    const r = exportEmbed(REPO, warmEnv(tmp('warm'), 'off'), join(tmp('out'), 'a'), fakeMetro({ ...opts, calls }));
+    assert.equal(r.status, 'failed');
+    assert.match(r.reason, reason);
+    assert.equal(calls.filter((c) => c.cmd === 'npx').length, 0, 'no export ran');
+  }
+  const eas = JSON.parse(readFileSync(join(REPO, 'apps/mobile/eas.json'), 'utf8'));
+  const r = checkProfile({ root: REPO, eas, profile: 'production', nonce: NONCE, run: fakeMetro({ stores: ['FileStore', 'HttpStore'] }) });
+  assert.equal(r.ok, false);
+  assert.match(r.lines[0], /^::error::BL-2272 production: the canary export could not prove a fresh Metro cache: the app's Metro config has 2 cache stores/);
+});
+
+test("[BL-2393] the app's real Metro config, loaded as Expo's CLI loads it, has one cache store and creates no cache folder", () => {
+  const fresh = tmp('probe');
+  const r = spawnSync(process.execPath, ['-e', CACHE_PROBE], { cwd: join(REPO, 'apps/mobile'), env: { ...process.env, TMPDIR: fresh, TMP: fresh, TEMP: fresh }, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout.trim().split('\n').at(-1)).stores, ['FileStore']);
+  assert.deepEqual(readdirSync(fresh), [], 'loading the config writes nothing, so the folder is empty when the export starts');
+});
+
+test('[BL-2393] an export never takes __EXPO_EAGER_BUNDLE_OPTIONS, with which export:embed copies an earlier bundle', () => {
+  const eas = JSON.parse(readFileSync(join(REPO, 'apps/mobile/eas.json'), 'utf8'));
+  const env = buildEnv({ PATH: '/bin', __EXPO_EAGER_BUNDLE_OPTIONS: '{"key":"x"}', NODE_ENV: 'development' }, eas, 'production');
+  assert.equal('__EXPO_EAGER_BUNDLE_OPTIONS' in env, false);
+  assert.equal('NODE_ENV' in env, false);
+  assert.equal(env.CI, '1');
 });
 
 // The two workflow proposals (docs/ops/proposed/phase-switch-bundle-check.md) are patches, so

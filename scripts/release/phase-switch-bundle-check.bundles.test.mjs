@@ -2,7 +2,7 @@
 // The row's done-when, on real bundles: every case copies this checkout (tracked and untracked files git does not
 // ignore, node_modules linked) to a scratch folder, changes the copy the way one route past PR #2124's static scan
 // would, and runs the check, which makes real `expo export:embed` bundles of the real app. Nothing here writes a
-// bundle by hand. About 37 exports (35 to 40 s each on 4 cores) and one `expo prebuild`, which downloads Expo's
+// bundle by hand. About 43 exports (35 to 40 s each on 4 cores) and one `expo prebuild`, which downloads Expo's
 // template from npm, so it is opt in: without BL2272_BUNDLES=1 every case is skipped and says why.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -197,6 +197,35 @@ test('[BL-2272] --bundle: an artifact built on a warm Metro cache with CI set ca
   assert.doesNotMatch(r.text, /EXPO_PUBLIC_(PHOTOS|MEDIA_METADATA|LIBRARY_CHOOSER|PHOTO_MOMENTS|MOMENTS_BACKGROUND|OCCASIONS) is on/);
 });
 
+test('[BL-2393] a warm Metro cache in the runner\'s TMPDIR, with CI set, ships a stale switch, and never reaches the check\'s exports', { skip: SKIP, timeout: LONG }, async () => {
+  const eas = JSON.parse(readFileSync(join(REPO, 'apps/mobile/eas.json'), 'utf8'));
+  const warm = mkdtempSync(join(tmpdir(), 'bl2393-warm-'));
+  scratch.push(warm);
+  const out = mkdtempSync(join(tmpdir(), 'bl2393-out-'));
+  scratch.push(out);
+  // The reproduction: two plain exports on one TMPDIR with CI=1 (export:embed then drops --reset-cache), P3 on and
+  // then production as written. The second ships P3 on.
+  const raw = (name, switches) =>
+    spawnSync(
+      'npx',
+      ['expo', 'export:embed', '--platform', 'ios', '--dev', 'false', '--minify', 'false', '--reset-cache', '--entry-file', join(REPO, 'node_modules/expo-router/entry.js'), '--bundle-output', join(out, name), '--assets-dest', join(out, `${name}-assets`)],
+      { cwd: join(REPO, 'apps/mobile'), env: { ...buildEnv(process.env, eas, 'production', {}, switches), CI: '1', TMPDIR: warm }, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
+    );
+  assert.equal(raw('warm.jsbundle', { EXPO_PUBLIC_VIDEO: 'on' }).status, 0);
+  assert.equal(raw('stale.jsbundle', {}).status, 0);
+  assert.match(readFileSync(join(out, 'stale.jsbundle'), 'utf8'), /video: parseServerFeatures\("on"\)/, 'the reproduction: a production export on the warm cache ships P3 on');
+  const files = () => spawnSync('find', [warm, '-type', 'f'], { encoding: 'utf8' }).stdout.split('\n').sort().join('\n');
+  const warmFiles = files();
+  assert.ok(warmFiles.length > 0);
+  // The check, run by a process whose TMPDIR is that warm cache, with CI set: every export starts on its own empty
+  // cache, so production passes with every switch off, and nothing is written to the warm cache.
+  const lines = [];
+  const code = await main(['--profile', 'production'], { root: REPO, log: (s) => lines.push(s), base: { ...process.env, CI: '1', TMPDIR: warm } });
+  assert.equal(code, 0, lines.join('\n'));
+  assert.match(lines.join('\n'), /BL-2272 production: every phase switch is off\. 8 switch sites/);
+  assert.equal(files(), warmFiles, 'no export of the check wrote to the warm cache');
+});
+
 test('[BL-2272] exportEmbed gives each export an empty Metro cache, so two exports with different values differ', { skip: SKIP, timeout: LONG }, () => {
   const eas = JSON.parse(readFileSync(join(REPO, 'apps/mobile/eas.json'), 'utf8'));
   const out = mkdtempSync(join(tmpdir(), 'bl2272-fresh-'));
@@ -204,8 +233,9 @@ test('[BL-2272] exportEmbed gives each export an empty Metro cache, so two expor
   const c = canaries('fresh0cache');
   const a = exportEmbed(REPO, { ...buildEnv(process.env, eas, 'testflight'), CI: '1' }, join(out, 'a'));
   const b = exportEmbed(REPO, { ...buildEnv(process.env, eas, 'testflight', {}, c), CI: '1' }, join(out, 'b'));
-  assert.equal(a.status, 'ok');
-  assert.equal(b.status, 'ok');
+  assert.equal(a.status, 'ok', a.reason);
+  assert.equal(b.status, 'ok', b.reason);
+  assert.ok(a.cacheEntries > 1000 && b.cacheEntries > 1000, `each export wrote its own cache (${a.cacheEntries}, ${b.cacheEntries} entries)`);
   assert.ok(b.text.includes(`"${c.EXPO_PUBLIC_VIDEO}"`), 'the second export inlined its own value, not the first one cached');
   assert.equal(checkTexts({ canary: b.text, target: a.text }, c, 'testflight').ok, true);
 });

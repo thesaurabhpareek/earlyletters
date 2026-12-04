@@ -21,7 +21,9 @@ Then:
 - In the target: every literal at a switch site is off, and the emitted readers, run in a vm, say off: each phase's own value in `capabilities.ts` (each row's `needs` cleared first, so P3 is not reported off only because P0 is) and `photosBuildEnabled()`.
 - Positive control, every profile: the same readers run in the all-on export must say on for all eight reads.
 
-Every export gets an empty TMPDIR, so Metro's cache starts empty whatever `CI` says. `--control` (optional) also exports one profile with only `EXPO_PUBLIC_VIDEO=on`, which exercises the `needs` probe on the real code.
+Every export the check makes starts on a Metro cache it proves was empty, whatever `CI` says (BL-2393): a new, empty TMPDIR (and TMP, TEMP), where Expo's default config puts Metro's one cache store. The export fails unless the app's Metro config, loaded as Expo's CLI loads it in that export's env, has exactly one cache store, the folder is still empty when the export starts, and Metro wrote its cache entries there afterwards. So a config that adds a store (a remote `HttpStore`) or moves it to a fixed path fails the check instead of passing on a cache it cannot see. No export takes `__EXPO_EAGER_BUNDLE_OPTIONS`, with which `export:embed` copies an earlier bundle instead of building one. A bundle given with `--bundle` was built elsewhere; a stale value in it shows as an `on` at a switch site or as a difference from the fresh canary export (tested on a real warm-cache artifact). `--control` (optional) also exports one profile with only `EXPO_PUBLIC_VIDEO=on`, which exercises the `needs` probe on the real code.
+
+Builds this check does not make: `eas build --local`, and any self-hosted runner or machine that runs `export:embed` (or Xcode's bundle phase) with `CI` set, must clear the Metro cache (`$TMPDIR/metro-cache`) before every store build, or give each build its own empty TMPDIR, because `--reset-cache` is dropped there and a cache warmed by an earlier build can ship its `EXPO_PUBLIC_*` values. EAS cloud builds: whether EAS workers ever keep TMPDIR between builds is unverified (`eas.json` declares no `cache` paths today).
 
 What it cannot see (also in the script's header): a switch read by a name built at run time (not inlined); app code that writes `process.env` or calls a tests-only setter at run time; native code or Info.plist values a config plugin writes; EAS environment variables on expo.dev (BL-2273), which reach an EAS build but not these exports; remote config. With `--bundle` it checks the file it is given, not proof of what was uploaded.
 
@@ -42,7 +44,7 @@ Apply: `git apply docs/ops/proposed/workflows/phase-switch-bundle-ci.patch`, the
 ## How to verify
 
 - `node --test scripts/release/phase-switch-bundle-check.test.mjs` (also in root `npm test`).
-- `BL2272_BUNDLES=1 node --test --test-concurrency=1 scripts/release/phase-switch-bundle-check.bundles.test.mjs` (about 37 exports, 25 minutes on 4 cores): the store profiles and `--control` pass, each of the four routes fails the check on a real export of the real app (route 2 runs a real `expo prebuild`, which downloads Expo's template from npm), `--bundle` fails an artifact built on a warm cache, and two exports in a row inline their own values.
+- `BL2272_BUNDLES=1 node --test --test-concurrency=1 scripts/release/phase-switch-bundle-check.bundles.test.mjs` (about 43 exports, 30 minutes on 4 cores): the store profiles and `--control` pass, each of the four routes fails the check on a real export of the real app (route 2 runs a real `expo prebuild`, which downloads Expo's template from npm), `--bundle` fails an artifact built on a warm cache, the check passes production when its own process runs on that warm cache with `CI` set (BL-2393), and two exports in a row inline their own values.
 - `node scripts/release/phase-switch-bundle-check.mjs --store-profiles` from the repository root.
 
 ## Not verified

@@ -14,8 +14,14 @@
 // a local config plugin that writes code at prebuild (`withDangerousMod`), a dotenv file loaded from outside the app
 // root, and a test file under src/app that Expo Router's require.context bundles with no import. A fifth was found
 // while writing this check (4 Dec 2026, Expo SDK 57 here): with `CI` set, `expo export:embed` ignores
-// `--reset-cache`, and Metro's transform cache does not key on EXPO_PUBLIC_* values, so a warm cache inlines the
-// value of an earlier build. Every export this script makes therefore gets its own empty TMPDIR (Metro's cache).
+// `--reset-cache` (@expo/cli 57.0.27 exportEmbedAsync), and Metro's transform cache does not key on EXPO_PUBLIC_*
+// values, so a warm cache inlines the value of an earlier build. So the exports this script makes do not trust the
+// flag (BL-2393). Each one gets a new, empty TMPDIR, where Expo's default config puts Metro's only cache store
+// (os.tmpdir()/metro-cache), and fails unless (a) the app's Metro config, loaded as Expo's CLI loads it in that
+// export's env, has exactly one cache store, (b) the folder is still empty when the export starts and (c) Metro wrote
+// its cache entries there. Together: the only cache the export could read started empty. A config that adds or moves a
+// store (a remote HttpStore, a fixed path) fails the check rather than pass on a cache it cannot see. An export never
+// takes __EXPO_EAGER_BUNDLE_OPTIONS, with which export:embed copies an earlier bundle instead of building.
 //
 // What one profile's check does:
 //   1. Exports, each `expo export:embed --platform ios --dev false --minify false` (the command and flags the Xcode
@@ -50,7 +56,7 @@
 // No secrets. Run `npm ci` at the repository root first. Exit 0 clean, 1 a switch is on or the check could not prove
 // the bundle, 2 usage.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -372,35 +378,79 @@ export function entryFile(root) {
 }
 
 /**
+ * Run with node in an export's cwd and env, before the export: loads the app's Metro config the way Expo's CLI does
+ * for export:embed (@expo/metro-config loadUserConfig, the same server root and EXPO_OVERRIDE_METRO_CONFIG) and prints
+ * its cache stores as JSON. Loading the config creates no cache folder (the store prepares its folder on first write).
+ */
+export const CACHE_PROBE = `const { createRequire } = require('node:module');
+const path = require('node:path');
+const req = createRequire(path.join(process.cwd(), 'package.json'));
+const { getMetroServerRoot } = req('@expo/config/paths');
+const { loadUserConfig } = req('@expo/metro-config');
+const projectRoot = process.cwd();
+loadUserConfig({ projectRoot, serverRoot: getMetroServerRoot(projectRoot), overrideConfigPath: process.env.EXPO_OVERRIDE_METRO_CONFIG || undefined })
+  .then((c) => console.log(JSON.stringify({ stores: Array.isArray(c.cacheStores) ? c.cacheStores.map((s) => (s && s.constructor && s.constructor.name) || typeof s) : null })))
+  .catch((e) => { console.error(String((e && e.stack) || e)); process.exit(1); });`;
+
+/** Regular files under `dir`, at any depth (0 when it does not exist). */
+function fileCount(dir) {
+  if (!existsSync(dir)) return 0;
+  return readdirSync(dir).reduce((n, name) => {
+    const p = join(dir, name);
+    return n + (statSync(p).isDirectory() ? fileCount(p) : 1);
+  }, 0);
+}
+
+/**
  * One `expo export:embed`, as the Xcode bundle phase runs it for a Hermes Release build (react-native-xcode.sh passes
- * --minify false when Hermes compiles the bundle), into `out`. TMPDIR is a new empty folder, so Metro's cache starts
- * empty (see the fifth route above). Returns { status: 'ok', text } or { status: 'failed', output }.
+ * --minify false when Hermes compiles the bundle), into `out`, on a Metro cache this export proves it started empty
+ * (BL-2393; the header says why `--reset-cache` cannot be trusted): TMPDIR, TMP and TEMP are a new empty folder; the
+ * app's Metro config must resolve exactly one cache store (CACHE_PROBE); the folder must still be empty when the
+ * export starts; and Metro must have written its cache entries to <folder>/metro-cache. Any of the three failing is
+ * a failed export. Returns { status: 'ok', text, cacheEntries } or { status: 'failed', exit, output, reason }.
  */
 export function exportEmbed(root, env, out, run = spawnSync) {
   mkdirSync(out, { recursive: true });
-  const cache = mkdtempSync(join(tmpdir(), 'bl2272-metro-'));
+  const fresh = mkdtempSync(join(tmpdir(), 'bl2272-metro-'));
+  const cwd = join(root, 'apps/mobile');
+  const runEnv = { ...env, TMPDIR: fresh, TMP: fresh, TEMP: fresh };
+  const cacheFailure = (reason, output = '', exit = null) => ({ status: 'failed', exit, output, reason: `could not prove a fresh Metro cache: ${reason}` });
   try {
+    const probe = run(process.execPath, ['-e', CACHE_PROBE], { cwd, env: runEnv, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+    let stores = null;
+    try {
+      stores = JSON.parse((probe.stdout ?? '').trim().split('\n').at(-1)).stores;
+    } catch {
+      stores = null;
+    }
+    if (probe.status !== 0 || !Array.isArray(stores)) return cacheFailure("the app's Metro config did not load, so its cache stores are unknown", `${probe.stdout ?? ''}\n${probe.stderr ?? ''}`, probe.status);
+    if (stores.length !== 1) return cacheFailure(`the app's Metro config has ${stores.length} cache stores (${stores.join(', ') || 'none'}), not Expo's one store in TMPDIR, so this export could read a cache it did not start empty`);
+    if (readdirSync(fresh).length) return cacheFailure(`its new TMPDIR (${fresh}) was not empty when the export started`);
     const bundle = join(out, 'main.jsbundle');
     const r = run(
       'npx',
       ['expo', 'export:embed', '--platform', 'ios', '--dev', 'false', '--minify', 'false', '--reset-cache', '--entry-file', entryFile(root), '--bundle-output', bundle, '--assets-dest', join(out, 'assets')],
-      { cwd: join(root, 'apps/mobile'), env: { ...env, TMPDIR: cache }, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
+      { cwd, env: runEnv, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
     );
     const output = `${r.stdout ?? ''}\n${r.stderr ?? ''}`;
     if (r.status !== 0 || !existsSync(bundle)) return { status: 'failed', exit: r.status, output };
-    return { status: 'ok', text: readFileSync(bundle, 'utf8') };
+    const cacheEntries = fileCount(join(fresh, 'metro-cache'));
+    if (!cacheEntries) return cacheFailure(`Metro wrote no cache entry under this export's new TMPDIR (${join(fresh, 'metro-cache')}), so its cache store is somewhere else and may hold an earlier build's EXPO_PUBLIC_* values`, output, r.status);
+    return { status: 'ok', text: readFileSync(bundle, 'utf8'), cacheEntries };
   } finally {
-    rmSync(cache, { recursive: true, force: true });
+    rmSync(fresh, { recursive: true, force: true });
   }
 }
 
 /**
  * The env one export gets: the runner's without any EXPO_PUBLIC_* (seam-guard's exportEnv, which also sets CI), then
- * the profile's, then --set values, then `switches` (canaries, on, or null to leave a name out). NODE_ENV is dropped.
+ * the profile's, then --set values, then `switches` (canaries, on, or null to leave a name out). NODE_ENV and
+ * __EXPO_EAGER_BUNDLE_OPTIONS are dropped.
  */
 export function buildEnv(base, eas, profile, sets = {}, switches = {}) {
-  // NODE_ENV is left unset, as in the Xcode phase; export:embed sets production itself.
-  const { NODE_ENV: _unset, ...rest } = { ...exportEnv(base, { ...profileEnv(eas, profile), ...sets }, false), ...switches };
+  // NODE_ENV is left unset, as in the Xcode phase; export:embed sets production itself. __EXPO_EAGER_BUNDLE_OPTIONS
+  // (set by `npx expo run`) makes export:embed copy an earlier bundle instead of building one (BL-2393).
+  const { NODE_ENV: _unset, __EXPO_EAGER_BUNDLE_OPTIONS: _eager, ...rest } = { ...exportEnv(base, { ...profileEnv(eas, profile), ...sets }, false), ...switches };
   for (const [k, v] of Object.entries(rest)) if (v === null) delete rest[k];
   return rest;
 }
@@ -426,7 +476,7 @@ export function checkProfile({ root, eas, profile, sets = {}, bundlePath = null,
     ];
     for (const [name, values] of plan) {
       const r = exportEmbed(root, buildEnv(base, eas, profile, sets, values), join(work, name), run);
-      if (r.status !== 'ok') return { ok: false, lines: [`::error::BL-2272 ${label}: the ${name} export failed (exit ${r.exit}), so nothing was checked.`, lastLines(r.output)] };
+      if (r.status !== 'ok') return { ok: false, lines: [`::error::BL-2272 ${label}: the ${name} export ${r.reason ?? `failed (exit ${r.exit})`}, so nothing was checked.`, lastLines(r.output ?? '')] };
       texts[name] = r.text;
     }
     if (bundlePath) {
