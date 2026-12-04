@@ -22,8 +22,11 @@ export function derivativeSize(width: number, height: number, longEdge: number):
   return width >= height ? { width: longEdge, height: short } : { width: short, height: longEdge };
 }
 
-/** The long side exactly as asked; the short side within a pixel, since ImageIO rounds it its own way. */
-function fits(s: { width: number | null; height: number | null }, size: { width: number; height: number }): boolean {
+/**
+ * The keep rule for a copy: the long side exactly as asked, the short side within a pixel (ImageIO rounds it its own way).
+ * The producer and the launch sweep both call it, so the sweep never removes a copy the producer would keep.
+ */
+export function fits(s: { width: number | null; height: number | null }, size: { width: number; height: number }): boolean {
   const wide = size.width >= size.height;
   const [long, short] = wide ? [s.width, s.height] : [s.height, s.width];
   return long === Math.max(size.width, size.height) && !!short && Math.abs(short - Math.min(size.width, size.height)) <= 1;

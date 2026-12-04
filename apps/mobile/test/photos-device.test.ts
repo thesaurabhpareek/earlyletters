@@ -696,6 +696,19 @@ describe('[ADR 0028 D1][D5] the sweep keeps files and rows in step and is safe t
     await sweepPhotos(db, bare, pickedMemory({}));
     expect([...bare.disk.keys()]).toEqual(['ma.jpg']);
   });
+  it('[BL-932][NS-37-R5] the sweep never judges a live row\'s stored copy as another row\'s copy: ids a and a-512 (reviews A and B on #2407)', async () => {
+    const { db } = nodeDb();
+    migrate(db, ctx);
+    for (const id of ['a', 'a-512']) {
+      letter(db, id);
+      entryMediaStore(db).put(row(id, id));
+    }
+    const files = Object.assign(memoryFiles(), { copyIsSound: async () => false }); // a stored copy is never excluded
+    for (const n of ['a.jpg', 'a-512.jpg']) await files.write(n, Uint8Array.of(1));
+    expect(await sweepPhotos(db, files, pickedMemory({}))).toEqual({ orphanFiles: 0, orphanRows: 0, missingFileRows: 0 });
+    expect([...files.disk.keys()].sort()).toEqual(['a-512.jpg', 'a.jpg']);
+    expect(db.all<{ id: string }>('SELECT id FROM entry_media ORDER BY id').map((r) => r.id)).toEqual(['a', 'a-512']);
+  });
   it('[NS-37-R5] a purged letter\'s picture loses all three files, then its row; a copy that will not go keeps the row for the next launch', async () => {
     const { db } = nodeDb();
     migrate(db, ctx);

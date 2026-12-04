@@ -17,6 +17,7 @@ import { setPhotosForTest } from '../src/lib/photos/flag';
 import { getPending, getPhotoPicker, registerPending, registerPhotoPicker } from '../src/lib/photos/registry';
 import type { StoredPhoto } from '../src/lib/photos/types';
 import { createDisk, iosContainer, put, type Disk } from './helpers/expo-fs-standin';
+import { makeJpeg } from './photos-helpers';
 import { nodeDb } from './helpers/node-db';
 
 const h = vi.hoisted(() => ({ disk: null as unknown as Disk, db: null as unknown as SqlDb, changes: 0, ids: 0 }));
@@ -169,11 +170,17 @@ describe('[NS-01-R16a][NS-01-R16b][NS-01-R16c] delete, restore and purge treat l
     await files.write('m4-512.jpg', Uint8Array.of(0xff, 0xd9));
     await files.write('m5.jpg', whole);
     for (const n of ['m1-512.jpg', 'm2-512.jpg', 'm3-512.jpg', 'm4-512.jpg']) await files.excludeFromBackup?.(n);
-    const sound = async (n: string) => files.copyIsSound?.(n);
+    const sound = async (n: string) => files.copyIsSound?.(n, () => true);
     expect([await sound('m1-512.jpg'), await sound('m2-512.jpg'), await sound('m3-512.jpg'), await sound('m4-512.jpg')]).toEqual([true, false, false, false]);
     expect(await sound('m5.jpg')).toBe(false); // the stored copy is never a copy
     expect(await sound('m6-512.jpg')).toBe(false); // not there
-    expect(await expoPhotoFiles().copyIsSound?.('m1-512.jpg')).toBe(false); // no ScribeFiles: the sweep removes it
+    expect(await expoPhotoFiles().copyIsSound?.('m1-512.jpg', () => true)).toBe(false); // no ScribeFiles: the sweep removes it
+    // The header's frame size goes to the keep rule, read past the JFIF, colour profile and tables (review B on #2405).
+    await files.write('m7-512.jpg', makeJpeg({ width: 512, height: 384, icc: true }));
+    await files.excludeFromBackup?.('m7-512.jpg');
+    const seen: unknown[] = [];
+    expect([await files.copyIsSound?.('m7-512.jpg', (s) => (seen.push(s), true)), await files.copyIsSound?.('m7-512.jpg', () => false)]).toEqual([true, false]);
+    expect(seen).toEqual([{ width: 512, height: 384 }]);
   });
 
   it('[BL-932] gate d: device.ts loads the backup flag from modules/scribe-files, and that module has both calls', () => {
@@ -199,8 +206,8 @@ describe('[NS-01-R16a][NS-01-R16b][NS-01-R16c] delete, restore and purge treat l
       entryMediaStore(db).put(row('e1', 'm1'));
       const files = expoPhotoFiles(flag);
       await files.write('m1.jpg', Uint8Array.of(1));
-      await files.write('m1-512.jpg', Uint8Array.of(0xff, 0xd8, 0xff, 0xd9));
-      await files.write('m1-1280.jpg', Uint8Array.of(0xff, 0xd8, 0xff)); // cut short
+      await files.write('m1-512.jpg', makeJpeg()); // 4 x 4, as its picture: a copy is never enlarged
+      await files.write('m1-1280.jpg', makeJpeg({ width: 3, height: 4 })); // long side off: not a copy the producer keeps
       await files.excludeFromBackup?.('m1-512.jpg');
       await files.excludeFromBackup?.('m1-1280.jpg');
       await sweepPhotosAtLaunch();
@@ -208,6 +215,23 @@ describe('[NS-01-R16a][NS-01-R16b][NS-01-R16c] delete, restore and purge treat l
     } finally {
       deviceState.files = undefined;
     }
+  });
+
+  it('[BL-932][NS-37-R2][NS-37-R4] the phone deps wire the resizer, the take wait and the loaded backup flag (review A on #2407)', async () => {
+    phone('0019');
+    vi.resetModules(); // photoDeps() is built once per module: a fresh one, with the stand-ins in place first
+    const { deviceState: state } = await import('../src/lib/photos/device-state');
+    const gate = await import('../src/lib/speech-gate');
+    state.native = { pickOne: async () => null, reencodeUpright: async (_s: string, d: string) => d, resizeStored: async (_s: string, d: string) => d };
+    state.files = backupFlag(() => true).flag;
+    const d = (await import('../src/lib/photos/device')).photoDeps();
+    expect(d.resizer).toBeDefined();
+    expect(d.busy?.()).toBe(false);
+    const take = gate.openTake();
+    expect(d.busy?.()).toBe(true); // no copy is decoded while a take is open
+    gate.closeTake(take);
+    expect(d.busy?.()).toBe(false);
+    expect(await d.files.excludeFromBackup?.('m1-512.jpg')).toBe(true); // through the flag the device loaded
   });
 });
 

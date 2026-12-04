@@ -53,10 +53,10 @@ export interface PhotoFiles {
    */
   excludeFromBackup?(path: string): Promise<boolean>;
   /**
-   * True only when a smaller copy is whole (it ends at its end-of-image marker) and its backup exclusion reads back true
-   * (NS-37 section 14). Absent: no copy is trusted, and the launch sweep removes them.
+   * True only when a smaller copy is whole (it ends at its end-of-image marker), its backup exclusion reads back true
+   * (NS-37 section 14) and its header's frame size passes `keep`. Absent: no copy is trusted, and the sweep removes them.
    */
-  copyIsSound?(path: string): Promise<boolean>;
+  copyIsSound?(path: string, keep: (size: { width: number | null; height: number | null }) => boolean): Promise<boolean>;
 }
 
 export const photoPath = (p: Pick<StoredPhoto, 'mediaId' | 'ext'>): string => `${p.mediaId}.${p.ext}`;

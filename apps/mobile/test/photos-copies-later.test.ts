@@ -5,6 +5,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { COPY_WAIT_MS } from '../src/lib/photos/derivatives';
+import { createPhotoResizer } from '../src/lib/photos/resizer';
 import { commitPhoto } from '../src/lib/photos/session';
 import type { PhotoDeps, PhotoResizer } from '../src/lib/photos/types';
 import { makeJpeg, memoryFiles, memoryStore } from './photos-helpers';
@@ -94,6 +95,66 @@ describe('[NS-37-R2] no copy is made while a take is open', () => {
     await vi.advanceTimersByTimeAsync(COPY_WAIT_MS);
     expect(asked).toEqual([512, 1280]);
     expect([...files.disk.keys()].sort()).toEqual([...copies, `${ID}.jpg`].sort());
+  });
+});
+
+describe('[NS-37-R2] a take that opens while copies are made starts no new resize', () => {
+  it('[NS-37-R2] a take opens during the list copy: that native call runs out, and the page copy waits for the end of the take', async () => {
+    vi.useFakeTimers();
+    let taking = false;
+    const resizer = heldResizer();
+    const { d } = deps(resizer, { busy: () => taking });
+    await commitPhoto(d, input);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(resizer.asked).toBe(1);
+    taking = true;
+    resizer.release();
+    await vi.advanceTimersByTimeAsync(COPY_WAIT_MS * 10);
+    expect(resizer.asked).toBe(1);
+    taking = false;
+    await vi.advanceTimersByTimeAsync(COPY_WAIT_MS);
+    expect(resizer.asked).toBe(2);
+  });
+
+  it('[NS-37-R2] the native resize starts in the same turn as the take check, so no take can open between them', async () => {
+    let taking = false;
+    const seen: boolean[] = [];
+    const tmp = new Map<string, Uint8Array>();
+    const native = { resizeStored: async (_s: string, out: string, edge: number) => (seen.push(taking), tmp.set(out, makeJpeg(edge === 512 ? { width: 512, height: 384 } : { width: 1280, height: 960 })), out) };
+    const files = { destination: () => `tmp${tmp.size}`, read: async (u: string) => tmp.get(u)!, remove: async (u: string) => void tmp.delete(u) };
+    // Each check finds no take, and one opens on the very next microtask: an await before the native call would see it.
+    const busy = () => (queueMicrotask(() => (taking = true)), (taking = false));
+    const { d, files: disk } = deps(createPhotoResizer(native, files, (id) => `file:///a/photos/${id}.jpg`)!, { busy });
+    await commitPhoto(d, input);
+    await settle();
+    expect(seen).toEqual([false, false]);
+    expect(disk.disk.size).toBe(3);
+  });
+});
+
+describe('[BL-932] the deferred copies never reject (review A on #2407)', () => {
+  it('[BL-932] a store that fails once the list copy is written, or a take check that throws: no unhandled rejection and no copy left', async () => {
+    const unhandled: unknown[] = [];
+    const count = (e: unknown) => void unhandled.push(e);
+    process.on('unhandledRejection', count);
+    try {
+      const resizer: PhotoResizer = { resize: async (_s, size) => makeJpeg(size) };
+      const a = deps(resizer);
+      const get = a.d.store.get.bind(a.d.store);
+      let broken = false;
+      a.d.store.get = (id) => {
+        if ((broken ||= a.files.disk.has(copies[0]))) throw new Error('db');
+        return get(id);
+      };
+      await commitPhoto(a.d, input);
+      const b = deps(resizer, { busy: () => { throw new Error('gate'); } });
+      await commitPhoto(b.d, input);
+      await settle();
+      expect(unhandled).toEqual([]);
+      expect([[...a.files.disk.keys()], [...b.files.disk.keys()]]).toEqual([[`${ID}.jpg`], [`${ID}.jpg`]]);
+    } finally {
+      process.off('unhandledRejection', count);
+    }
   });
 });
 
