@@ -68,6 +68,14 @@ export function hereRowTitle(childName: string): string {
   return fill(copy.childrenExtra.edit.born.hereRow, { child: childName });
 }
 
+/**
+ * The row's VoiceOver hint (BL-1661). The other detail rows share "Opens to change it.", which reads after a value
+ * ("Due date, 1 December"); this row has a question and no value, so its hint says where it goes.
+ */
+export function hereRowHint(childName: string): string {
+  return fill(copy.childrenExtra.edit.born.hereRowHint, { child: childName });
+}
+
 /** The card's words: a title naming the child's birthday, and one gentle line. Never "was born", never a number. */
 export function bornCard(childName: string): { title: string; body: string; setButton: string; hideButton: string } {
   const b = copy.childrenExtra.edit.born;
