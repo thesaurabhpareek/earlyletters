@@ -431,16 +431,17 @@ export default function Listen() {
     [],
   );
 
-  // No haptic: nothing vibrates between record start and stop (MOTION 6; iOS mutes it, and the microphone would hear it).
-  // BL-417: when the disc became the Pause target, so a double tap on the start circle never pauses the take it began.
+  // BL-417: the time the disc became the Pause target is stamped before paint, so a quick second tap on the start
+  // circle never pauses the take it just began (discTapCounts, DISC_ARM_MS).
   const discShownAt = useRef(0);
   const discLive = discPauses(phase);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (discLive) discShownAt.current = Date.now();
   }, [discLive]);
   const tapDisc = () => {
     if (discTapCounts(discShownAt.current, Date.now())) togglePause();
   };
+  // No haptic: nothing vibrates between record start and stop (MOTION 6; iOS mutes it, and the microphone would hear it).
   const togglePause = () => {
     if (phase === 'recording') {
       pauseTake(takeToken.current); // still ON until the recorder has really stopped (pauseConfirmed)

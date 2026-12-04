@@ -262,7 +262,7 @@ export function listenRoom(phase: RoomPhase): {
  * start control instead (`startControl`, S12), and while iOS asks or the take is being kept it does nothing. Never both
  * at once, and only while Pause and Finish can be pressed (`controls`).
  */
-export function discPauses(phase: RoomPhase): boolean {
+export function discPauses(phase: ListenPhase): boolean {
   return phase === 'recording' || phase === 'paused';
 }
 

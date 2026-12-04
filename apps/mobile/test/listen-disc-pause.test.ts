@@ -33,6 +33,8 @@ describe('BL-417: the disc pauses (pure)', () => {
   it('while iOS asks and while the take is kept, a tap on the disc does nothing', () => {
     expect(discPauses('asking')).toBe(false);
     expect(discPauses('finishing')).toBe(false);
+    // The screen's whole phase reaches it too (the primer and the microphone problems): never the Pause target there.
+    for (const p of ['primer', 'denied', 'busy', 'full'] as const) expect(discPauses(p), p).toBe(false);
   });
 
   it('the paused disc is fully over the recording disc only while paused', () => {
@@ -50,7 +52,7 @@ describe('BL-417: the screen wires the disc to the toggle (source)', () => {
     const tap = listen.slice(listen.indexOf('const tapDisc = () =>'), listen.indexOf('const togglePause = () =>'));
     expect(tap).toMatch(/if \(discTapCounts\(discShownAt\.current, Date\.now\(\)\)\) togglePause\(\);/);
     // The arm time is stamped when the disc becomes the Pause target, not on every render.
-    expect(listen).toMatch(/useEffect\(\(\) => \{\s*if \(discLive\) discShownAt\.current = Date\.now\(\);\s*\}, \[discLive\]\);/);
+    expect(listen).toMatch(/useLayoutEffect\(\(\) => \{\s*if \(discLive\) discShownAt\.current = Date\.now\(\);\s*\}, \[discLive\]\);/);
     expect(listen).toMatch(/onPress=\{togglePause\}\s*label=\{phase === 'paused' \? t\.resumeButton : copy\.common\.pauseButton\}/);
   });
 
