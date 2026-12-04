@@ -72,6 +72,31 @@ const fiberState = (page: Page) =>
     return `decision=${String(f.memoizedProps.decision)} hooks=[${hooks.join(',')}] hops=${hops} buttons=${all} onClick=${typeof props.onClick} disabled=${String(props['aria-disabled'] ?? props.disabled)}`;
   });
 
+
+/** The press responder's own copy of onPress against the Pressable's latest props, then the latest onPress called directly. */
+const responder = (page: Page, call: boolean) =>
+  page.evaluate((call) => {
+    const el = document.querySelector('[data-testid="gate.stop.mistake"]');
+    if (!el) return 'no button';
+    const key = Object.keys(el).find((k) => k.startsWith('__reactFiber'))!;
+    type F = { return: F | null; alternate: F | null; memoizedProps: Record<string, unknown>; memoizedState: { memoizedState: unknown; next: unknown } | null };
+    let f: F | null = (el as unknown as Record<string, F>)[key];
+    for (let hop = 0; f && hop < 12; hop++, f = f.return) {
+      for (let h = f.memoizedState, i = 0; h && i < 20; i++, h = h.next as typeof h) {
+        const v = h.memoizedState as { current?: { _config?: Record<string, unknown> } } | null;
+        const cfg = v && typeof v === 'object' && v.current && typeof v.current === 'object' ? v.current._config : undefined;
+        if (cfg && 'onPress' in cfg) {
+          const latest = f.memoizedProps.onPress as (() => void) | undefined;
+          const alt = f.alternate?.memoizedProps.onPress;
+          const out = `hop=${hop} responderSame=${cfg.onPress === latest} responderIsAlternate=${cfg.onPress === alt} latest=${typeof latest}`;
+          if (call && latest) latest();
+          return out;
+        }
+      }
+    }
+    return 'no responder found';
+  }, call);
+
 const dump = async (page: Page, label: string) => {
   const rows = await page.evaluate(() => (window as unknown as { __why: { t: number; what: string }[] }).__why);
   console.log(`[J02-why] ${label}\n${rows.map((r) => `  +${r.t}ms ${r.what}`).join('\n')}`);
@@ -91,7 +116,7 @@ test('[J02-why] the click on "I answered by mistake", traced', async ({ app }) =
   await app.clock.fastForward('25:00:00');
   await expect(btn(app, /by mistake/i)).toBeVisible();
   await app.waitForTimeout(1000);
-  console.log(`[J02-why] before click: ${await fiberState(app)}`);
+  console.log(`[J02-why] before click: ${await fiberState(app)} ${await responder(app, false)}`);
   await install(app);
   await btn(app, /by mistake/i).click();
   for (const ms of [50, 300, 1000, 3000]) {
@@ -125,9 +150,30 @@ test('[J02-why] the same click, 3 s after the jump', async ({ app }) => {
   await app.clock.fastForward('25:00:00');
   await expect(btn(app, /by mistake/i)).toBeVisible();
   await app.waitForTimeout(3000);
-  console.log(`[J02-why/2] before click, 3 s after the jump: ${await fiberState(app)}`);
+  console.log(`[J02-why/2] before click, 3 s after the jump: ${await fiberState(app)} ${await responder(app, false)}`);
   await btn(app, /by mistake/i).click();
   await app.waitForTimeout(2000);
   console.log(`[J02-why/2] after click: gate.stop=${await app.getByTestId('gate.stop').count()} question=${await app.getByText('Are you 18 or older?').count()} ${await fiberState(app)}`);
+  console.log(`[J02-why/2] calling the Pressable's latest onPress directly: ${await responder(app, true)}`);
+  await app.waitForTimeout(1000);
+  console.log(`[J02-why/2] after the direct call: gate.stop=${await app.getByTestId('gate.stop').count()} question=${await app.getByText('Are you 18 or older?').count()}`);
+  expect(true).toBe(true);
+});
+
+test('[J02-why] the No given 26 hours back on the page clock, then the minute timer runs (no 25 hour jump)', async ({ app }) => {
+  const now = Date.now();
+  await app.clock.install({ time: now - 26 * 3600_000 });
+  await app.reload();
+  await app.getByRole('radio', { name: 'No' }).click();
+  await btn(app, 'Continue').click();
+  await expect(app.getByRole('heading', { name: /is currently for adults 18 and over$/ })).toBeVisible();
+  await app.clock.setSystemTime(now);
+  await app.clock.runFor('01:05');
+  await expect(btn(app, /by mistake/i)).toBeVisible();
+  await app.waitForTimeout(1500);
+  console.log(`[J02-why/3] before click: ${await fiberState(app)} ${await responder(app, false)}`);
+  await btn(app, /by mistake/i).click();
+  await app.waitForTimeout(2000);
+  console.log(`[J02-why/3] after click: gate.stop=${await app.getByTestId('gate.stop').count()} question=${await app.getByText('Are you 18 or older?').count()} ${await fiberState(app)}`);
   expect(true).toBe(true);
 });
