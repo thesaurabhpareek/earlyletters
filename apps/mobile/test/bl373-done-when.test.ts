@@ -8,14 +8,16 @@
  *    its schema, and the analytics registry bounds `allowance` with its own `int(2, 100)` (packages/analytics); both
  *    are pinned equal here. No file on the phone compares a value named allowance, lettersKept, kept or lettersLeft
  *    (or freeLettersAllowance()) with a number of its own. A file that reads the allowance (lib/billing, and any file
- *    that names it) also holds no small number of its own in a comparison, a clamp or a constant. So a change to the
- *    reviewed default reaches every screen at once. Known limit: a file that never names the allowance and gets it
- *    under another name through a call is not read for small numbers.
+ *    that names it) also holds no small number of its own in a comparison or a clamp, and no constant set to 2. So a
+ *    change to the reviewed default reaches every screen at once. Known limits: a file that never names the allowance
+ *    and gets it under another name through a call is not read for small numbers; a comparison with another named
+ *    constant (`kept >= SOME_LIMIT`) and a constant set to another small number (`const FREE = 3`) are not caught.
  *  - "A lapsed member can read, play and export every letter and cannot add one." Adding is decided at the Keep step
  *    only (keep-step.ts, plan.ts decideKeepLetter). The surfaces that read, play, find, export, share, sync, back up,
  *    restore or invite never call the Keep gate or read the plan. From the billing module they import only the
  *    `hasPlus() ? 'plus' : 'free'` label (for a count or a manifest, never compared) and the PLUS_ALPHA copy flag, each
- *    under its own name (no `as`). Family authorship and invites (lib/family, components/family) are surfaces too.
+ *    under its own name (no `as`). Known limit: a rename by assignment (`const plusNow = hasPlus`) is not caught.
+ *    Family authorship and invites (lib/family, components/family) are surfaces too.
  *    Failure mode this catches: a future "if (!hasPlus()) return" on export, playback or accepting an invite,
  *    which would lock a lapsed family out of letters they already have (LEGAL-REQ-050).
  *
