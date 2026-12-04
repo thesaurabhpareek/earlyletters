@@ -9,7 +9,7 @@
  *    PostHog deletes those persons now; the server never stores the ids (TDD 05 X-02).
  * Kept free of React Native so it is tested with a fake client.
  */
-import { signInAgainFor } from '../backup/contract';
+import { signInAgainFor } from '../auth/sign-in-again.logic';
 import { parseStatus, type ServerStatus, type SyncBook } from './logic';
 
 /** `status` is the HTTP status supabase-js puts beside `error` (401 for a token PostgREST refused). */
@@ -44,9 +44,9 @@ export type ApiOutcome<T> = { ok: true; value: T } | { ok: false; reason: 'offli
 
 /**
  * A Delete account press that did not request, by what the phone can tell. `sign_in`: the server asks for a sign-in in
- * the last 10 minutes (SQLSTATE SCSTP, detail step_up_required, BL-362) or found no signed-in person (28000), the rule
- * "Delete the backup" uses (backup/contract.ts signInAgainFor). Nothing was requested: the server refuses before
- * any read or change. The page asks the person to sign in, and sends the request once more only after they have.
+ * the last 10 minutes (SQLSTATE SCSTP, detail step_up_required, BL-362) or found no signed-in person (28000), by the
+ * backup client's own rule (auth/sign-in-again.logic.ts, which backup/contract.ts needsSignIn calls). Nothing was
+ * requested: the server refuses before any read or change. The page asks the person to sign in, and sends the request once more only after they have.
  */
 export type RequestFailure = 'offline' | 'failed' | 'sign_in';
 export type RequestOutcome = { ok: true; value: { requestId: string; scheduledFor: string } } | { ok: false; reason: RequestFailure };
