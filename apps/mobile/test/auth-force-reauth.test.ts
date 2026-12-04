@@ -86,7 +86,8 @@ describe('[BL-597] the sign-out it asks for', () => {
     expect(authReducer(waiting, { type: 'SIGN_OUT_WAIT_CANCELLED' })).toEqual(waiting);
     const drained = authReducer(waiting, { type: 'UPLOADS_DRAINED' });
     expect(shouldFinishSignOut(drained)).toBe(true);
-    expect(authReducer(drained, { type: 'SIGNED_OUT' })).toEqual({ status: 'signedOut' });
+    // NS-45-R3: a forced sign-out says so in Me, as a session ended elsewhere does.
+    expect(authReducer(drained, { type: 'SIGNED_OUT' })).toEqual({ status: 'signedOut', error: 'session_expired' });
   });
   it('signs out at once when nothing is queued', () => {
     expect(shouldFinishSignOut(authReducer(ready, { type: 'SIGN_OUT_REQUESTED', reason: 'force_reauth', pendingUploads: 0 }))).toBe(true);

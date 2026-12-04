@@ -257,7 +257,9 @@ export function authReducer(state: AuthState, event: AuthEvent): AuthState {
 
     case 'SIGNED_OUT':
       if (state.status === 'signedOut') return state;
-      if (state.status === 'signingOut') return { status: 'signedOut' };
+      // NS-45-R3: a sign-out nobody on this phone asked for (the epoch raised, Apple revoked) ends as a session revoked
+      // elsewhere does, with the calm line in Me; without it the person is signed out with no word why. Asked for: no line.
+      if (state.status === 'signingOut') return state.reason === 'force_reauth' || state.reason === 'apple_revoked' ? { status: 'signedOut', error: 'session_expired' } : { status: 'signedOut' };
       if (state.status === 'restoring' || state.status === 'signingIn' || state.status === 'awaitingCode') return { status: 'signedOut' };
       // Signed out without asking (revoked elsewhere): say so calmly.
       return { status: 'signedOut', error: 'session_expired' };
