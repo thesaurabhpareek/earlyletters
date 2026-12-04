@@ -626,7 +626,7 @@ describe('[S56] Account', () => {
     expect(earlyEndLine).toMatch(/if \(held\.said === saidAtVisit\.current\) return;\s*saidAtVisit\.current = held\.said;\s*announce\(line\);/);
     // Between the body and "Sign in" on the signed-out page.
     const out = between(account, 'if (!auth.signedIn) {', 'const provider');
-    expect(out).toMatch(/fill\(a\.signedOutBody[\s\S]*\{endedEarly \? \(\s*<Text variant="body" testID="account\.signOutEarly">\s*\{a\.signOutEarly\}[\s\S]*label=\{a\.signIn\}/);
+    expect(out).toMatch(/fill\(a\.signedOutBody[\s\S]*\{endedEarly \? \(\s*<Text variant="body" testID="account\.signOutEarly" accessibilityLiveRegion="polite">\s*\{a\.signOutEarly\}[\s\S]*label=\{a\.signIn\}/);
   });
 
   it('nothing fades in on a visit; only signing out on this page fades to signed out (MOTION principle 2)', () => {

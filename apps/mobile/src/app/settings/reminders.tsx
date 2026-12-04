@@ -216,7 +216,8 @@ export default function Reminders() {
         <Animated.View exiting={motion.reduced ? undefined : FadeOut.duration(tokens.motion.exitMs).reduceMotion(ReduceMotion.Never)} accessible={false} className="gap-3 rounded-[14px] bg-secondary p-4" testID="reminders.denied">
           <View className="flex-row items-center gap-2">
             <WarningCircleIcon size={20} color={c.caution} weight="bold" />
-            <Text variant="headline" asHeading className="shrink">
+            {/* Android's TalkBack reads these three lines from their live regions; announce is VoiceOver only (BL-2387). */}
+            <Text variant="headline" asHeading className="shrink" accessibilityLiveRegion="polite">
               {s.deniedTitle}
             </Text>
           </View>
@@ -229,7 +230,7 @@ export default function Reminders() {
         <View className="gap-3 rounded-[14px] bg-secondary p-4" testID="reminders.failed">
           <View className="flex-row items-center gap-2">
             <WarningCircleIcon size={20} color={c.caution} weight="bold" />
-            <Text variant="subhead" className="shrink">
+            <Text variant="subhead" className="shrink" accessibilityLiveRegion="polite">
               {s.scheduleFailed}
             </Text>
           </View>
@@ -249,7 +250,7 @@ export default function Reminders() {
             )}
             {line && (
               <Animated.View key={line} entering={motion.reduced ? undefined : FadeIn.duration(tokens.motion.swapMs)} className="px-4">
-                <Text variant="subhead" testID="reminders.next">
+                <Text variant="subhead" testID="reminders.next" accessibilityLiveRegion="polite">
                   {line}
                 </Text>
               </Animated.View>

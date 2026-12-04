@@ -121,7 +121,8 @@ function AccountSettings() {
             {fill(a.signedOutBody, { child: active?.name || authCopy.consent.childFallback })}
           </Text>
           {endedEarly ? (
-            <Text variant="body" testID="account.signOutEarly">
+            // Android's TalkBack reads it from this live region; announce is VoiceOver only (BL-2387).
+            <Text variant="body" testID="account.signOutEarly" accessibilityLiveRegion="polite">
               {a.signOutEarly}
             </Text>
           ) : null}
@@ -257,7 +258,7 @@ function AccountSettings() {
           <ListSection>
             {waitingToSignOut ? (
               // The outbox is still sending: the row says so, with a small spinner, until this phone signs out.
-              <ListRow title={a.signOutWaiting} leading={<ActivityIndicator color={c.accent} />} />
+              <ListRow title={a.signOutWaiting} leading={<ActivityIndicator color={c.accent} />} liveRegion="polite" />
             ) : null}
             {view.staySignedIn ? (
               // BL-451: only while a sign-out the person asked for waits; never while it is closing.

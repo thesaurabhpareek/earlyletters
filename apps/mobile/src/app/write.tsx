@@ -403,7 +403,8 @@ export default function Write() {
           {prompt && (
             // The prompt is the one literary line above the page (S19), carried over from Tonight or Listen (5.8 row 3).
             <Animated.View key={prompt.key} entering={presses.current === 0 ? undefined : promptIn} exiting={promptOut} layout={promptLayout}>
-              <Text variant="prompt" tone="muted" testID="write.prompt">
+              {/* Android's TalkBack reads a new prompt from this live region; announce is VoiceOver only (BL-2387). */}
+              <Text variant="prompt" tone="muted" testID="write.prompt" accessibilityLiveRegion="polite">
                 {fill(prompt.text, { child: child.name })}
               </Text>
             </Animated.View>

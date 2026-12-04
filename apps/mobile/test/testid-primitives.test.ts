@@ -25,7 +25,7 @@ function fn(src: string, name: string): string {
 describe('[G-29] primitives forward testID', () => {
   it('ListRow puts it on the pressable and on the static row', () => {
     const body = fn(read('list-row.tsx'), 'ListRow');
-    expect(body).toMatch(/testID \}: ListRowProps/);
+    expect(body).toMatch(/testID(, liveRegion)? \}: ListRowProps/);
     expect(body.match(/testID=\{testID\}/g)?.length).toBe(2);
   });
 

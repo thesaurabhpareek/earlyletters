@@ -84,9 +84,12 @@ export type ListRowProps = {
   /** A second thing the row does, as a VoiceOver action on the one element (Read from here on a month row, RYT-10). */
   accessibilityActions?: readonly { name: string; label: string }[];
   onAccessibilityAction?: (event: { nativeEvent: { actionName: string } }) => void;
+  /** A static row whose words are a change the person should hear (a sign-out that waits): Android's TalkBack reads it from
+   * this live region, since `announce` does nothing on Android (lib/a11y.ts). Static rows only. */
+  liveRegion?: 'polite';
 };
 
-export function ListRow({ title, subtitle, leading, trailing = 'none', actionWord, value: valueProp, variant = 'default', onPress, disabled, accessibilityHint, accessibilityRole = 'button', minHeight, accessibilityActions, onAccessibilityAction, testID }: ListRowProps) {
+export function ListRow({ title, subtitle, leading, trailing = 'none', actionWord, value: valueProp, variant = 'default', onPress, disabled, accessibilityHint, accessibilityRole = 'button', minHeight, accessibilityActions, onAccessibilityAction, testID, liveRegion }: ListRowProps) {
   const { c } = useTheme();
   const ax = useIsAccessibilitySize();
   const value = typeof trailing === 'string' && trailing !== 'chevron' && trailing !== 'none' ? trailing : (valueProp ?? null);
@@ -126,7 +129,7 @@ export function ListRow({ title, subtitle, leading, trailing = 'none', actionWor
   const rowClass = ax ? 'min-h-11 gap-2 px-4 py-3' : 'min-h-11 flex-row items-center gap-3 px-4 py-3';
   if (!onPress) {
     return (
-      <View className={rowClass} accessible accessibilityLabel={label} accessibilityState={disabled ? { disabled: true } : undefined} testID={testID}>
+      <View className={rowClass} accessible accessibilityLabel={label} accessibilityState={disabled ? { disabled: true } : undefined} accessibilityLiveRegion={liveRegion} testID={testID}>
         {body}
       </View>
     );

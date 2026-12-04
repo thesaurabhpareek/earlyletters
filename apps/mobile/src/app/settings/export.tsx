@@ -267,7 +267,8 @@ export default function ExportScreen() {
         <View className="gap-4">
           <View className="flex-row items-center gap-2">
             <CheckCircleIcon size={22} color={c.accent} weight="fill" />
-            <Text role="heading" className="text-lg font-medium text-foreground">
+            {/* Android's TalkBack reads it from this live region; the running block's region has gone (BL-2387). */}
+            <Text role="heading" className="text-lg font-medium text-foreground" accessibilityLiveRegion="polite">
               {e.ready}
             </Text>
           </View>

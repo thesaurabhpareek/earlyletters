@@ -122,15 +122,17 @@ describe('per-state lines', () => {
   });
 
   it('the card shows the lead above the reason', () => {
-    expect(card).toMatch(/line\.lead \? <Text variant="callout">\{line\.lead\}<\/Text> : null/);
+    expect(card).toMatch(/line\.lead \? \(\s*<Text variant="callout" accessibilityLiveRegion="polite">\s*\{line\.lead\}\s*<\/Text>\s*\) : null/);
   });
 });
 
 describe('VoiceOver hears changes of state, not each percent', () => {
-  it('no live region on the downloading view', () => {
+  it('no live region on the progress line, so TalkBack never reads each percent; the lead and the state line have one (BL-2387)', () => {
     const yes = card.slice(card.indexOf("choice === 'yes' ? ("), card.indexOf('{t.startNow}'));
-    expect(yes).toMatch(/ProgressLine bar=/);
-    expect(yes).not.toMatch(/accessibilityLiveRegion/);
+    const bar = yes.slice(yes.indexOf('{line.text}'));
+    expect(bar).toMatch(/ProgressLine bar=/);
+    expect(bar).not.toMatch(/accessibilityLiveRegion/);
+    expect(yes.match(/accessibilityLiveRegion="polite"/g)).toHaveLength(2);
   });
 
   it('a new percent is not a new state; a wait, a check, a failure and done are', () => {

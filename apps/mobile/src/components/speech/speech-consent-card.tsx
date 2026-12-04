@@ -112,9 +112,14 @@ export function SpeechConsentCard({ language }: { language: SpeechLanguage }) {
         </>
       ) : choice === 'yes' ? (
         <View className="gap-2">
-          {line.lead ? <Text variant="callout">{line.lead}</Text> : null}
+          {/* Android's TalkBack reads these from their live regions (announce is VoiceOver only); not the bar's percent (BL-2387). */}
+          {line.lead ? (
+            <Text variant="callout" accessibilityLiveRegion="polite">
+              {line.lead}
+            </Text>
+          ) : null}
           {line.bar === null ? (
-            <Text variant={line.lead ? 'footnote' : 'callout'} tone="default">
+            <Text variant={line.lead ? 'footnote' : 'callout'} tone="default" accessibilityLiveRegion="polite">
               {line.text}
             </Text>
           ) : (
