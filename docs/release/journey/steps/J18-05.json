@@ -5,116 +5,8 @@
   "title": "Review, dark",
   "note": "Review at night: the first-time note, the letter on its sheet with each small fix marked in the words (taken-out words struck through), the two views, the row of small fixes, and \"Add to Asha's book\".",
   "from": "J18-04",
-  "a11y": {
-    "tree": [
-      {
-        "role": "button",
-        "name": "Hear it",
-        "order": 0
-      },
-      {
-        "role": "img",
-        "name": "",
-        "order": 1
-      },
-      {
-        "role": "button",
-        "name": "Close",
-        "order": 2
-      },
-      {
-        "role": "slider",
-        "name": "Position in the recording",
-        "order": 3
-      },
-      {
-        "role": "heading",
-        "name": "Read it back",
-        "order": 4
-      },
-      {
-        "role": "button",
-        "name": "Got it",
-        "order": 5
-      },
-      {
-        "role": "button",
-        "name": "Friday, December 4, 2026, 7 months",
-        "order": 6
-      },
-      {
-        "role": "img",
-        "name": "",
-        "order": 7
-      },
-      {
-        "role": "button",
-        "name": "2 small fixes, marked in your words.",
-        "order": 8
-      },
-      {
-        "role": "img",
-        "name": "",
-        "order": 9
-      },
-      {
-        "role": "radiogroup",
-        "name": "How this letter reads",
-        "order": 10
-      },
-      {
-        "role": "radio",
-        "name": "With small fixes",
-        "order": 11
-      },
-      {
-        "role": "img",
-        "name": "",
-        "order": 12
-      },
-      {
-        "role": "radio",
-        "name": "Exactly as said",
-        "order": 13
-      },
-      {
-        "role": "button",
-        "name": "Took out a sound, um,",
-        "order": 14
-      },
-      {
-        "role": "img",
-        "name": "",
-        "order": 15
-      },
-      {
-        "role": "button",
-        "name": "Took out a repeat, you",
-        "order": 16
-      },
-      {
-        "role": "img",
-        "name": "",
-        "order": 17
-      },
-      {
-        "role": "button",
-        "name": "Change words",
-        "order": 18
-      },
-      {
-        "role": "button",
-        "name": "Add to Asha's book",
-        "order": 19
-      },
-      {
-        "role": "button",
-        "name": "Keep private",
-        "order": 20
-      }
-    ],
-    "unnamed": []
-  },
+  "shot": "screens/J18-05.png",
+  "full": "screens/J18-05-full.png",
   "route": "/review",
   "viewport": {
     "width": 402,
@@ -131,7 +23,7 @@
     }
   },
   "scrolls": true,
-  "text": "Hear it Close Read it back Please have a read Got it We take out small slips, like an um or a repeat, and mark each one. Tap a mark to see it and put it back. We can mishear a name, so please read it before you save. To Asha · Month 7 From Mama Friday, December 4, 2026 Asha, um, today you you held the spoon by yourself. You mostly painted your face with it, but you were so so proud. I want you to know that I was too. Took out a repeat you Change words Add to Asha's book It goes in the book, and Read together can play it. Keep private It stays in your book, marked Private, and Read together skips it.",
+  "text": "Hear it Close Read it back Please have a read Got it We take out small slips, like an um or a repeat, and mark each one. Tap a mark to see it and put it back. We can mishear a name, so please read it before you save. To Asha · Month 7 From Mama Asha, um, today you you held the spoon by yourself. You mostly painted your face with it, but you were so so proud. I want you to know that I was too. With small fixes Exactly as said 2 small fixes Took out a sound um, Add to Asha's book Keep private",
   "lines": [
     "Hear it",
     "Close",
@@ -141,18 +33,17 @@
     "We take out small slips, like an um or a repeat, and mark each one. Tap a mark to see it and put it back. We can mishear a name, so please read it before you save.",
     "To Asha · Month 7",
     "From Mama",
-    "Friday, December 4, 2026",
     "Asha,",
     "um,",
     "today you",
     "you",
     "held the spoon by yourself. You mostly painted your face with it, but you were so so proud. I want you to know that I was too.",
-    "Took out a repeat",
-    "you",
-    "Change words",
+    "With small fixes",
+    "Exactly as said",
+    "2 small fixes",
+    "Took out a sound",
+    "um,",
     "Add to Asha's book",
-    "It goes in the book, and Read together can play it.",
-    "Keep private",
-    "It stays in your book, marked Private, and Read together skips it."
+    "Keep private"
   ]
 }

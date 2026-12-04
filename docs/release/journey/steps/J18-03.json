@@ -5,201 +5,8 @@
   "title": "Book, dark",
   "note": "The Book at night: each month opened by its kicker, numeral and dates, with the letters as cards under it, on the dark page. (Seeded fictional family Asha.)",
   "from": "J18-02",
-  "a11y": {
-    "tree": [
-      {
-        "role": "img",
-        "name": "",
-        "order": 0
-      },
-      {
-        "role": "heading",
-        "name": "Asha's book",
-        "order": 1
-      },
-      {
-        "role": "button",
-        "name": "Read together",
-        "order": 2
-      },
-      {
-        "role": "img",
-        "name": "",
-        "order": 3
-      },
-      {
-        "role": "button",
-        "name": "Months",
-        "order": 4
-      },
-      {
-        "role": "button",
-        "name": "More for this book",
-        "order": 5
-      },
-      {
-        "role": "img",
-        "name": "",
-        "order": 6
-      },
-      {
-        "role": "heading",
-        "name": "This month, 7 months, December 4 to January 3",
-        "order": 7
-      },
-      {
-        "role": "heading",
-        "name": "6 months, November 4 to December 3",
-        "order": 8
-      },
-      {
-        "role": "button",
-        "name": "From Mama. Monday, November 30, 2026, 6 months and 3 weeks. Bath time. You splash with your whole body, both hands, both feet, and then you check that I saw.",
-        "order": 9
-      },
-      {
-        "role": "button",
-        "name": "From Mama. Wednesday, November 11, 2026, 6 months and 1 week. Voice recording, 42 seconds. You rolled over all by yourself, twice, and then looked at me like you had always known how.. Private. Recording kept on this phone",
-        "order": 10
-      },
-      {
-        "role": "img",
-        "name": "",
-        "order": 11
-      },
-      {
-        "role": "img",
-        "name": "",
-        "order": 12
-      },
-      {
-        "role": "heading",
-        "name": "5 months, October 4 to November 3",
-        "order": 13
-      },
-      {
-        "role": "button",
-        "name": "From Mama. Sunday, October 4, 2026, 5 months. Voice recording, 42 seconds. So it rained all morning so we sat by the window and you tried to catch the drops on the glass. You were so serious about it.. Recording kept on this phone",
-        "order": 14
-      },
-      {
-        "role": "img",
-        "name": "",
-        "order": 15
-      },
-      {
-        "role": "heading",
-        "name": "3 months, August 4 to September 3",
-        "order": 16
-      },
-      {
-        "role": "button",
-        "name": "From Mama. Saturday, August 22, 2026, 3 months and 2 weeks. You smell like warm milk and the lavender soap Papa insists on. I could sit here all night.",
-        "order": 17
-      },
-      {
-        "role": "heading",
-        "name": "2 months, July 4 to August 3",
-        "order": 18
-      },
-      {
-        "role": "button",
-        "name": "From Mama. Tuesday, July 7, 2026, 2 months. Voice recording, 42 seconds. You laughed today. A real one. It sounded like a little hiccup that surprised you as much as it surprised me.. Recording kept on this phone",
-        "order": 19
-      },
-      {
-        "role": "img",
-        "name": "",
-        "order": 20
-      },
-      {
-        "role": "heading",
-        "name": "The first weeks, May 4 to June 3",
-        "order": 21
-      },
-      {
-        "role": "button",
-        "name": "From Mama. Friday, May 22, 2026, 2 weeks. Voice recording, 42 seconds. Asha, you are four days old and the whole house is quiet. Your Nani made dal and nobody ate it because we were all watching you sleep.. Recording kept on this phone",
-        "order": 22
-      },
-      {
-        "role": "img",
-        "name": "",
-        "order": 23
-      },
-      {
-        "role": "button",
-        "name": "Months",
-        "order": 24
-      },
-      {
-        "role": "button",
-        "name": "More for this book",
-        "order": 25
-      },
-      {
-        "role": "img",
-        "name": "",
-        "order": 26
-      },
-      {
-        "role": "heading",
-        "name": "7 months, December 4 to January 3",
-        "order": 27
-      },
-      {
-        "role": "tablist",
-        "name": "",
-        "order": 28
-      },
-      {
-        "role": "tab",
-        "name": "Home",
-        "order": 29
-      },
-      {
-        "role": "img",
-        "name": "",
-        "order": 30
-      },
-      {
-        "role": "img",
-        "name": "",
-        "order": 31
-      },
-      {
-        "role": "tab",
-        "name": "Book",
-        "order": 32
-      },
-      {
-        "role": "img",
-        "name": "",
-        "order": 33
-      },
-      {
-        "role": "img",
-        "name": "",
-        "order": 34
-      },
-      {
-        "role": "tab",
-        "name": "Me",
-        "order": 35
-      },
-      {
-        "role": "img",
-        "name": "",
-        "order": 36
-      },
-      {
-        "role": "img",
-        "name": "",
-        "order": 37
-      }
-    ],
-    "unnamed": []
-  },
+  "shot": "screens/J18-03.png",
+  "full": "screens/J18-03-full.png",
   "route": "/book",
   "viewport": {
     "width": 402,
@@ -216,42 +23,54 @@
     }
   },
   "scrolls": true,
-  "text": "Asha's book 7 months Read together Months This month 7 months December 4 to January 3 6 months November 4 to December 3 Monday, November 30, 2026 Bath time. You splash with your whole body, both hands, both feet, and then you check that I saw. Wednesday, November 11, 2026 You rolled over all by yourself, twice, and then looked at me like you had always known how. Private Voice 0:42 Sunday, October 4, 2026 So it rained all morning so we sat by the window and you tried to catch the drops on the glass. You were so serious about it. Voice 0:42 3 months August 4 to September 3 Saturday, August 22, 2026 You smell like warm milk and the lavender soap Papa insists on. I could sit here all night. 2 months July 4 to August 3 Tuesday, July 7, 2026 You laughed today. A real one. It sounded like a little hiccup that surprised you as much as it surprised me. Voice 0:42 The first weeks May 4 to June 3 Friday, May 22, 2026 Asha, you are four days old and the whole house is quiet. Your Nani made dal and nobody ate it because we were all watching you sleep. Voice 0:42 Home Book Me",
+  "text": "Asha's book Read together This month 7 October 30 to November 29 Month 6 2 letters · From Mama September 30 to October 29 Monday, October 26, 2026 Bath time. You splash with your whole body, both hands, both feet, and then you check that I saw. From Mama Wednesday, October 7, 2026 You rolled over all by yourself, twice, and then looked at me like you had always known how. Month 5 1 letter · From Mama August 30 to September 29 Sunday, August 30, 2026 So it rained all morning so we sat by the window and you tried to catch the drops on the glass. You were so serious about it. From Mama 0:42 Month 3 1 letter · From Mama June 30 to July 29 Saturday, July 18, 2026 You smell like warm milk and the lavender soap Papa insists on. I could sit here all night. From Mama Month 2 1 letter · From Mama May 30 to June 29 Tuesday, June 2, 2026 You laughed today. A real one. It sounded like a little hiccup that surprised you as much as it surprised me. From Mama 0:42 The first weeks 1 letter · From Mama March 30 to April 29 Friday, April 17, 2026 Asha, you are four days old and the whole house is quiet. Your Nani made dal and nobody ate it because we were all watching you sleep. From Mama 0:42 Tonight Book Family",
   "lines": [
     "Asha's book",
-    "7 months",
     "Read together",
-    "Months",
     "This month",
-    "7 months",
-    "December 4 to January 3",
-    "6 months",
-    "November 4 to December 3",
-    "Monday, November 30, 2026",
+    "7",
+    "October 30 to November 29",
+    "Month",
+    "6",
+    "2 letters · From Mama",
+    "September 30 to October 29",
+    "Monday, October 26, 2026",
     "Bath time. You splash with your whole body, both hands, both feet, and then you check that I saw.",
-    "Wednesday, November 11, 2026",
+    "From Mama",
+    "Wednesday, October 7, 2026",
     "You rolled over all by yourself, twice, and then looked at me like you had always known how.",
-    "Private",
-    "Voice 0:42",
-    "Sunday, October 4, 2026",
+    "Month",
+    "5",
+    "1 letter · From Mama",
+    "August 30 to September 29",
+    "Sunday, August 30, 2026",
     "So it rained all morning so we sat by the window and you tried to catch the drops on the glass. You were so serious about it.",
-    "Voice 0:42",
-    "3 months",
-    "August 4 to September 3",
-    "Saturday, August 22, 2026",
+    "From Mama",
+    "0:42",
+    "Month",
+    "3",
+    "1 letter · From Mama",
+    "June 30 to July 29",
+    "Saturday, July 18, 2026",
     "You smell like warm milk and the lavender soap Papa insists on. I could sit here all night.",
-    "2 months",
-    "July 4 to August 3",
-    "Tuesday, July 7, 2026",
+    "From Mama",
+    "Month",
+    "2",
+    "1 letter · From Mama",
+    "May 30 to June 29",
+    "Tuesday, June 2, 2026",
     "You laughed today. A real one. It sounded like a little hiccup that surprised you as much as it surprised me.",
-    "Voice 0:42",
+    "From Mama",
+    "0:42",
     "The first weeks",
-    "May 4 to June 3",
-    "Friday, May 22, 2026",
+    "1 letter · From Mama",
+    "March 30 to April 29",
+    "Friday, April 17, 2026",
     "Asha, you are four days old and the whole house is quiet. Your Nani made dal and nobody ate it because we were all watching you sleep.",
-    "Voice 0:42",
-    "Home",
+    "From Mama",
+    "0:42",
+    "Tonight",
     "Book",
-    "Me"
+    "Family"
   ]
 }

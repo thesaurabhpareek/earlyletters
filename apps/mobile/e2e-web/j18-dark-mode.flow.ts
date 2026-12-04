@@ -109,13 +109,22 @@ test('[J18] dark mode: the same screens at night', async ({ app, record }) => {
       s.setAttribute('data-testid', 'bl394.slider-probe');
       s.style.cssText = 'position:fixed;top:60%;left:24px;width:200px;height:44px;z-index:2147483647';
       document.body.appendChild(s);
+      // And a checkbox whose only icon paints nothing: an unpainted svg does not identify it (Review A on #2365).
+      const c = document.createElement('div');
+      c.id = 'bl394-check-probe';
+      c.setAttribute('role', 'checkbox');
+      c.setAttribute('data-testid', 'bl394.check-probe');
+      c.style.cssText = 'position:fixed;top:70%;left:24px;width:44px;height:44px;z-index:2147483647';
+      c.innerHTML = '<svg width="24" height="24" viewBox="0 0 24 24"><path d="M4 12l5 5L20 6" fill="none" stroke="none"/></svg>';
+      document.body.appendChild(c);
     },
     [tokens.light.textMuted, tokens.dark.bg],
   );
   const caught = await app.evaluate(auditInPage, null);
-  await app.evaluate(() => ['bl394-probe', 'bl394-slider-probe'].forEach((id) => document.getElementById(id)?.remove()));
+  await app.evaluate(() => ['bl394-probe', 'bl394-slider-probe', 'bl394-check-probe'].forEach((id) => document.getElementById(id)?.remove()));
   expect(caught.misses.map((m) => m.element)).toContain('text "BL-394 probe"');
   expect(caught.misses.find((m) => m.element === 'control slider "bl394.slider-probe"')?.ratio).toBe(1);
+  expect(caught.misses.find((m) => m.element === 'control checkbox "bl394.check-probe"')?.ratio).toBe(1);
   await expectDarkContrast(app, 'Appearance');
   await step('happy', 'Appearance: Dark', 'Theme is per phone: Match this phone, Light or Dark. Choosing Dark re-themes every screen at once, and the reading-size sample under it, the person\'s own newest words, takes the dark page too.');
 

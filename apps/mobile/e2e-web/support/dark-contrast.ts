@@ -158,6 +158,23 @@ export function auditInPage(probe: [string, string] | null = null): Audit {
     judge('text', key, [[fg[0], fg[1], fg[2], fg[3] * opacityTo(el, b.at)]], b.c, 4.5);
   }
 
+  /** The colours an SVG paints: each shape's fill and stroke, with their opacities. Empty when it paints nothing. */
+  const svgPaints = (svg: Element): RGBA[] => {
+    const paints: RGBA[] = [];
+    for (const s of Array.from(svg.querySelectorAll('path, circle, rect, line, polyline, polygon, ellipse'))) {
+      const cs = getComputedStyle(s);
+      const o = opacityTo(s, svg) * Number(cs.opacity);
+      for (const [paint, po] of [
+        [cs.fill, cs.fillOpacity],
+        [cs.stroke, cs.strokeOpacity],
+      ] as const) {
+        const c = parse(paint);
+        if (c && c[3] > 0 && Number(po) > 0 && o > 0) paints.push([c[0], c[1], c[2], c[3] * Number(po) * o]);
+      }
+    }
+    return paints;
+  };
+
   // Icons: small SVGs, not nested, not a picture or a gradient.
   for (const svg of Array.from(document.querySelectorAll('svg'))) {
     if (svg.parentElement?.closest('svg')) continue;
@@ -168,18 +185,7 @@ export function auditInPage(probe: [string, string] | null = null): Audit {
       unmeasured.push(`icon svg in "${svg.parentElement ? name(svg.parentElement) : ''}" (a picture or a gradient)`);
       continue;
     }
-    const paints: RGBA[] = [];
-    for (const s of Array.from(svg.querySelectorAll('path, circle, rect, line, polyline, polygon, ellipse'))) {
-      const cs = getComputedStyle(s);
-      const o = opacityTo(s, svg) * Number(cs.opacity);
-      for (const [paint, po] of [
-        [cs.fill, cs.fillOpacity],
-        [cs.stroke, cs.strokeOpacity],
-      ] as const) {
-        const c = parse(paint);
-        if (c && c[3] > 0 && Number(po) > 0) paints.push([c[0], c[1], c[2], c[3] * Number(po) * o]);
-      }
-    }
+    const paints = svgPaints(svg);
     if (!paints.length) continue;
     const key = keyOf(`icon ${svg.getAttribute('data-testid')?.replace('phosphor-react-native-', '') ?? 'svg'} in "${svg.parentElement ? name(svg.parentElement) : ''}"`);
     const b = behind(svg.parentElement);
@@ -218,7 +224,11 @@ export function auditInPage(probe: [string, string] | null = null): Audit {
   };
   const STATEFUL = '[role=switch],[role=checkbox],[role=radio],[role=slider],[role=textbox],[role=combobox],input,textarea,select';
   const CONTROLS = `${STATEFUL},[role=button],[role=link],[role=tab],button,a[href]`;
-  const ownWords = (el: Element) => !!el.querySelector('svg') || Array.from(textEls).some((t) => el.contains(t) && shown(t));
+  // An icon identifies a control only when it is shown and paints something; the icon check above then holds it to 3:1.
+  // A hidden or unpainted svg inside an invisible checkbox, radio or switch must not excuse it (Review A on #2365).
+  const ownWords = (el: Element) =>
+    Array.from(el.querySelectorAll('svg')).some((v) => !v.parentElement?.closest('svg') && shown(v) && svgPaints(v).length > 0) ||
+    Array.from(textEls).some((t) => el.contains(t) && shown(t));
   for (const found of Array.from(document.querySelectorAll(CONTROLS))) {
     if (disabled(found)) continue;
     const stateful = found.matches(STATEFUL);
