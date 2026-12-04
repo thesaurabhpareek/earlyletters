@@ -54,11 +54,11 @@ enable_manual_linking = false
 [auth.rate_limit]
 email_sent = 100
 sign_in_sign_ups = 30
-token_verifications = 30
+token_verifications = 15
 token_refresh = 150
 
 # Sign-in (D-054): Sign in with Apple, Sign in with Google, and email link plus
-# 6-digit code. No passwords and no forgot-password flow. The CLI has no key
+# 8-digit code (CR-189). No passwords and no forgot-password flow. The CLI has no key
 # that turns off email plus password sign-in; the app simply never offers it.
 # Locally, sign-in emails are caught by the bundled mail viewer and never sent.
 [auth.email]
@@ -69,7 +69,7 @@ enable_confirmations = true
 double_confirm_changes = true
 # One sign-in email per address per 60 s (the app's "Send a new email" wait).
 max_frequency = "1m"
-otp_length = 6
+otp_length = 8
 # 15 minutes. Every template and the app copy say "15 minutes" ({expiresIn},
 # packages/emails/scripts/export-supabase.ts); keep them equal.
 otp_expiry = 900
