@@ -530,3 +530,52 @@ describe('[BL-2395] the same-user check holds after a Google sheet too, not only
     }
   });
 });
+
+describe('[BL-2395] the same-user check holds after a passkey sheet too', () => {
+  // The passkey request cannot be scoped to one account (step-up.ts), so the sheet shows every passkey the phone holds
+  // for the site and the person can pick another account's. The check after the sheet is the only safeguard on this
+  // route. The Apple and Google stand-ins fail the test if the hook opens one of them instead.
+  type PasskeySheet = () => Promise<{ ok: true }>;
+  function signedInWithPasskey(client: unknown, sheet: PasskeySheet) {
+    const wrong = vi.fn(async () => ({ ok: false as const, error: 'wrong_sheet' }));
+    return {
+      auth: {
+        client, signedIn: true, configured: true, state: { status: 'ready', userId: ASHA }, signOut: () => undefined,
+        lastMethod: 'passkey', account: { provider: 'email' },
+        signInWithApple: wrong, signInWithGoogle: wrong, signInWithPasskey: sheet,
+      },
+      wrong,
+    };
+  }
+
+  it('a passkey sheet that ends in another account sends nothing for it; ending in the same account sends one request', async () => {
+    for (const endsAs of [OTHER, ASHA]) {
+      const why = `the passkey sheet ends as ${endsAs}`;
+      const s = fakeServer([stepUp, granted]);
+      const sheet = vi.fn<PasskeySheet>(async () => {
+        s.session.user = endsAs;
+        return { ok: true };
+      });
+      const p = signedInWithPasskey(s.client, sheet);
+      h.auth = p.auth;
+      const run = renderHook(() => useAccountDeletion());
+      await settled();
+      await run.result.current.request();
+      expect(run.result.current.error, why).toBe('sign_in');
+      const outcome = await run.result.current.signInAgain();
+      await settled();
+      expect(sheet.mock.calls, why).toEqual([[]]);
+      expect(p.wrong, why).not.toHaveBeenCalled();
+      if (endsAs === OTHER) {
+        expect(outcome, why).toBe('other_account');
+        expect(s.requests(), why).toBe(1);
+        expect(run.result.current.status, why).toEqual({ state: 'none' });
+      } else {
+        // Control: the passkey route does reach the request, so the case above is the check and not a dead route.
+        expect(outcome, why).toBe('requested');
+        expect(s.requests(), why).toBe(2);
+      }
+      run.unmount();
+    }
+  });
+});
