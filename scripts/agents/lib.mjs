@@ -306,7 +306,9 @@ function firstWordAt(s) {
 const CODE_SPAN = /`[^`]*`/g;
 // Where single backticks may not pair the way CommonMark pairs code spans: an escaped backtick, a
 // run of two or more, or a backtick inside what could be a tag (a tag wins over a code span). On
-// such a line no span is exempt and the whole line is checked.
+// such a line no span is exempt and the whole line is checked. A line with an odd number of
+// backticks is never plain: CommonMark pairs spans across the lines of a paragraph, so its odd
+// backtick can turn the next line's text into code or out of it.
 const SPANS_UNCLEAR = /\\`|``|<[a-z/!?][^<>`]*`/i;
 // The HTML block tags of CommonMark (start conditions 1 and 6) and <br>: each starts a new line
 // or block, or hides text, when rendered. Besides these, outside code spans a line may use "<"
@@ -319,8 +321,16 @@ const BLOCK_TAGS =
   "fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|" +
   "menuitem|nav|noframes|ol|optgroup|option|p|param|pre|script|search|section|style|summary|table|tbody|td|textarea|" +
   "tfoot|th|thead|title|tr|track|ul";
+// Every other HTML element name, and svg and math: a bare "<rp>", "<ruby>" or "<svg>" is a real
+// element that can hide the text after it, so only a name that is no element ("<name>",
+// "<version>", "<screen_id>") passes as a placeholder.
+const ELEMENTS =
+  "a|abbr|acronym|applet|area|audio|b|bdi|bdo|bgsound|big|blink|button|canvas|cite|code|data|datalist|del|dfn|em|embed|" +
+  "font|i|image|img|input|ins|kbd|keygen|label|map|mark|marquee|math|meta|meter|nobr|noembed|noscript|object|output|" +
+  "picture|plaintext|progress|q|rb|rp|rt|rtc|ruby|s|samp|select|slot|small|source|span|strike|strong|sub|sup|svg|" +
+  "template|time|tt|u|var|video|wbr|xmp|listing|spacer|hgroup";
 const RENDERS_DIFFERENTLY = new RegExp(
-  `&#\\d|&#x[0-9a-f]|&[a-z][a-z0-9]{0,31};|&(?:nbsp|amp|lt|gt|quot|shy|copy|reg)(?![a-z0-9])|<!--|<\\/?(?:${BLOCK_TAGS})(?![a-z0-9])|<(?![\\s=\\d]|[a-z][a-z0-9._-]*>)|\\][(\\[]|^\\s*\\[[^\\]]*\\]:`,
+  `&#\\d|&#x[0-9a-f]|&[a-z][a-z0-9]{0,31};|&(?:nbsp|amp|lt|gt|quot|shy|copy|reg)(?![a-z0-9])|<!--|<\\/?(?:${BLOCK_TAGS})(?![a-z0-9])|<(?![\\s=\\d]|(?!(?:${ELEMENTS})>)[a-z][a-z0-9._-]*>)|\\][(\\[]|^\\s*\\[[^\\]]*\\]:`,
   "i",
 );
 /**
@@ -332,6 +342,7 @@ const RENDERS_DIFFERENTLY = new RegExp(
 export function plainRowLine(line) {
   const text = line.endsWith("\r") ? line.slice(0, -1) : line; // a CRLF line end is not a character
   if (!/^[\t\x20-\x7e]*$/.test(text)) return false;
+  if ((text.match(/`/g)?.length ?? 0) % 2) return false;
   return !RENDERS_DIFFERENTLY.test(SPANS_UNCLEAR.test(text) ? text : text.replace(CODE_SPAN, ""));
 }
 
@@ -343,7 +354,8 @@ const MARKUP = /<!--.*?-->|<!--.*$|<[^<>]*>/g;
 /**
  * The line as a reader sees it rendered (BL-2371): HTML entities decoded (a named entity other
  * than the few above shows as blank space or as a symbol, so it becomes a space), comments and
- * tags dropped, a link or image target dropped so only its text is left, emphasis and code
+ * tags dropped, a link or image target dropped so only its text is left, struck-out text
+ * dropped (a reader skips it), emphasis and code
  * markers dropped, characters that do not show removed and controls turned into spaces. Each
  * step is one linear pass.
  */
@@ -356,6 +368,7 @@ function rendered(line) {
     })
     .replace(MARKUP, "")
     .replace(/\]\([^()]*\)/g, "")
+    .replace(/~~[^~]*~~|~[^~]+~/g, "")
     .replace(/[*_~`]|[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, "")
     .replace(/\p{Cc}/gu, " ");
 }

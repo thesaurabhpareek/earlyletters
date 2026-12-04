@@ -1412,7 +1412,9 @@ test("BL-2371: a line a reader takes for a Status or Mode line but the parser ig
     "- Note: see <a t=\">\" u=\"`\"><br>Status: blocked (founder). ` end.", "- Note: [spec](x \"`\")<br>Status: blocked `x`",
     "- Note: [a](<`>) <br>Mode: human `x`", "- Note: <? > `?><br>Status: blocked `x`", "- Note: <![CDATA[ > ` ]]><br>Status: blocked `x`",
     "- [](a(b))Status: blocked (BL-999).", "- [](x (t))Status: blocked", "- [][a]Status: blocked", "[a]: #x",
-    "- <span title=\"a>b\"></span>Status: blocked", "- <span title=\"<\"></span>Mode: human", "- ![](a(b))Status: blocked", "- <http://x>Status"].entries()) {
+    "- <span title=\"a>b\"></span>Status: blocked", "- <span title=\"<\"></span>Mode: human", "- ![](a(b))Status: blocked", "- <http://x>Status",
+    // A bare tag that is a real element, and a backtick left open for the next line.
+    "*<ruby><rp>x*Status: blocked by BL-101", "*<rp>x*Mode: human", "- <svg>Note <b>Status: human", "<rp>", "- `"].entries()) {
     const id = `BL-${380 + i}`;
     const text = ["## M1", `#### ${id} A row`, real, other, ""].join("\n");
     const m = new Map(parseBacklog(text).map((t) => [t.id, t]));
@@ -1427,6 +1429,14 @@ test("BL-2371: a line a reader takes for a Status or Mode line but the parser ig
   // Two such lines are counted, and the message says so.
   const two = ["## M1", "#### BL-394 A row", real, "- a<br>b", "- c<br>d", ""].join("\n");
   assert.match(statusErrors(checkWithBacklog(two))[0], /has 2 lines that are not plain text/);
+  // A backtick left open pairs with the next line's, so the open line itself is held.
+  const across = ["## M1", "#### BL-395 A row", real, "- `", "`<!-- >` x", "Note -->Status: human", ""].join("\n");
+  const am = new Map(parseBacklog(across).map((t) => [t.id, t]));
+  assert.equal(eligibility(am.get("BL-395"), am).ok, false);
+  // A struck-out first word hides nothing: the label after it counts.
+  const struck = ["## M1", "#### BL-396 A row", real, "- ~~Note~~ Status: human", ""].join("\n");
+  const km = new Map(parseBacklog(struck).map((t) => [t.id, t]));
+  assert.match(eligibility(km.get("BL-396"), km).reason, /reads as a Status or Mode line/);
   // So does the heading.
   const head = ["## M1", "#### BL-392 A row<br>Status: blocked (founder)", real, ""].join("\n");
   const hm = new Map(parseBacklog(head).map((t) => [t.id, t]));
@@ -1476,7 +1486,7 @@ test("BL-2371: a Mode on a line of its own that is not agent holds a row, and ch
   assert.match(eligibility(byId.get("BL-405"), byId).reason, /mode human/);
   assert.match(eligibility(byId.get("BL-406"), byId).reason, /mode pair/);
   assert.deepEqual(eligibility(byId.get("BL-407"), byId), { ok: true });
-  assert.match(eligibility(byId.get("BL-408"), byId).reason, /mode agent human/);
+  assert.match(eligibility(byId.get("BL-408"), byId).reason, /mode human/);
   assert.match(eligibility(byId.get("BL-409"), byId).reason, /mode agent human/);
   for (const id of ["BL-410", "BL-411", "BL-412"]) assert.match(eligibility(byId.get(id), byId).reason, /mode human/, id);
   assert.match(eligibility(byId.get("BL-413"), byId).reason, /mode agent then human/);
