@@ -194,7 +194,7 @@ describe('[F04-REQ-011] typed words are written within 500 ms', () => {
     }
   });
 
-  it('a failed write never reaches the screen', () => {
+  it('a write that fails never throws out of the writer', () => {
     const w = reviewWriter(() => {
       throw new Error('disk full');
     });

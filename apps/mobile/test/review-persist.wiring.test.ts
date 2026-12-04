@@ -28,7 +28,7 @@ describe('[SR-C-06] review.tsx mounts through review-persist.logic', () => {
 describe('[F04-REQ-011] review.tsx flushes typed words at once', () => {
   it('when the app is no longer active (inactive or background), and on unmount', () => {
     expect(review).toMatch(/AppState\.addEventListener\('change', \(s\) => \{\s*if \(s !== 'active'\) writer\.flush\(\);\s*\}\);/);
-    expect(review).toMatch(/return \(\) => \{\s*sub\.remove\(\);\s*writer\.flush\(\);\s*\};/);
+    expect(review).toMatch(/return \(\) => \{\s*sub\.remove\(\);\s*gone\.current = true;\s*writer\.flush\(\);\s*\};/);
   });
 
   it('at Done', () => {
@@ -61,7 +61,7 @@ describe('[BL-377] Close keeps the words the person changed', () => {
 
   it('words that could not be written keep Review open and say "Not saved yet", in Write\'s words', () => {
     expect(hold).toMatch(/if \(writer\.flush\(\)\) return false;\s*showNotSaved\(\);\s*return true;/);
-    expect(review).toMatch(/const showNotSaved = useCallback\(\(\) => \{\s*setNotSaved\(true\);[\s\S]{0,200}announce\(copy\.write\.notSaved\);\s*\}, \[\]\);/);
+    expect(review).toMatch(/const showNotSaved = useCallback\(\(\) => \{\s*if \(gone\.current\) return;\s*setNotSaved\(true\);[\s\S]{0,200}announce\(copy\.write\.notSaved\);\s*\}, \[\]\);/);
     expect(hold).not.toMatch(/router\./);
     expect(review).toMatch(/\{notSaved \? \([\s\S]{0,300}testID="review\.notSaved"[\s\S]{0,300}\{copy\.write\.notSaved\}/);
   });
@@ -163,5 +163,25 @@ describe('[BL-2381] a write that fails shows "Not saved yet" at once, said once,
     expect(comment).toMatch(/Close/);
     expect(comment).toMatch(/Android's back/);
     expect(comment).toMatch(/Keep/);
+  });
+});
+
+describe('[BL-2382] once Review has gone, a write that fails in its last flush shows and says nothing', () => {
+  const show = review.slice(review.indexOf('const showNotSaved = useCallback('), review.indexOf('const [writer] = useState('));
+  const flushes = review.slice(review.indexOf("AppState.addEventListener('change'") - 200, review.indexOf('// Every change of the person'));
+
+  it('showNotSaved stops first when Review has gone: no line set, nothing said', () => {
+    expect(show).toMatch(/^const showNotSaved = useCallback\(\(\) => \{\s*if \(gone\.current\) return;\s*setNotSaved\(true\);/);
+    expect(show.indexOf('if (gone.current) return;')).toBeLessThan(show.indexOf('announce(copy.write.notSaved)'));
+  });
+
+  it('Review marks itself gone just before its last flush, and not gone again when the effect runs', () => {
+    expect(flushes).toMatch(/useEffect\(\(\) => \{\s*gone\.current = false;\s*const sub = AppState\.addEventListener\('change'/);
+    expect(flushes).toMatch(/return \(\) => \{\s*sub\.remove\(\);\s*gone\.current = true;\s*writer\.flush\(\);\s*\};/);
+  });
+
+  it('only the unmount marks Review gone: a flush when the app goes to the background still shows the line', () => {
+    expect(review.match(/gone\.current = true;/g)).toHaveLength(1);
+    expect(flushes).toMatch(/if \(s !== 'active'\) writer\.flush\(\);/);
   });
 });
