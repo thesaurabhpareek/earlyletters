@@ -1559,10 +1559,16 @@ export function eraseEverythingLocal(eraseAudio: AudioEraser, eraseFiles: Device
  * queued ops the drain does not send (a book the server refused, held ops for a server without held drafts, an erase
  * waiting for a server that can erase). 0 means signing out with the F02 guard leaves nothing that only this phone has.
  * Not a count of letters: a screen reads it as none or some.
+ * With `eraseAnyway` (BL-2287, Review A finding 1 on #2289): only the queued ops the drain does not send. Erase anyway
+ * passes what only this phone holds (recordings, pictures, letters, books and drafts the account does not have), never
+ * an op the drain will not send: that op would keep the outbox from emptying, so the wipe after the sign-out would
+ * refuse for certain ('not_drained'). It still stops the erase before the sign-out, nothing changed.
  */
-export function eraseThisPhoneBlockers(): number {
+export function eraseThisPhoneBlockers(opts: EraseThisPhoneOptions = {}): number {
   const c = ctx();
-  return wipe.onlyOnThisPhone(c, { queuedOnItsWay: true }) + (outboxRows(c) - pendingCount(c.db));
+  const unsent = outboxRows(c) - pendingCount(c.db);
+  if (opts.eraseAnyway === true) return unsent;
+  return wipe.onlyOnThisPhone(c, { queuedOnItsWay: true }) + unsent;
 }
 
 function outboxRows(c: RepoContext): number {
@@ -1578,19 +1584,37 @@ function outboxRows(c: RepoContext): number {
  * The mark and its scope are the same as Erase everything's, so a kill part way is finished at the next launch
  * (resumeEraseAtLaunch) and a retry removes only what existed at the mark.
  */
-export function eraseThisPhoneLocal(eraseAudio: AudioEraser, eraseFiles: DeviceFilesEraser): 'erased' | 'incomplete' | 'not_drained' {
+export function eraseThisPhoneLocal(
+  eraseAudio: AudioEraser,
+  eraseFiles: DeviceFilesEraser,
+  opts: EraseThisPhoneOptions = {},
+): 'erased' | 'incomplete' | 'not_drained' {
   const c = ctx();
   if (!eraseEverythingPending()) {
-    if (!eraseThisPhoneAllowed()) return 'not_drained';
+    if (!eraseThisPhoneAllowed(opts)) return 'not_drained';
     writeEraseMark(c); // with its scope, so a retry after a failed try keeps work written since (BL-775)
   }
   return eraseMarked(c, eraseAudio, eraseFiles);
 }
 
-/** Whether eraseThisPhoneLocal would begin: everything this phone holds of the account is on the server. */
-export function eraseThisPhoneAllowed(): boolean {
+/**
+ * Erase anyway (the CPO's draft ruling for BL-2287, 27 Nov, stream 5; not yet recorded): set only by the screen's
+ * second confirm, which names what goes. Without it, anything only on this phone stops the wipe (fail closed).
+ */
+export interface EraseThisPhoneOptions {
+  eraseAnyway?: boolean;
+}
+
+/**
+ * Whether eraseThisPhoneLocal would begin: everything this phone holds of the account is on the server. With
+ * `eraseAnyway`, what only this phone holds (recordings, pictures, letters the server does not have) no longer stops it,
+ * but the drain still must have left the outbox empty, so a queued op is never wiped unsent ('not_drained').
+ */
+export function eraseThisPhoneAllowed(opts: EraseThisPhoneOptions = {}): boolean {
   const c = ctx();
-  return localDeletionAllowed() || (outboxRows(c) === 0 && wipe.onlyOnThisPhone(c, { queuedOnItsWay: false }) === 0);
+  if (localDeletionAllowed()) return true;
+  if (outboxRows(c) !== 0) return false;
+  return opts.eraseAnyway === true || wipe.onlyOnThisPhone(c, { queuedOnItsWay: false }) === 0;
 }
 
 /**

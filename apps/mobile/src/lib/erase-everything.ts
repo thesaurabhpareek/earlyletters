@@ -54,6 +54,7 @@ import { clearPendingInvite } from './family/pending-invite';
 import { discardPendingPhotoOnLeaving } from './photos/leaving';
 import { forgetReminders } from './reminders/scheduler';
 import { secureStorage } from './supabase/secure-storage';
+import { SESSION_STORAGE_KEY } from './supabase/session-key';
 import {
   eraseEverythingLocal,
   eraseEverythingPending,
@@ -62,6 +63,7 @@ import {
   finishEraseEverything,
   ledgerDb,
   localDeletionAllowed,
+  type EraseThisPhoneOptions,
   type KeptFiles,
 } from './store';
 
@@ -204,22 +206,39 @@ export async function eraseEverything(): Promise<EraseEverythingResult> {
   return 'erased';
 }
 
-export type EraseThisPhoneLocalResult = 'erased' | 'incomplete' | 'not_drained';
+export type EraseThisPhoneLocalResult = 'erased' | 'incomplete' | 'not_drained' | 'session_left';
 
 /**
  * Erase this phone only (F17-REQ-026, F17-U38), after the sign-out (lib/erase-this-phone.logic.ts): the same steps as
  * eraseEverything, the free-letter Keychain item and mirror included (not a ledger reset: the next sign-in heals the
- * count from the account's letters, F14-REQ-023). 'not_drained' when anything is still queued or only on this phone;
- * nothing changes then.
+ * count from the account's letters, F14-REQ-023). 'not_drained' when anything is still queued, or only on this phone
+ * without `eraseAnyway`; nothing changes then.
+ * BL-2287 (Reviews A and B on #2222, finding 4): before the wipe begins, the Supabase session item goes from the
+ * Keychain and is read back. The provider reports signed out even when its local sign-out throws, so the item could
+ * still be there; a session left on a wiped phone would pull the account's letters back at the next launch with no
+ * word to the person. If the item will not go, 'session_left' and nothing else changes: the next launch reads the session
+ * back, the phone is signed in with its letters, and the person can try again.
  */
-export async function eraseThisPhone(): Promise<EraseThisPhoneLocalResult> {
+export async function eraseThisPhone(opts: EraseThisPhoneOptions = {}): Promise<EraseThisPhoneLocalResult> {
   await stopAnalyticsUnlessResuming();
-  if (eraseThisPhoneAllowed()) await discardPendingPhotoOnLeaving(); // BL-1444, as above; a refused erase changes nothing
-  const r = eraseThisPhoneLocal(eraseAudioFile, eraseDeviceFiles);
+  const allowed = eraseThisPhoneAllowed(opts);
+  if ((allowed || eraseEverythingPending()) && !(await removeSession())) return 'session_left';
+  if (allowed) await discardPendingPhotoOnLeaving(); // BL-1444, as above; a refused erase changes nothing
+  const r = eraseThisPhoneLocal(eraseAudioFile, eraseDeviceFiles, opts);
   if (r !== 'erased') return r;
   resetAppLockInMemory();
   await finish();
   return 'erased';
+}
+
+/** True once the session item is gone from the Keychain (removed here, then read back). A read that fails is not gone. */
+async function removeSession(): Promise<boolean> {
+  await secureStorage.removeItem(SESSION_STORAGE_KEY).catch(() => {});
+  try {
+    return (await secureStorage.getItem(SESSION_STORAGE_KEY)) === null;
+  } catch {
+    return false;
+  }
 }
 
 async function stopAnalyticsUnlessResuming(): Promise<void> {

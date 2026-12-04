@@ -30,6 +30,7 @@ import { serverFeaturesEnabled } from '../capabilities';
 import { uuidv7 } from '../store';
 import { readSupabaseEnv } from './env';
 import { secureStorage } from './secure-storage';
+import { SESSION_STORAGE_KEY } from './session-key';
 
 /**
  * The surface other modules (sync, family, consent) may depend on. A Pick of
@@ -38,8 +39,8 @@ import { secureStorage } from './secure-storage';
  */
 export type SupabaseLike = Pick<SupabaseClient, 'from' | 'rpc' | 'auth' | 'storage' | 'functions' | 'schema'>;
 
-/** supabase-js storage key; also the Keychain item name (letters, '.', '-', '_' only). */
-export const SESSION_STORAGE_KEY = 'scribe.auth';
+/** supabase-js storage key; also the Keychain item name (session-key.ts). */
+export { SESSION_STORAGE_KEY };
 
 export class SupabaseNotConfiguredError extends Error {
   constructor() {
