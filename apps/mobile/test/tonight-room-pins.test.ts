@@ -25,9 +25,11 @@
  * - Each stream hook proves itself: a name written to stdout alone and to stderr alone is found.
  * - A module that keeps its own handle on console (`const say = console.log`, `const { log } = console`,
  *   `console.log.bind(console)`) would log past the hooks, because the hooks replace console's properties and not a
- *   copy taken when the module loaded. That is pinned statically: outside tests, the app and the shared packages
- *   name console only to call a method on it, read with the TypeScript parser (so a "//" inside a string or a URL
- *   cannot hide a handle). Access through a computed name (`globalThis[key]`) cannot be read and is a known limit.
+ *   copy taken when the module loaded. That is pinned statically: outside tests, the app (apps/mobile/src) and the
+ *   shipped code of every shared package name console only to call a method on it, on any object and however the
+ *   object is written (cast, asserted, wrapped or aliased), read with the TypeScript parser (so a "//" inside a
+ *   string or a URL cannot hide a handle). A name built at run time (`globalThis[key]`, `Reflect.get(g, k)` where
+ *   `k` is not the literal 'console') cannot be read and is a known limit.
  * - The words check looks for runs of 16 characters or more. A shorter run is not a leak by this test, on purpose:
  *   15 characters or fewer of a letter ("on the window", "every time") are ordinary phrases the app's own copy and
  *   labels can hold, so a shorter floor would fail on text that is not a letter. The child's name, however short,
@@ -275,43 +277,50 @@ describe('[BL-2378] readRoom logs no child name and no letter words (unit-level 
   });
 });
 
-/** Every source file outside tests in the app and in the shared packages it imports, as text. */
+/** The app's source and every shared package's shipped code (each package root, not only src), outside tests. */
 const ROOT = resolve(__dirname, '..', '..', '..');
-const SCANNED = [join(ROOT, 'apps', 'mobile', 'src'), ...readdirSync(join(ROOT, 'packages')).map((p) => join(ROOT, 'packages', p, 'src'))];
+const SCANNED = [join(ROOT, 'apps', 'mobile', 'src'), ...readdirSync(join(ROOT, 'packages')).map((p) => join(ROOT, 'packages', p))];
+/** Not shipped in the app: tests, build tools, generated output and dependencies. */
+const NOT_SHIPPED = new Set(['node_modules', 'test', 'tests', 'scripts', 'dist', '__tests__', '__mocks__']);
 function sourcesIn(dir: string): { file: string; code: string }[] {
   if (!existsSync(dir)) return [];
   return readdirSync(dir, { withFileTypes: true }).flatMap((d) => {
     const path = join(dir, d.name);
-    if (d.isDirectory()) return d.name === 'node_modules' ? [] : sourcesIn(path);
-    if (!/\.(ts|tsx)$/.test(d.name) || /\.(test|spec)\.(ts|tsx)$/.test(d.name) || d.name.endsWith('.d.ts')) return [];
+    if (d.isDirectory()) return NOT_SHIPPED.has(d.name) ? [] : sourcesIn(path);
+    if (!/\.(ts|tsx)$/.test(d.name) || /\.(test|spec)\.(ts|tsx)$/.test(d.name) || d.name.endsWith('.d.ts') || /^vitest\..*config\.ts$/.test(d.name)) return [];
     return [{ file: relative(ROOT, path), code: readFileSync(path, 'utf8') }];
   });
 }
-const GLOBALS = new Set(['globalThis', 'global', 'window', 'self']);
-/** A key of our own named console (`{ console: [] }`, `x.console` on a non-global object) is not the global console. */
-const isKey = (n: ts.Identifier) => {
+/** `console` declared as a key of our own (`{ console: [] }`, a type member, a class field), not a read of anything. */
+const isKeyDeclaration = (n: ts.Identifier) => {
   const p = n.parent;
-  if (ts.isPropertyAccessExpression(p) && p.name === n) return !(ts.isIdentifier(p.expression) && GLOBALS.has(p.expression.text));
-  return (ts.isPropertyAssignment(p) || ts.isPropertyDeclaration(p) || ts.isPropertySignature(p) || ts.isMethodDeclaration(p) || ts.isEnumMember(p)) && p.name === n;
+  return (
+    (ts.isPropertyAssignment(p) || ts.isPropertyDeclaration(p) || ts.isPropertySignature(p) || ts.isMethodDeclaration(p) || ts.isMethodSignature(p) || ts.isEnumMember(p)) &&
+    p.name === n
+  );
 };
-const isConsoleName = (n: ts.Node) =>
-  (ts.isIdentifier(n) && n.text === 'console' && !isKey(n)) ||
-  ((ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n)) && n.text === 'console' && ts.isElementAccessExpression(n.parent) && n.parent.argumentExpression === n);
+const isModuleSpecifier = (n: ts.Node) => (ts.isImportDeclaration(n.parent) || ts.isExportDeclaration(n.parent)) && n.parent.moduleSpecifier === n;
 /**
  * Each mention of console that is not a direct call of one of its methods, as file:line. The file is parsed with
- * TypeScript, so comments, strings, templates and regexes are read as what they are: `console.log(x)`,
- * `console?.warn(x)` and `globalThis.console.error(x)` are calls; any other mention (a copy, a destructure, a bind,
- * `typeof console`, `console['log']`, `globalThis['console']`) is a handle.
+ * TypeScript, so comments, strings, templates and regexes are read as what they are. Every `console` counts, on any
+ * object and however the object is written (`console`, `x.console`, `(globalThis as T).console`, `g.console` for an
+ * alias of the global, `x['console']`, a destructured `{ console }`, the string 'console' passed anywhere), unless
+ * it is a key we declare or its method is called on the spot: `console.log(x)`, `console?.warn(x)`,
+ * `(globalThis as T).console.error(x)`. A call reaches the same console object the canary hooks; any other mention
+ * could keep a copy.
  */
 function consoleHandles(sources: readonly { file: string; code: string }[]): string[] {
   return sources.flatMap(({ file, code }) => {
     const sf = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true, file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
     const found: string[] = [];
     const visit = (n: ts.Node) => {
-      if (isConsoleName(n)) {
-        // `console.x` or `<obj>.console.x`, and that member is what a call calls.
-        const member = ts.isPropertyAccessExpression(n.parent) && n.parent.expression === n ? n.parent : ts.isPropertyAccessExpression(n.parent) && n.parent.name === n && ts.isPropertyAccessExpression(n.parent.parent) && n.parent.parent.expression === n.parent ? n.parent.parent : undefined;
-        const called = member !== undefined && ts.isCallExpression(member.parent) && member.parent.expression === member;
+      const named = ts.isIdentifier(n) || ts.isPrivateIdentifier(n) ? n.text === 'console' && !(ts.isIdentifier(n) && isKeyDeclaration(n)) : false;
+      const quoted = (ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n)) && n.text === 'console' && !isModuleSpecifier(n);
+      if (named || quoted) {
+        // The console itself: the bare name, or the `x.console` / `x['console']` it is the key of.
+        const it = (ts.isPropertyAccessExpression(n.parent) && n.parent.name === n) || (ts.isElementAccessExpression(n.parent) && n.parent.argumentExpression === n) ? n.parent : n;
+        const member = it.parent;
+        const called = (ts.isPropertyAccessExpression(member) || ts.isElementAccessExpression(member)) && member.expression === it && ts.isCallExpression(member.parent) && member.parent.expression === member;
         if (!called) found.push(`${file}:${sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1}`);
       }
       ts.forEachChild(n, visit);
@@ -337,16 +346,39 @@ describe('[BL-2385] no module keeps its own handle on console, so the canary hoo
       "const a = '/*'; const say = console.log; const b = '*/';",
       'const re = /\\/\\//; const say = console.log;',
       'const t = `${1} // ${2}`; const say = console.info;',
+      // The global object cast, asserted, wrapped or aliased, and console read by name.
+      'const c = (globalThis as unknown as { console: Console }).console;',
+      'const c = globalThis!.console;',
+      'const c = (globalThis).console;',
+      'const g = globalThis; const c = g.console;',
+      "const c = Reflect.get(globalThis, 'console');",
+      'const { log: say } = globalThis.console;',
+      'const { console: c } = globalThis;',
+      'const n = settings.console;',
     ].map((code, i) => ({ file: `planted${i}.ts`, code }));
-    expect(consoleHandles(planted)).toEqual(['planted0.ts:1', 'planted1.ts:1', 'planted2.ts:1', 'planted2.ts:1', ...[3, 4, 5, 6, 7, 8, 9, 10, 11].map((i) => `planted${i}.ts:1`)]);
-    const calls = "console.error('x');\nconsole?.warn(y);\nglobalThis.console.info(z);\n// const say = console.log\n/* const { log } = console */\nconst s = 'console.log';\nconst o = { console: [] as never[] };\nconst n = o.console;";
+    expect(consoleHandles(planted)).toEqual(['planted0.ts:1', 'planted1.ts:1', 'planted2.ts:1', 'planted2.ts:1', ...planted.slice(3).map((p) => `${p.file}:1`)]);
+    // A .tsx file is parsed as TSX, so JSX around a handle does not hide it.
+    expect(consoleHandles([{ file: 'planted.tsx', code: 'const say = console.log;\nexport const A = () => <div>{say.name}</div>;' }])).toEqual(['planted.tsx:1']);
+    const calls = [
+      "console.error('x');",
+      'console?.warn(y);',
+      'globalThis.console.info(z);',
+      '(globalThis as unknown as { console: Console }).console.debug(z);',
+      '// const say = console.log',
+      '/* const { log } = console */',
+      "const s = 'console.log';",
+      'const o = { console: [] as never[] };',
+      'interface Options { console: never[] }',
+    ].join('\n');
     expect(consoleHandles([{ file: 'calls.ts', code: calls }])).toEqual([]);
   });
 
   it('[BL-2385] outside tests, the app and the shared packages name console only to call a method on it', () => {
     const sources = SCANNED.flatMap((dir) => sourcesIn(dir));
-    expect(sources.some((s) => s.file === join('apps', 'mobile', 'src', 'lib', 'tonight', 'room.ts'))).toBe(true);
-    expect(sources.some((s) => s.file.startsWith(join('packages', 'core', 'src')))).toBe(true);
+    const files = new Set(sources.map((x) => x.file));
+    // The files readRoom loads are among those read, .tsx included.
+    for (const f of [join('apps', 'mobile', 'src', 'lib', 'tonight', 'room.ts'), join('packages', 'brand', 'index.ts'), join('packages', 'core', 'src', 'index.ts')]) expect(files.has(f), f).toBe(true);
+    expect([...files].some((f) => f.endsWith('.tsx'))).toBe(true);
     expect(consoleHandles(sources)).toEqual([]);
   });
 });
