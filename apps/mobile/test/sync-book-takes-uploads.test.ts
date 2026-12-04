@@ -4,15 +4,19 @@
  * phone (sync/outbox.ts bookTakesUploads). A book waiting in Recently deleted (BL-559 keeps it 'local' after sign-in), a
  * book this person left ('left', BL-1959) and a book the server closed as deleted ('deleted') queue nothing through
  * `enqueueEntryUpsert` or `enqueueHeldDraft`, whoever calls them. Change words (BL-413) on a letter in a Recently
- * deleted book is the caller the review of #2116 found: it now behaves as the other edits there do (the local write
- * stands, nothing is queued) and the words travel when the book is restored.
+ * deleted book is the caller the review of #2116 found. Karma's call (4 Dec 2026, BL-2351): a book in Recently deleted
+ * takes no new words until someone puts it back, so Change words and putting an edit back refuse there and queue nothing;
+ * once the book is restored they work again and the words go up.
  *
  * Mutants each test was checked against (each one turned tests here red when it was made):
  *  M1 outbox.ts enqueueEntryUpsert: the bookTakesUploads guard removed;
  *  M2 outbox.ts enqueueHeldDraft: the bookTakesUploads guard removed;
  *  M3 bookTakesUploads: the Recently deleted mark not read;
  *  M4 bookTakesUploads: 'left' not refused;
- *  M5 bookTakesUploads: 'deleted' not refused.
+ *  M5 bookTakesUploads: 'deleted' not refused;
+ *  M6 entries.ts WORDS_CHANGEABLE: the book-not-deleted clause removed, inverted, or keyed on entries.id (BL-2351);
+ *  M7 entries.ts TYPED_WORDS_ALLOWED: the book-not-deleted clause removed, or applied to only one of its two branches
+ *     (a waiting letter; a spoken letter whose words came back empty) (BL-2351, "Write the words").
  * Real store and repos over node:sqlite with the app's migrations; only natives are stubbed. Fictional family "Asha" only.
  */
 import { randomBytes } from 'node:crypto';
@@ -159,8 +163,8 @@ describe('[FU-10c] enqueueEntryUpsert and enqueueHeldDraft queue nothing for a b
   });
 });
 
-describe('[FU-10d, BL-413] Change words on a letter in a Recently deleted book queues nothing, as its other edits do', () => {
-  it('the words change on the phone (raw_transcript untouched), every edit can be put back, and no op is queued', () => {
+describe('[FU-10d, BL-413, BL-2351] Change words on a letter in a Recently deleted book is refused until the book is put back', () => {
+  it('Change words is refused there: the words, raw_transcript and the queue stay as they were', () => {
     const { gone } = signedInWithADeletedBook();
     const raw = () => db.get<{ raw_transcript: string }>('SELECT raw_transcript FROM entries WHERE id = ?', gone.saved)!.raw_transcript;
     const rawBefore = raw();
@@ -170,25 +174,47 @@ describe('[FU-10d, BL-413] Change words on a letter in a Recently deleted book q
     expect(store.setEntryInBook(gone.saved, true)).toBe(true);
     expect(opsOf(gone.saved)).toEqual([]);
 
-    // Change words does the same.
-    expect(store.canChangeLetterWords(gone.saved)).toBe(true);
-    expect(store.changeLetterWords(gone.saved, CHANGED)).toBe(true);
-    expect(store.getEntry(gone.saved)).toMatchObject({ finalText: CHANGED });
-    expect(raw()).toBe(rawBefore);
-    expect(opsOf(gone.saved)).toEqual([]);
-
-    const layer = store.letterAuthorEdits(gone.saved)!;
-    expect(layer.edits.length).toBeGreaterThan(0);
-    for (const e of layer.edits) expect(store.putBackLetterEdit(gone.saved, e)).toBe(true);
+    // Change words is not offered and does not write.
+    expect(store.canChangeLetterWords(gone.saved)).toBe(false);
+    expect(store.changeLetterWords(gone.saved, CHANGED)).toBe(false);
     expect(store.getEntry(gone.saved)).toMatchObject({ finalText: SAID });
+    expect(raw()).toBe(rawBefore);
+    expect(store.letterAuthorEdits(gone.saved)?.edits ?? []).toEqual([]);
     expect(outbox()).toEqual([]);
   });
 
-  it('when the book is restored, the letter goes up once, with the words the person changed', () => {
-    const { gone } = signedInWithADeletedBook();
-    expect(store.changeLetterWords(gone.saved, CHANGED)).toBe(true);
+  it('an edit made before the book was deleted cannot be put back while it is deleted, and can once it is restored', () => {
+    const live = bookOf('Asha', '2026-03-01');
+    expect(store.changeLetterWords(live.saved, CHANGED)).toBe(true);
+    const layer = store.letterAuthorEdits(live.saved)!;
+    expect(layer.edits.length).toBeGreaterThan(0);
+
+    expect(store.deleteBook(live.book)).toBe(true);
+    db.run('DELETE FROM sync_outbox');
+    for (const e of layer.edits) expect(store.putBackLetterEdit(live.saved, e)).toBe(false);
+    expect(store.getEntry(live.saved)).toMatchObject({ finalText: CHANGED });
     expect(outbox()).toEqual([]);
+
+    expect(store.restoreBook(live.book)).toBe(true);
+    for (const e of store.letterAuthorEdits(live.saved)!.edits) expect(store.putBackLetterEdit(live.saved, e)).toBe(true);
+    expect(store.getEntry(live.saved)).toMatchObject({ finalText: SAID });
+  });
+
+  it('when the book is restored, Change words works again and the letter goes up with the words the person changed', () => {
+    const { gone } = signedInWithADeletedBook();
+    expect(store.setEntryDate(gone.saved, '2026-10-30', 'day')).toBe(true); // a local edit while the book is deleted
+    expect(store.changeLetterWords(gone.saved, CHANGED)).toBe(false);
     expect(store.restoreBook(gone.book)).toBe(true);
+    // The restore itself sends the letter as it now stands on this phone: the date edited while deleted, the old words.
+    const restored = opsOf(gone.saved);
+    expect(restored.map((o) => o.type)).toEqual(['entry.upsert']);
+    expect((JSON.parse(restored[0].payload) as { data: { final_text: string; occurred_on: string } }).data).toMatchObject({
+      final_text: SAID,
+      occurred_on: '2026-10-30',
+    });
+    expect(store.canChangeLetterWords(gone.saved)).toBe(true);
+    db.run('DELETE FROM sync_outbox');
+    expect(store.changeLetterWords(gone.saved, CHANGED)).toBe(true);
     const ups = opsOf(gone.saved);
     expect(ups.map((o) => o.type)).toEqual(['entry.upsert']);
     expect((JSON.parse(ups[0].payload) as { data: { final_text: string; raw_transcript: string } }).data).toMatchObject({
@@ -203,5 +229,55 @@ describe('[FU-10d, BL-413] Change words on a letter in a Recently deleted book q
     const ups = opsOf(live.saved);
     expect(ups.map((o) => o.type)).toEqual(['entry.upsert']);
     expect((JSON.parse(ups[0].payload) as { changed: string[] }).changed).toEqual(['text']);
+  });
+});
+
+describe('[BL-2351] "Write the words" in a Recently deleted book is refused until the book is put back', () => {
+  const row = (id: string) =>
+    db.get<{ raw_transcript: string; final_text: string; transcript_status: string | null }>(
+      'SELECT raw_transcript, final_text, transcript_status FROM entries WHERE id = ?',
+      id,
+    )!;
+
+  it('not offered and not written while the book is deleted; offered and written once it is restored', () => {
+    const { gone } = signedInWithADeletedBook();
+    expect(store.canTypeWordsFor(gone.waiting)).toBe(false);
+    expect(store.setTypedWordsForWaitingEntry(gone.waiting, SAID)).toBe(false);
+    expect(row(gone.waiting)).toEqual({ raw_transcript: '', final_text: '', transcript_status: 'waiting' });
+    expect(outbox()).toEqual([]);
+
+    expect(store.restoreBook(gone.book)).toBe(true);
+    db.run('DELETE FROM sync_outbox');
+    expect(store.canTypeWordsFor(gone.waiting)).toBe(true);
+    expect(store.setTypedWordsForWaitingEntry(gone.waiting, SAID)).toBe(true);
+    expect(row(gone.waiting)).toMatchObject({ raw_transcript: SAID, final_text: SAID, transcript_status: 'unreviewed' });
+    expect(opsOf(gone.waiting).length).toBe(1);
+  });
+
+  it('a spoken letter whose words came back empty, never sent, in a deleted book: not offered, not written, until restored', () => {
+    const b = bookOf('Dev', '2024-05-31');
+    const empty = id7();
+    store.saveEntry(
+      letter({ id: empty, childId: b.book, capturedAt: '2026-11-03T08:00:00.000Z', rawTranscript: '', finalText: '', transcriptStatus: null, audioUri: `file:///Documents/${empty}.m4a` }),
+    );
+    expect(store.canTypeWordsFor(empty)).toBe(true); // the other branch of TYPED_WORDS_ALLOWED, open while the book is live
+    expect(store.deleteBook(b.book)).toBe(true);
+    db.run('DELETE FROM sync_outbox');
+    expect(store.canTypeWordsFor(empty)).toBe(false);
+    expect(store.setTypedWordsForWaitingEntry(empty, SAID)).toBe(false);
+    expect(row(empty)).toEqual({ raw_transcript: '', final_text: '', transcript_status: null });
+
+    expect(store.restoreBook(b.book)).toBe(true);
+    expect(store.canTypeWordsFor(empty)).toBe(true);
+    expect(store.setTypedWordsForWaitingEntry(empty, SAID)).toBe(true);
+    expect(row(empty)).toMatchObject({ raw_transcript: SAID, transcript_status: 'unreviewed' });
+  });
+
+  it('a waiting letter in a live book still takes the typed words', () => {
+    const { live } = signedInWithADeletedBook();
+    expect(store.canTypeWordsFor(live.waiting)).toBe(true);
+    expect(store.setTypedWordsForWaitingEntry(live.waiting, SAID)).toBe(true);
+    expect(row(live.waiting)).toMatchObject({ raw_transcript: SAID, transcript_status: 'unreviewed' });
+    expect(opsOf(live.waiting).length).toBe(1);
   });
 });

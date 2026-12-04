@@ -27,6 +27,7 @@
  * active child on its own.
  */
 import { applyAuthorEdits, diffAuthorEdits, type AuthorEdit, type Edit, type EditLevel } from '@scribe/core';
+import { bookNotDeletedSql } from './book-deleted';
 import { changes, type RepoContext } from './context';
 import { reindexLetter } from '../../find/lifecycle';
 import type { EntrySyncState } from '../../sync/types';
@@ -481,10 +482,12 @@ export function replaceWords(
 /**
  * The rows whose words the author may change on the letter page (BL-413): their own (as `setOccurred`: with no
  * account yet, only a row with no author), live, with words that have been read (not waiting, not waiting for review
- * in Review), and not a quiet-day mark. One definition, so the page's offer and the writes never disagree.
+ * in Review), not a quiet-day mark, and not in a book waiting in Recently deleted (BL-2351, Karma's call of 4 Dec 2026:
+ * such a book takes no new words until it is put back, as sync sends nothing for it, BL-2307). One definition, so the
+ * page's offer and the writes never disagree.
  */
 const WORDS_CHANGEABLE = `deleted_at IS NULL AND kind <> 'not_much' AND transcript_status IS NULL AND final_text <> ''
-       AND (author_id IS NULL OR author_id = ?)`;
+       AND (author_id IS NULL OR author_id = ?) AND ${bookNotDeletedSql('entries.child_id')}`;
 
 /**
  * SET clause for every writer that replaces final_text from outside the letter page (a pull, a push answer, a conflict
@@ -579,8 +582,12 @@ export function hasNotMuchOn({ db }: RepoContext, childId: string, isoDate: stri
   ) !== null;
 }
 
-/** The rows `setTypedWordsOnce` may write into: one definition, so the page's offer and the write never disagree. */
-const TYPED_WORDS_ALLOWED = `raw_transcript = '' AND deleted_at IS NULL
+/**
+ * The rows `setTypedWordsOnce` may write into: one definition, so the page's offer and the write never disagree.
+ * Never a letter in a book waiting in Recently deleted (BL-2351, Karma's call of 4 Dec 2026: such a book takes no
+ * new words until it is put back, as sync sends nothing for it, BL-2307).
+ */
+const TYPED_WORDS_ALLOWED = `raw_transcript = '' AND deleted_at IS NULL AND ${bookNotDeletedSql('entries.child_id')}
        AND (transcript_status = 'waiting'
             OR (transcript_status IS NULL AND kind = 'letter' AND final_text = '' AND server_version IS NULL
                 AND NOT EXISTS (SELECT 1 FROM sync_outbox o WHERE o.entity_id = entries.id AND (o.sent_at IS NOT NULL OR o.attempts > 0))))`;

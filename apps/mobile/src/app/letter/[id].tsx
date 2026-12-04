@@ -379,6 +379,9 @@ function Page({ entry, child, size, onSize, showOriginal, onToggleOriginal, open
   const provenanceLine = provenanceLineOf(entry, { own, audioUri: entry.audioUri, words: copy.book.provenance, recordingOnPhone: copy.book.recordingOnPhone });
   // The words card: a recording waiting for its words, or one with no words that the store can still take words for (S3).
   const wordsCard = readOnly ? null : wordsCardKind({ own, words, canWrite: words === 'nobodySpoke' && canTypeWordsFor(entry.id) });
+  // "Write the words" shows only where the store would take them: a waiting letter in a book in Recently deleted keeps
+  // its card (its reason and Try again) but no Write button, as the write refuses there (BL-2351).
+  const canWriteWords = wordsCard !== null && canTypeWordsFor(entry.id);
   const changeWords = offersChangeWords({ editable, hasWords: words === 'words', canChange: editable && canChangeLetterWords(entry.id) });
   // Read from here (BL-1792, spec 13 section 5): the first row of this letter's list, only on a letter Read together can
   // play (never private or waiting; RYT-07), on the other parent's letters too (reading is not editing). Behind the flag.
@@ -501,7 +504,7 @@ function Page({ entry, child, size, onSize, showOriginal, onToggleOriginal, open
             opening, between the dateline and the words (CL-116 C-01, ruling NS-01-C01-order): absent when photos are off. */}
         {words !== 'waiting' ? <LetterPhoto entryId={entry.id} finalText={entry.finalText} own={editable} /> : null}
 
-        {wordsCard && <WaitingCard entry={entry} kind={wordsCard} onWrite={() => setWriting(true)} />}
+        {wordsCard && <WaitingCard entry={entry} kind={wordsCard} canWrite={canWriteWords} onWrite={() => setWriting(true)} />}
         {editable && words === 'words' && (unread || entry.wordsUnreviewed) && (
           <ReadItBackCard
             typed={typedWords}
@@ -698,10 +701,10 @@ function NotFoundBody({ onShelf }: { onShelf: boolean }) {
  * A saved letter still waiting for its words (D-086), or a recording whose words came back empty (S28): the reason,
  * then one primary action. The reason lines reuse the words copy ("Getting ready, 40%", Wi-Fi, space); the actions are
  * Try again or Get words ready when that is what would help (a waiting letter only), and Write the words, which opens
- * the words sheet. A recording with no words has no reason and no other action (words-card.logic). The recording
+ * the words sheet, only where the store would take them (canWrite; BL-2351). Nothing to show draws no card. A recording with no words has no reason and no other action (words-card.logic). The recording
  * itself is never touched.
  */
-function WaitingCard({ entry, kind, onWrite }: { entry: Entry; kind: WordsCardKind; onWrite: () => void }) {
+function WaitingCard({ entry, kind, canWrite, onWrite }: { entry: Entry; kind: WordsCardKind; canWrite: boolean; onWrite: () => void }) {
   const language = languageFor(entry.id);
   const job = useWordsJob(entry.id);
   const state = wordsCardState(kind, job);
@@ -737,11 +740,12 @@ function WaitingCard({ entry, kind, onWrite }: { entry: Entry; kind: WordsCardKi
     <Button size="md" label={w.readyButton} onPress={() => void startSpeechDownload(language)} testID="letter.getReady" />
   ) : null;
 
+  if (!reason && !primary && !canWrite) return null;
   return (
     <View className="gap-3" accessibilityLiveRegion="polite" testID="letter.waiting">
       {reason && <Text variant="footnote">{reason}</Text>}
       {primary}
-      <Button size="md" variant={primary ? 'secondary' : 'primary'} label={w.writeButton} onPress={onWrite} testID="letter.write" />
+      {canWrite && <Button size="md" variant={primary ? 'secondary' : 'primary'} label={w.writeButton} onPress={onWrite} testID="letter.write" />}
     </View>
   );
 }
