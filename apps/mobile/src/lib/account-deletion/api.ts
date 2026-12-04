@@ -225,6 +225,11 @@ export interface AnalyticsIds {
   forget(): Promise<void>;
   /** Forgets only these ids on the phone (the acknowledged ones). Without it, a partial send forgets nothing. */
   forgetSome?(ids: string[]): Promise<void>;
+  /**
+   * Whether the phone stores any id at all, forgettable or not (BL-2288). When `ids()` is empty but this is true, the
+   * phone is wiped with `forget()` without a call. Without it, an empty `ids()` wipes nothing, as before.
+   */
+  holdsIds?(): Promise<boolean>;
 }
 
 /** The server takes at most this many ids per call (analytics-forget MAX_IDS). */
@@ -245,6 +250,14 @@ export async function forgetAnalytics(
 ): Promise<'done' | 'nothing' | 'pending'> {
   const ids = analytics.ids();
   if (!ids.length) {
+    // BL-2288: none of the stored ids is one the server could forget (all malformed), so nothing is sent, but the phone
+    // still drops them, as the 'done' path does, before the flag goes. A failed wipe keeps the flag for a later try.
+    try {
+      if (analytics.holdsIds && (await analytics.holdsIds())) await analytics.forget();
+    } catch {
+      flags.set(FORGET_PENDING_KEY, reason);
+      return 'pending';
+    }
     flags.remove(FORGET_PENDING_KEY);
     return 'nothing';
   }

@@ -23,6 +23,7 @@ vi.mock('react', async () => (await import('./helpers/mini-react')).reactStandIn
 vi.mock('@/lib/analytics', () => ({
   analytics: { track: vi.fn() },
   analyticsIdsForDeletion: vi.fn(),
+  analyticsHoldsIds: () => Promise.resolve(false),
   forgetAnalyticsIds: vi.fn(),
   forgetAnalyticsIdsSome: vi.fn(),
   withdrawAnalytics: vi.fn(),

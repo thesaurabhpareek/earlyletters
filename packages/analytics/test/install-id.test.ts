@@ -297,6 +297,57 @@ describe('forgetSomeIds keeps what was not acknowledged', () => {
     expect(store.allIds()).toEqual([hexId(2)]);
     expect(JSON.parse(storage.dump()[STORAGE_KEYS.retired] as string)).toEqual([hexId(2)]);
   });
+
+  it('BL-2288: a current id stored in upper case leaves when the server acknowledged it in lower case', async () => {
+    const storage = memoryStorage({
+      [STORAGE_KEYS.consent]: 'granted',
+      [STORAGE_KEYS.id]: hexId(1).toUpperCase(),
+      [STORAGE_KEYS.retired]: JSON.stringify([hexId(2), hexId(3)]),
+    });
+    const store = new ConsentStore(storage, ids());
+    await store.load();
+    // A partial acknowledgement: the first batch named the current id and one retired id; the last batch failed.
+    await store.forgetSomeIds([hexId(1), hexId(2)]);
+    expect(store.id).toBeNull();
+    expect(store.status).toBe('denied');
+    expect(storage.dump()[STORAGE_KEYS.id]).toBeUndefined();
+    expect(storage.dump()[STORAGE_KEYS.consent]).toBe('denied');
+    // The retry names only what the server has not acknowledged.
+    expect(store.allIds()).toEqual([hexId(3)]);
+  });
+});
+
+describe('BL-2288: holdsIds sees every stored id, forgettable or not', () => {
+  const holds = async (stored: Record<string, string>) => {
+    const store = new ConsentStore(memoryStorage(stored), ids());
+    await store.load();
+    return { names: store.allIds(), holds: await store.holdsIds() };
+  };
+
+  it('is true for malformed ids that allIds leaves out, current or retired', async () => {
+    expect(await holds({ [STORAGE_KEYS.retired]: JSON.stringify(['not-an-id']) })).toEqual({ names: [], holds: true });
+    expect(await holds({ [STORAGE_KEYS.consent]: 'granted', [STORAGE_KEYS.id]: 'not-an-id' })).toEqual({ names: [], holds: true });
+    // After a no, load keeps a stored current id out of memory; it is still on the phone.
+    expect(await holds({ [STORAGE_KEYS.consent]: 'denied', [STORAGE_KEYS.id]: 'not-an-id' })).toEqual({ names: [], holds: true });
+    // A damaged retired row is still stored under the ids' key.
+    expect(await holds({ [STORAGE_KEYS.retired]: '{not json' })).toEqual({ names: [], holds: true });
+    expect(await holds({ [STORAGE_KEYS.retired]: '{}' })).toEqual({ names: [], holds: true });
+  });
+
+  it('is false for a phone that holds no id at all', async () => {
+    expect(await holds({})).toEqual({ names: [], holds: false });
+    expect(await holds({ [STORAGE_KEYS.consent]: 'denied', [STORAGE_KEYS.retired]: '[]', [STORAGE_KEYS.disclosure]: '1' })).toEqual({ names: [], holds: false });
+  });
+
+  it('is true while a good id is stored, and false once forgetAllIds has run', async () => {
+    const storage = memoryStorage({ [STORAGE_KEYS.retired]: JSON.stringify([hexId(1), 'not-an-id']) });
+    const analytics = createAnalytics({ provider: recordingProvider(), storage, randomId: ids(), flushIntervalMs: 0 });
+    await analytics.init();
+    expect(analytics.analyticsIds()).toEqual([hexId(1)]);
+    expect(await analytics.holdsAnalyticsIds()).toBe(true);
+    await analytics.forgetIds();
+    expect(await analytics.holdsAnalyticsIds()).toBe(false);
+  });
 });
 
 describe('FU-5a: the deletion request names only ids the server can forget, each once', () => {
