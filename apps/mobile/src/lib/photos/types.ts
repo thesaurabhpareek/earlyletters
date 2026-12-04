@@ -101,12 +101,12 @@ export interface OrientationBaker {
 }
 
 /**
- * Makes a smaller copy of a stored picture (NS-37): a JPEG of exactly `size`, or null. The only decoder is native
- * (modules/scribe-photo) and its re-encode has a fixed 4,032 px cap, so nothing implements this yet: without it no
- * smaller copy is made and commitPhoto behaves as before (BL-932 slice 1).
+ * Makes a smaller copy of a stored picture (NS-37) from its stored copy on the phone: a JPEG of `size` (the short side
+ * may be a pixel off, as ImageIO rounds it), or null. The device adapter is resizer.ts over modules/scribe-photo's
+ * resizeStored. Without it no smaller copy is made and commitPhoto behaves as before.
  */
 export interface PhotoResizer {
-  resize(stored: Uint8Array, size: { width: number; height: number }): Promise<Uint8Array | null>;
+  resize(source: Pick<StoredPhoto, 'mediaId'>, size: { width: number; height: number }): Promise<Uint8Array | null>;
 }
 
 /** What the system picker hands back. Only the still of a Live Photo is ever read. */
@@ -147,6 +147,6 @@ export interface PhotoDeps {
   sha256: (bytes: Uint8Array) => Promise<string>;
   /** The native re-encode step. Absent until the device adapter exists. */
   orientation?: OrientationBaker;
-  /** Makes the smaller copies. Absent by default; nothing wires one yet (BL-932 slice 2). */
+  /** Makes the smaller copies. Absent by default; the phone wires one with the slice 2b gates (BL-932). */
   resizer?: PhotoResizer;
 }

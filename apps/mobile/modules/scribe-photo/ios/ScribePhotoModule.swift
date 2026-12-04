@@ -6,7 +6,7 @@ import UIKit
 import UniformTypeIdentifiers
 
 /// Errors cross the bridge as one closed code each, with a fixed reason: never a path, a file name or a system message
-/// (NX-39-R50). JavaScript reads `code`: "photo_pick_failed" or "photo_reencode_failed".
+/// (NX-39-R50). JavaScript reads `code`: "photo_pick_failed", "photo_reencode_failed" or "photo_resize_failed".
 final class ScribePhotoException: Exception, @unchecked Sendable {
   private let codeValue: String
 
@@ -20,6 +20,7 @@ final class ScribePhotoException: Exception, @unchecked Sendable {
 
   static var pick: ScribePhotoException { ScribePhotoException("photo_pick_failed") }
   static var reencode: ScribePhotoException { ScribePhotoException("photo_reencode_failed") }
+  static var resize: ScribePhotoException { ScribePhotoException("photo_resize_failed") }
 }
 
 /// A refusal inside a helper both functions share; each function's catch turns it into its own closed code.
@@ -41,6 +42,11 @@ private struct Refused: Error {}
 /// MPF, GPS or embedded thumbnail can follow. JavaScript checks the result again (strip.ts) before anything is stored.
 /// It runs on a serial queue of its own, so a long decode never holds ExpoModulesCore's shared queue (scribe-keys,
 /// scribe-audio).
+///
+/// resizeStored (NS-37, BL-932): the same decode and write on the same queue, for a smaller copy. It reads ONE stored
+/// copy, a plain `<name>.jpg` in Application Support/photos and nothing else, and writes into Caches/ScribePhoto at most
+/// `longEdge` px on the long side. JavaScript checks and strips it and writes the copy itself (derivatives.ts). Both
+/// write under a temporary name and move the JPEG into place whole, so JavaScript never reads a part-written file.
 ///
 /// Paths from JavaScript are not trusted: each must be a plain file name directly inside its Caches folder, worked out
 /// here, and a folder is never removed or written over (review N-B1). No network, no location, no permission request,
@@ -84,6 +90,16 @@ public class ScribePhotoModule: Module {
         throw ScribePhotoException.reencode
       }
     }.runOnQueue(ScribePhotoModule.reencodeQueue)
+
+    /// The destination file uri once a smaller copy of the stored picture `source` is written there.
+    AsyncFunction("resizeStored") { (source: String, destination: String, longEdge: Int) throws -> String in
+      do {
+        try ScribePhotoModule.resize(source, to: destination, longEdge: longEdge)
+        return destination
+      } catch {
+        throw ScribePhotoException.resize
+      }
+    }.runOnQueue(ScribePhotoModule.reencodeQueue)
   }
 
   // MARK: - paths
@@ -100,6 +116,22 @@ public class ScribePhotoModule: Module {
     let file = url.standardizedFileURL
     guard file.lastPathComponent.range(of: "^[0-9A-Za-z-]{1,64}\\.[0-9A-Za-z]{1,8}\\z", options: .regularExpression) != nil,
           file.deletingLastPathComponent().resolvingSymlinksInPath().path == home.resolvingSymlinksInPath().path else {
+      throw Refused()
+    }
+    return file
+  }
+
+  /// `uri` as a stored picture: a regular file, not a link, named `<plain name>.jpg`, directly inside
+  /// `<Application Support>/photos` (files.ts), which is never created here.
+  private static func storedFile(_ uri: String) throws -> URL {
+    let fm = FileManager.default
+    let support = try fm.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: false)
+    let home = support.appendingPathComponent("photos", isDirectory: true)
+    guard let url = URL(string: uri), url.isFileURL else { throw Refused() }
+    let file = url.standardizedFileURL
+    guard file.lastPathComponent.range(of: "^[0-9A-Za-z-]{1,64}\\.jpg\\z", options: .regularExpression) != nil,
+          file.deletingLastPathComponent().resolvingSymlinksInPath().path == home.resolvingSymlinksInPath().path,
+          (try fm.attributesOfItem(atPath: file.path)[.type] as? FileAttributeType) == .typeRegular else {
       throw Refused()
     }
     return file
@@ -186,11 +218,29 @@ public class ScribePhotoModule: Module {
   private static func reencode(_ sourceUri: String, to destinationUri: String) throws {
     let url = try fileIn("ImagePicker", sourceUri)
     let out = try fileIn("ScribePhoto", destinationUri)
+    try encode(url, to: out, types: allowedTypes, edge: longestSide)
+  }
+
+  // MARK: - resizeStored
+
+  /// A smaller copy of a stored picture: a JPEG, read from photos/ only, at most `longEdge` (1 to 4,032) on its long side.
+  private static func resize(_ sourceUri: String, to destinationUri: String, longEdge: Int) throws {
+    guard longEdge > 0, longEdge <= longestSide else { throw Refused() }
+    let url = try storedFile(sourceUri)
+    let out = try fileIn("ScribePhoto", destinationUri)
+    try encode(url, to: out, types: [UTType.jpeg.identifier], edge: longEdge)
+  }
+
+  // MARK: - the one decode and write
+
+  /// `url`, if one of `types`, turned upright, at most `edge` px on its long side, never enlarged, written to `out` as a
+  /// JPEG with no source property. A throw here leaves through the calling function's own closed code.
+  private static func encode(_ url: URL, to out: URL, types: Set<String>, edge: Int) throws {
     try autoreleasepool {
       let noCache = [kCGImageSourceShouldCache: false] as CFDictionary
       guard let source = CGImageSourceCreateWithURL(url as CFURL, noCache),
             CGImageSourceGetStatus(source) == .statusComplete,
-            let type = CGImageSourceGetType(source).map({ $0 as String }), allowedTypes.contains(type) else {
+            let type = CGImageSourceGetType(source).map({ $0 as String }), types.contains(type) else {
         throw ScribePhotoException.reencode
       }
       // The picture the parent saw: the primary image of a HEIF container, 0 for every other format.
@@ -206,19 +256,21 @@ public class ScribePhotoModule: Module {
       guard width > 0, height > 0, !overflow, pixels <= maxPixels else { throw ScribePhotoException.reencode }
 
       // A thumbnail request is how ImageIO applies the orientation (WithTransform) and ignores any embedded thumbnail
-      // (FromImageAlways). Sized to the picture itself, capped, so nothing is made bigger.
+      // (FromImageAlways). Sized to the picture itself, capped at `edge`, so nothing is made bigger.
       let decode: [CFString: Any] = [
         kCGImageSourceCreateThumbnailFromImageAlways: true,
         kCGImageSourceCreateThumbnailWithTransform: true,
         kCGImageSourceShouldCache: false,
-        kCGImageSourceThumbnailMaxPixelSize: min(max(width, height), longestSide),
+        kCGImageSourceThumbnailMaxPixelSize: min(max(width, height), edge),
       ]
       guard let image = CGImageSourceCreateThumbnailAtIndex(source, index, decode as CFDictionary) else {
         throw ScribePhotoException.reencode
       }
 
+      // A new name beside `out`, in the same Caches folder, which the launch sweep empties if a kill leaves it.
+      let part = out.deletingLastPathComponent().appendingPathComponent(UUID().uuidString + ".part")
       try clear(out)
-      guard let dest = CGImageDestinationCreateWithURL(out as CFURL, UTType.jpeg.identifier as CFString, 1, nil) else {
+      guard let dest = CGImageDestinationCreateWithURL(part as CFURL, UTType.jpeg.identifier as CFString, 1, nil) else {
         throw ScribePhotoException.reencode
       }
       // Only the pixels and the colour space go in. No source properties are passed, so no metadata can follow.
@@ -229,7 +281,12 @@ public class ScribePhotoModule: Module {
       ]
       CGImageDestinationAddImage(dest, image, write as CFDictionary)
       guard CGImageDestinationFinalize(dest) else {
-        removeIfFile(out)
+        removeIfFile(part)
+        throw ScribePhotoException.reencode
+      }
+      // A rename inside one folder: `out` appears whole or not at all.
+      guard (try? FileManager.default.moveItem(at: part, to: out)) != nil else {
+        removeIfFile(part)
         throw ScribePhotoException.reencode
       }
     }

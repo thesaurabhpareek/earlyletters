@@ -853,23 +853,29 @@ const PINNED: [string, string][] = [
   ['  private static let presentTimeout: TimeInterval = 2.0\n', "the 2 s watchdog (scribe-store's StoreSheet)"],
   ['  static var pick: ScribePhotoException { ScribePhotoException("photo_pick_failed") }\n', 'the pick code'],
   ['  static var reencode: ScribePhotoException { ScribePhotoException("photo_reencode_failed") }\n', 'the re-encode code'],
+  ['  static var resize: ScribePhotoException { ScribePhotoException("photo_resize_failed") }\n', 'the resize code'],
   // Paths from JavaScript: a plain name directly inside the Caches folder worked out natively, links resolved.
   ['    let caches = try fm.url(for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true)\n', 'the Caches folder'],
   ['    let home = caches.appendingPathComponent(folder, isDirectory: true)\n', 'the folder inside Caches'],
-  ['    let file = url.standardizedFileURL\n', 'dot segments resolved'],
   [String.raw`    guard file.lastPathComponent.range(of: "^[0-9A-Za-z-]{1,64}\\.[0-9A-Za-z]{1,8}\\z", options: .regularExpression) != nil,` + '\n', 'a plain file name, to the end of the input'],
   ['          file.deletingLastPathComponent().resolvingSymlinksInPath().path == home.resolvingSymlinksInPath().path else {\n', 'directly inside the folder, links resolved'],
-  ['    return file\n', 'the checked file is the one used'],
   ['        let out = try ScribePhotoModule.fileIn("ImagePicker", destination)\n', 'the pick destination inside Caches/ImagePicker'],
   ['        try await ScribePhotoModule.copyPicked(from: provider, to: out)\n', 'the copy goes to the checked destination'],
-  ['    let url = try fileIn("ImagePicker", sourceUri)\n    let out = try fileIn("ScribePhoto", destinationUri)\n', 'the re-encode source in Caches/ImagePicker, its destination in Caches/ScribePhoto'],
+  ['    let url = try fileIn("ImagePicker", sourceUri)\n    let out = try fileIn("ScribePhoto", destinationUri)\n    try encode(url, to: out, types: allowedTypes, edge: longestSide)\n', 'the re-encode source in Caches/ImagePicker, its destination in Caches/ScribePhoto, the allowlist and the 4,032 px limit'],
+  // BL-932 (NS-37): the resize reads one stored JPEG in Application Support/photos, never over 4,032 px, and writes
+  // where the re-encode does. The folder is worked out natively and never created; a link is not a stored picture.
+  ['    guard longEdge > 0, longEdge <= longestSide else { throw Refused() }\n    let url = try storedFile(sourceUri)\n    let out = try fileIn("ScribePhoto", destinationUri)\n    try encode(url, to: out, types: [UTType.jpeg.identifier], edge: longEdge)\n', 'the resize: a stored JPEG in, Caches/ScribePhoto out, a bounded edge'],
+  ['    let support = try fm.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: false)\n    let home = support.appendingPathComponent("photos", isDirectory: true)\n', 'the stored-photo folder, never created'],
+  [String.raw`    guard file.lastPathComponent.range(of: "^[0-9A-Za-z-]{1,64}\\.jpg\\z", options: .regularExpression) != nil,` + '\n          file.deletingLastPathComponent().resolvingSymlinksInPath().path == home.resolvingSymlinksInPath().path,\n          (try fm.attributesOfItem(atPath: file.path)[.type] as? FileAttributeType) == .typeRegular else {\n', 'a stored name directly inside photos/, links resolved, a regular file'],
+  ['      let part = out.deletingLastPathComponent().appendingPathComponent(UUID().uuidString + ".part")\n', 'a temporary name beside the destination'],
+  ['      guard (try? FileManager.default.moveItem(at: part, to: out)) != nil else {\n        removeIfFile(part)\n', 'the JPEG moved into place whole; the temporary file removed on failure'],
   // Nothing at the destination but a regular file is ever removed; a folder or a link refuses.
   ['    guard attributes[.type] as? FileAttributeType == .typeRegular else { throw Refused() }\n    try fm.removeItem(at: out)\n', 'only a regular file is made room for'],
   ['    if (try? fm.attributesOfItem(atPath: out.path)[.type] as? FileAttributeType) == .typeRegular { try? fm.removeItem(at: out) }\n', 'only a regular file is cleaned up'],
   ['          try ScribePhotoModule.clear(out)\n          try FileManager.default.copyItem(at: url, to: out)\n', 'the pick copy, never over a folder'],
   ['          ScribePhotoModule.removeIfFile(out)\n          continuation.resume(throwing: ScribePhotoException.pick)\n', 'a partial original removed'],
-  ['      try clear(out)\n      guard let dest = CGImageDestinationCreateWithURL(out as CFURL, UTType.jpeg.identifier as CFString, 1, nil) else {\n', 'the JPEG, never over a folder'],
-  ['      guard CGImageDestinationFinalize(dest) else {\n        removeIfFile(out)\n', 'a failed JPEG removed'],
+  ['      try clear(out)\n      guard let dest = CGImageDestinationCreateWithURL(part as CFURL, UTType.jpeg.identifier as CFString, 1, nil) else {\n', 'the JPEG under its temporary name, never over a folder'],
+  ['      guard CGImageDestinationFinalize(dest) else {\n        removeIfFile(part)\n', 'a failed JPEG removed'],
   // One picker at a time, inside a sheet of ours, and never stuck: not when UIKit refuses to present it, and not when
   // the app dismisses it by code, which tells no delegate (round 3, review A must-fix, review B N-P1).
   ['    if let stale = PickerSession.current, stale.host == nil || (stale.shown && stale.host?.presentingViewController == nil) { stale.cancel() }\n', 'a stale session (sheet freed, or shown and gone) answered as a Cancel'],
@@ -892,7 +898,6 @@ const PINNED: [string, string][] = [
   ['  override func viewDidDisappear(_ animated: Bool) {\n    super.viewDidDisappear(animated)\n    if isBeingDismissed || presentingViewController == nil { session.cancel() }\n  }\n', 'the sheet leaving, and only leaving, answers a Cancel'],
   // The re-encode runs on a serial queue of its own, not ExpoModulesCore's shared one (review B N-B5r).
   ['  private static let reencodeQueue = DispatchQueue(label: "scribe.photo.reencode", qos: .userInitiated)\n', 'a serial queue of its own'],
-  ['    }.runOnQueue(ScribePhotoModule.reencodeQueue)\n', 'the re-encode on that queue'],
   // The decode: an uncached source, a checked multiply, inside an autorelease pool.
   ['      let noCache = [kCGImageSourceShouldCache: false] as CFDictionary\n', 'the cache flag off'],
   ['      guard let source = CGImageSourceCreateWithURL(url as CFURL, noCache),\n', 'an uncached source'],
@@ -909,20 +914,27 @@ const COUNTS: [RegExp, number, string][] = [
   [/\bcopyItem\b/g, 1, 'one copy, of the picked file'],
   [/\bremoveItem\b/g, 2, 'removal only in clear and removeIfFile'],
   [/\bcreateDirectory\b/g, 1, 'only the Caches folder is created'],
-  [/\bfileIn\(/g, 4, 'three checked paths'],
+  [/\bfileIn\(/g, 5, 'four checked Caches paths'],
+  [/\bstoredFile\(/g, 2, 'one checked stored-photo path'],
+  [/let file = url\.standardizedFileURL\n/g, 2, 'dot segments resolved on both checked paths'],
+  [/ {4}return file\n/g, 2, 'each checked file is the one used'],
+  [/\bencode\(/g, 3, 'one decode and write, for the re-encode and the resize'],
+  [/\bmoveItem\b/g, 1, 'one move, of the finished JPEG'],
+  [/applicationSupportDirectory|"photos"/g, 2, 'the stored-photo folder, named once'],
   [/\ballowedTypes\b/g, 2, 'the allowlist, unchanged'],
   [/\bmaxPixels\b/g, 2, 'the cap, unchanged'],
-  [/\blongestSide\b/g, 2, 'the limit, unchanged'],
+  [/\blongestSide\b/g, 3, 'the limit, unchanged, and the bound on a copy'],
   [/\bkCGImageSourceShouldCache\b/g, 2, 'the cache flag'],
-  [/\bAsyncFunction\b/g, 2, 'two exports'],
+  [/\bAsyncFunction\b/g, 3, 'three exports'],
   [/\bpresent\(/g, 1, 'one presentation, of the sheet'],
   [/\.dismiss\(/g, 2, 'the sheet dismissed after an answer only'],
   [/PHPickerViewController\(/g, 1, 'one picker'],
   [/\bPickerHost\(/g, 1, 'one sheet'],
-  [/\brunOnQueue\b/g, 1, 'one queue choice'],
-  [/\breencodeQueue\b/g, 2, 'the queue, used once'],
+  [/\}\.runOnQueue\(ScribePhotoModule\.reencodeQueue\)\n/g, 2, 'the re-encode and the resize on that queue'],
+  [/\brunOnQueue\b/g, 2, 'no other queue choice'],
+  [/\breencodeQueue\b/g, 3, 'the queue, used by the two decodes'],
   [/"ImagePicker"/g, 2, 'the picker folder, named twice'],
-  [/"ScribePhoto"/g, 2, 'the module and its JPEG folder'],
+  [/"ScribePhoto"/g, 3, 'the module and its JPEG folder, for both decodes'],
 ];
 
 /** Every problem the scan finds in ScribePhotoModule.swift; empty when the module is what the reviews accepted. */
@@ -941,7 +953,7 @@ export function swiftProblems(swift: string): string[] {
   never(/URLSession|URLRequest|NWConnection|CFNetwork|NSURLConnection|WebKit/, 'a network API');
   never(/\bprint\(|debugPrint|\bdump\(|NSLog|os_log|OSLog|\bLogger\b|\blog\b|os_signpost|fputs|standardError/, 'logging');
   // No other way to copy, write, move or remove a file, and no other image source or destination.
-  never(/contentsOf|\.write\(to|write\(toFile|replaceItem|\b(moveItem|linkItem|createSymbolicLink|createFile|trashItem|FileHandle|OutputStream)\b/, 'another file copy, write or removal');
+  never(/contentsOf|\.write\(to|write\(toFile|replaceItem|\b(linkItem|createSymbolicLink|createFile|trashItem|FileHandle|OutputStream)\b/, 'another file copy, write or removal');
   never(/\b(rename\w*|link|linkat|symlink\w*|unlink\w*|clonefile\w*|copyfile|fcopyfile|exchangedata\w*|open|openat\w*|open_dprotected_np|pread|pwrite|creat|truncate|ftruncate|mkdir\w*|rmdir|remove|fopen|fwrite|AT_FDCWD)\b|\b(Darwin|Glibc|Foundation)\./, 'a POSIX file call, by name or as a value');
   never(/\bcontents\(|UserDefaults|UIPasteboard|NSUbiquitousKeyValueStore|NSKeyedArchiver|SecItem/, 'a read of the original, or a write to preferences, the pasteboard or the keychain');
   never(/setAttributes|protectionKey|FileProtection|fileProtection/, 'a change to file protection');
@@ -969,7 +981,8 @@ export function swiftProblems(swift: string): string[] {
   before('fileIn("ScribePhoto", destinationUri)', 'CGImageSourceCreateWithURL(', 'the re-encode paths are checked first');
   before('if let stale = PickerSession.current', 'guard PickerSession.current == nil', 'a stale session is answered before the busy check');
   before('guard PickerSession.current == nil', 'presenter.present(', 'the busy check comes first');
-  before('allowedTypes.contains(type)', 'CGImageSourceCreateThumbnailAtIndex(', 'the format allowlist before the decode');
+  before('types.contains(type)', 'CGImageSourceCreateThumbnailAtIndex(', 'the format allowlist before the decode');
+  before('CGImageDestinationFinalize(', 'moveItem(at: part, to: out)', 'the move only after the JPEG is finished');
   before('pixels <= maxPixels', 'CGImageSourceCreateThumbnailAtIndex(', 'the pixel cap before the decode');
   const pool = at('    try autoreleasepool {\n');
   const poolEnd = code.indexOf('\n    }\n', pool);
@@ -984,7 +997,7 @@ export function swiftProblems(swift: string): string[] {
   if (reads.join() !== 'kCGImagePropertyPixelHeight,kCGImagePropertyPixelWidth' || props.length !== 3) out.push(`source properties used beyond width and height: ${props.map((m) => m[0]).join(' ')}`);
   // The decode: from the full image, turned, not cached.
   const decode = /let decode: \[CFString: Any\] = \[([\s\S]*?)\n\s*\]/.exec(code)?.[1] ?? '';
-  if (decode.replace(/\s+/g, ' ').trim() !== 'kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceShouldCache: false, kCGImageSourceThumbnailMaxPixelSize: min(max(width, height), longestSide),') out.push(`decode options: ${decode.trim()}`);
+  if (decode.replace(/\s+/g, ' ').trim() !== 'kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceShouldCache: false, kCGImageSourceThumbnailMaxPixelSize: min(max(width, height), edge),') out.push(`decode options: ${decode.trim()}`);
   // The write: exactly one AddImage, of the decoded pixels, with exactly our three options and nothing else.
   const adds = code.match(/CGImageDestinationAdd\w*\([^)]*\)/g) ?? [];
   if (adds.join() !== 'CGImageDestinationAddImage(dest, image, write as CFDictionary)') out.push(`the image is added as: ${adds.join(' ; ')}`);
@@ -995,13 +1008,13 @@ export function swiftProblems(swift: string): string[] {
   never(/kCGImageProperty(?!PixelWidth\]|PixelHeight\])\w+/, 'a source property other than the pixel size');
   // Errors: each exported function maps every failure to its own closed code (N3, note 9); the codes are fixed strings.
   const codes = [...code.matchAll(/ScribePhotoException\("([^"]+)"\)/g)].map((m) => m[1]).sort();
-  if (codes.join() !== 'photo_pick_failed,photo_reencode_failed') out.push(`codes: ${codes.join()}`);
+  if (codes.join() !== 'photo_pick_failed,photo_reencode_failed,photo_resize_failed') out.push(`codes: ${codes.join()}`);
   need(/final class ScribePhotoException: Exception, @unchecked Sendable \{/, 'a Sendable exception with an explicit code');
   need(/override var code: String \{ codeValue \}/, 'the explicit code');
   never(/localizedDescription|\\\(error|description:/, 'error text in a message');
-  const own: Record<string, string> = { pickOne: 'pick', reencodeUpright: 'reencode' };
+  const own: Record<string, string> = { pickOne: 'pick', reencodeUpright: 'reencode', resizeStored: 'resize' };
   const fns = [...code.matchAll(/AsyncFunction\("(\w+)"\) \{[^\n]* in\n/g)];
-  if (fns.map((m) => m[1]).join() !== 'pickOne,reencodeUpright') out.push(`functions: ${fns.map((m) => m[1]).join()}`);
+  if (fns.map((m) => m[1]).join() !== 'pickOne,reencodeUpright,resizeStored') out.push(`functions: ${fns.map((m) => m[1]).join()}`);
   for (const m of fns) {
     const rest = code.slice(m.index! + m[0].length);
     const body = rest.slice(0, rest.search(/\n {4}\}/));
@@ -1040,7 +1053,7 @@ describe('[C8] the Swift module: Apple\'s picker and ImageIO, nothing else', () 
       'the original copied for an upright JPEG': swap('      try clear(out)\n', '      if type == UTType.jpeg.identifier { try FileManager.default.copyItem(at: url, to: out); return }\n      try clear(out)\n'),
       'the original read and written out': swap('      try clear(out)\n', '      try Data(contentsOf: url).write(to: out)\n      try clear(out)\n'),
       'image index 0': swap('let index = CGImageSourceGetPrimaryImageIndex(source)', 'let index = 0'),
-      'no format allowlist': swap(', allowedTypes.contains(type)', ''),
+      'no format allowlist': swap(', types.contains(type)', ''),
       'PDF in the allowlist': swap('UTType.png.identifier]', 'UTType.png.identifier, UTType.pdf.identifier]'),
       'no pixel cap': swap(', pixels <= maxPixels', ''),
       'the cap raised': swap('maxPixels = 150_000_000', 'maxPixels = Int.max'),
@@ -1076,7 +1089,7 @@ describe('[C8] the Swift module: Apple\'s picker and ImageIO, nothing else', () 
       "a folder made where JavaScript says": swap('    let file = url.standardizedFileURL\n', '    let file = url.standardizedFileURL\n    try fm.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)\n'),
       'whatever is there removed before the copy': swap('          try ScribePhotoModule.clear(out)\n', '          if FileManager.default.fileExists(atPath: out.path) { try FileManager.default.removeItem(at: out) }\n'),
       'a folder made room for': swap('    guard attributes[.type] as? FileAttributeType == .typeRegular else { throw Refused() }\n', ''),
-      'whatever is there removed after a failed JPEG': swap('        removeIfFile(out)\n        throw', '        try? FileManager.default.removeItem(at: out)\n        throw'),
+      'whatever is there removed after a failed JPEG': swap('        removeIfFile(part)\n        throw', '        try? FileManager.default.removeItem(at: part)\n        throw'),
       'a partial original kept': swap('          ScribePhotoModule.removeIfFile(out)\n', ''),
       // Round 3: the sheet, the stale session and the lifecycle lines (review A must-fix and note 3, review B N-P1).
       'the picker presented without its sheet': swap('presenter.present(host, animated: true)', 'presenter.present(picker, animated: true)'),
@@ -1129,6 +1142,20 @@ describe('[C8] the Swift module: Apple\'s picker and ImageIO, nothing else', () 
       'cancel and refuse swapped': swap('<c>', '  func cancel() {\n    finish(.failure(ScribePhotoException.pick))\n  }', swap('  func refuse() {\n    finish(.failure(ScribePhotoException.pick))\n  }', '  func refuse() {\n    finish(.success(nil))\n  }', swap('  func cancel() {\n    finish(.success(nil))\n  }', '<c>'))),
       'answered never true': swap('  var answered: Bool { continuation == nil }', '  var answered: Bool { false }'),
       'a strong host': swap('  weak var host: PickerHost?', '  var host: PickerHost?'),
+      // BL-932: the resize's source, bound and write (security read on the slice 2a PR).
+      'an unchecked stored source': swap('    let url = try storedFile(sourceUri)\n', '    let url = URL(string: sourceUri)!\n'),
+      'the resize reading the picker folder': swap('let url = try storedFile(sourceUri)', 'let url = try fileIn("ImagePicker", sourceUri)'),
+      'any stored name': swap(String.raw`{1,64}\\.jpg\\z"`, String.raw`{1,64}\\.[a-z]+\\z"`),
+      'a link taken for a stored picture': swap(',\n          (try fm.attributesOfItem(atPath: file.path)[.type] as? FileAttributeType) == .typeRegular else {', ' else {'),
+      'the photos folder created': swap('appropriateFor: nil, create: false)', 'appropriateFor: nil, create: true)'),
+      'the whole of Application Support': swap('support.appendingPathComponent("photos", isDirectory: true)', 'support'),
+      'no bound on the edge': swap('    guard longEdge > 0, longEdge <= longestSide else { throw Refused() }\n', ''),
+      'any format resized': swap('types: [UTType.jpeg.identifier]', 'types: allowedTypes'),
+      'the JPEG written in place': swap('CGImageDestinationCreateWithURL(part as CFURL', 'CGImageDestinationCreateWithURL(out as CFURL'),
+      'no move into place': swap('      guard (try? FileManager.default.moveItem(at: part, to: out)) != nil else {\n        removeIfFile(part)\n        throw ScribePhotoException.reencode\n      }\n', ''),
+      'a copy in place of the move': swap('moveItem(at: part, to: out)', 'copyItem(at: part, to: out)'),
+      'the resize on the shared queue': swap('    }.runOnQueue(ScribePhotoModule.reencodeQueue)\n  }\n', '    }\n  }\n'),
+      'a raw error out of resizeStored': swap('} catch {\n        throw ScribePhotoException.resize\n      }', '} catch {\n        throw error\n      }'),
     };
     for (const [name, text] of Object.entries(mutants)) expect(swiftProblems(text).length, name).toBeGreaterThan(0);
     // A second source file in ios/ is compiled by the pod, so the list of scanned files must change.
@@ -1141,6 +1168,10 @@ describe('[C8] the Swift module: Apple\'s picker and ImageIO, nothing else', () 
     } finally {
       rmSync(extra, { recursive: true, force: true });
     }
+  });
+  it('[BL-932] the Swift stored-name rule is types.ts isStoredName ending in \\z, so the two cannot drift', () => {
+    const jsRule = /const isStoredName = \(name: string\): boolean => \/(.+)\/\.test/.exec(readFileSync(join(__dirname, '..', 'src', 'lib', 'photos', 'types.ts'), 'utf8'))?.[1] ?? '';
+    expect([...swift.matchAll(/range\(of: "([^"]+)"/g)][1]?.[1].replace(/\\\\/g, '\\')).toBe(jsRule.replace(/\$$/, '\\z'));
   });
   it('[C8] the Swift name rule is files.ts PLAIN_NAME ending in \\z, so the two cannot drift (#841 review)', () => {
     const jsRule = /const PLAIN_NAME = \/(.+)\/;/.exec(readFileSync(join(__dirname, '..', 'src', 'lib', 'photos', 'files.ts'), 'utf8'))?.[1] ?? '';

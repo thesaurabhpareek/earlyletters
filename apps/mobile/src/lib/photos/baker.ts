@@ -24,7 +24,7 @@ export interface BakedFiles {
   remove(uri: string): Promise<void>;
 }
 
-function within<T>(work: Promise<T>, ms: number): Promise<T> {
+export function within<T>(work: Promise<T>, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(new Error('photo_bake_timeout')), ms);

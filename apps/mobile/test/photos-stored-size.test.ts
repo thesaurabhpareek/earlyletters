@@ -103,7 +103,9 @@ describe('[NS-01-R37c] re-encodes are upright JPEG at 0.85', () => {
     expect(swift).toContain('  private static let quality = 0.85\n');
     expect(swift).toContain('  private static let longestSide = 4032\n');
     expect(swift).toContain('kCGImageDestinationLossyCompressionQuality: quality,');
-    expect(swift).toContain('kCGImageSourceThumbnailMaxPixelSize: min(max(width, height), longestSide),');
+    // The one decode is capped at the edge its caller gives; the re-encode gives the 4,032 px limit (BL-932 shared it).
+    expect(swift).toContain('kCGImageSourceThumbnailMaxPixelSize: min(max(width, height), edge),');
+    expect(swift).toContain('    try encode(url, to: out, types: allowedTypes, edge: longestSide)\n');
   });
 });
 

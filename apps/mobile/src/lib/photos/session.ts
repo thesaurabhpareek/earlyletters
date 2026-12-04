@@ -168,6 +168,6 @@ export async function commitPhoto(
   }
   // The smaller copies come after the stored copy and its row, so a kill between leaves only copies the sweep pairs with
   // a live row (NS-37-R5). With no resizer (every build today) nothing more is written; a copy never fails the commit.
-  await makeDerivatives(deps, photo, stripped.bytes);
+  await makeDerivatives(deps, photo);
   return { status: 'stored', photo };
 }
