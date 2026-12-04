@@ -29,8 +29,12 @@
  *  M14 wipe.ts onlyOnThisPhone: `c.id IS NULL` removed from the letters clause (a letter whose book row is missing);
  *  M15 erase-this-phone.logic.ts: `eraseAnyway` read as always set (the refusal no longer fails closed);
  *  M16 erase-this-phone.logic.ts: `eraseAnyway` not passed to the wipe (an erase anyway refused after the sign-out);
- *  M17 store.ts eraseThisPhoneAllowed: with `eraseAnyway`, the outbox-empty check skipped (a queued op wiped unsent).
- * BL-2287 (M12 to M17): the tests the Reviews of #2222 asked for, and the logic half of the CPO's draft ruling for
+ *  M17 store.ts eraseThisPhoneAllowed: with `eraseAnyway`, the outbox-empty check skipped (a queued op wiped unsent);
+ *  M18 erase-this-phone.logic.ts: with `eraseAnyway`, the blockers check skipped (signs out on a queued op the drain
+ *      does not send, then 'not_drained'; Review A finding 1 on #2289);
+ *  M19 store.ts eraseThisPhoneBlockers: with `eraseAnyway`, the queued-ops term dropped (the same sign-out);
+ *  M20 store.ts eraseThisPhoneAllowed and eraseThisPhoneBlockers: `!!opts.eraseAnyway` for `=== true`.
+ * BL-2287 (M12 to M20): the tests the Reviews of #2222 asked for, and the logic half of the CPO's draft ruling for
  * BL-2287 (27 Nov, stream 5): an explicit erase-anyway input. The screen's own mutant (the input set before the
  * confirm) waits for the screen PR.
  * The lib/erase-everything.ts eraseThisPhone wrapper (Keychain, reminders) is held in erase-all.test.ts.
@@ -171,7 +175,7 @@ function deps(p: ReturnType<typeof provider>, over: Partial<EraseThisPhoneDeps> 
     erased: 0,
     audio: [] as string[],
     signedIn: () => true,
-    blockers: () => store.eraseThisPhoneBlockers(),
+    blockers: (o: { eraseAnyway: boolean }) => store.eraseThisPhoneBlockers(o),
     signOut: () => p.signOut(),
     onWaiting: () => p.log.push('waiting'),
     whenSignedOut: () => p.whenSignedOut(),
@@ -451,6 +455,38 @@ describe('[F17-REQ-026] erase anyway (the CPO draft ruling for BL-2287): only th
     expect(d.audio).toEqual(['file:///phone/Documents/recording-asha-moon.m4a']);
     expect(phoneRows()).toBe(0);
     expect(store.eraseEverythingPending()).toBe(false);
+  });
+
+  it('[BL-2287] with it, a queued op the drain does not send still stops it before signing out, nothing changed (Review A finding 1 on #2289)', async () => {
+    const [id] = await drainedPhone();
+    db.run('UPDATE entries SET audio_uri = ? WHERE id = ?', 'file:///phone/Documents/recording-asha-stuck.m4a', id);
+    db.run(
+      "INSERT INTO sync_outbox (op_id, lane, type, entity_id, payload, created_at, next_attempt_at) VALUES (?, 2, 'entry.erase', ?, '{}', ?, '2999-01-01T00:00:00.000Z')",
+      uuid7(), uuid7(), iso(),
+    );
+    const p = provider({ drain: true });
+    const signOut = vi.fn(p.signOut);
+    const d = deps(p, { signOut });
+    expect(await eraseThisPhoneOnly(d, { eraseAnyway: true })).toBe('only_here');
+    expect(signOut).not.toHaveBeenCalled();
+    expect(d.erased).toBe(0);
+    expect(p.log).toEqual([]);
+    expect(outboxRows()).toBe(1);
+    expect(localLetters()).toBe(7);
+    expect(store.eraseEverythingPending()).toBe(false);
+  });
+
+  it('[BL-2287] the store reads erase anyway only from an exact true (blockers and the wipe\'s own check)', async () => {
+    await drainedPhone();
+    db.run('UPDATE entries SET audio_uri = ?', 'file:///phone/Documents/recording-asha-exact.m4a');
+    const notTrue = { eraseAnyway: 'yes' as unknown as boolean };
+    expect(store.eraseThisPhoneBlockers({ eraseAnyway: true })).toBe(0);
+    expect(store.eraseThisPhoneBlockers(notTrue)).toBe(store.eraseThisPhoneBlockers());
+    expect(store.eraseThisPhoneBlockers(notTrue)).toBeGreaterThan(0);
+    expect(store.eraseThisPhoneAllowed({ eraseAnyway: true })).toBe(true);
+    expect(store.eraseThisPhoneAllowed(notTrue)).toBe(false);
+    expect(store.eraseThisPhoneLocal(() => {}, () => {}, notTrue)).toBe('not_drained');
+    expect(localLetters()).toBe(7);
   });
 
   it('with it, a sign-out that ends with the queue not drained still ends not_drained and erases nothing', async () => {

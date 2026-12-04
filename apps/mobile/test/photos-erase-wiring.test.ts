@@ -5,7 +5,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PickedFiles } from '../src/lib/photos/types';
 
-const h = vi.hoisted(() => ({ allowed: true, goneWhenFilesGo: null as null | boolean }));
+const h = vi.hoisted(() => ({
+  allowed: true,
+  goneWhenFilesGo: null as null | boolean,
+  /** BL-2287: the session item will not leave the Keychain (its read-back still finds it). */
+  sessionLeft: false,
+}));
 
 vi.mock('react-native', () => ({ Platform: { OS: 'ios' }, AppState: { currentState: 'active', addEventListener: () => ({ remove: () => {} }) } }));
 vi.mock('expo-file-system', () => ({ Directory: class {}, Paths: { cache: '' } }));
@@ -26,7 +31,9 @@ vi.mock('../src/lib/days', () => ({ eraseDaysFile: () => {} }));
 vi.mock('../src/lib/moments', () => ({ eraseMomentsFile: () => {} }));
 vi.mock('../src/lib/family/pending-invite', () => ({ clearPendingInvite: async () => {} }));
 vi.mock('../src/lib/reminders/scheduler', () => ({ forgetReminders: async () => {} }));
-vi.mock('../src/lib/supabase/secure-storage', () => ({ secureStorage: { removeItem: async () => {}, getItem: async () => null } }));
+vi.mock('../src/lib/supabase/secure-storage', () => ({
+  secureStorage: { removeItem: async () => {}, getItem: async () => (h.sessionLeft ? 'stand-in.session' : null) },
+}));
 vi.mock('../src/lib/store', () => ({
   eraseEverythingPending: () => false,
   finishEraseEverything: () => {},
@@ -72,6 +79,7 @@ async function pendingPicture() {
 beforeEach(() => {
   h.allowed = true;
   h.goneWhenFilesGo = null;
+  h.sessionLeft = false;
 });
 afterEach(() => {
   registerPending(null);
@@ -108,6 +116,13 @@ describe('[BL-2287] Erase this phone only discards the pending picture only when
     h.allowed = false;
     const pic = await pendingPicture();
     await expect(eraseThisPhone()).resolves.toBe('not_drained');
+    expect(pic.p.source).not.toBeNull();
+    expect(pic.left()).toEqual([URI]);
+  });
+  it('[BL-2287] session_left (the session item would not go) keeps the picture held in memory and its original', async () => {
+    h.sessionLeft = true;
+    const pic = await pendingPicture();
+    await expect(eraseThisPhone()).resolves.toBe('session_left');
     expect(pic.p.source).not.toBeNull();
     expect(pic.left()).toEqual([URI]);
   });

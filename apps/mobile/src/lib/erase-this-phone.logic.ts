@@ -12,7 +12,10 @@
  *     the account does not have. Not a promise about the whole phone: the sign-out in step 3 removes the days and
  *     moments files, which never sync, as any Sign out does (reminders/session.ts, ADR 0032).
  *     `eraseAnyway` (the CPO's draft ruling for BL-2287, 27 Nov, stream 5; not yet recorded): passed only by the
- *     screen's second confirm, which names what goes. Then step 2 does not stop it; steps 3 and 4 are unchanged, so the
+ *     screen's second confirm, which names what goes. Then what only this phone holds (recordings, pictures, letters,
+ *     books and drafts the account does not have) does not stop it, but a queued op the drain does not send still
+ *     stops it here, before the sign-out, nothing changed: that op would keep the outbox from emptying, so the wipe
+ *     would refuse after the sign-out for certain (Review A finding 1 on #2289). Steps 3 and 4 are unchanged, so the
  *     drain still runs, the session still ends before the wipe, and 'not_drained' still stops it.
  *  3. Sign out through the F02 sign-out guard (session-provider `signOut`): it waits for the outbox to drain, so every
  *     queued op reaches the server first ("Sending your last letters first." while it waits), then removes the session.
@@ -25,13 +28,19 @@
  *     to change anything; the free-letter count heals from the account's letters at the next sign-in (F14-REQ-023).
  */
 import type { AuthState } from './auth/machine.logic';
+import type { EraseThisPhoneOptions } from './store';
+
+export type { EraseThisPhoneOptions };
 
 export type EraseThisPhoneResult =
   /** The phone is empty and signed out; the server holds the account as it was. */
   | 'erased'
   /** No session: the signed-out Erase everything is the flow. Nothing changed. */
   | 'not_signed_in'
-  /** Something only this phone holds would be lost. Nothing changed, still signed in. */
+  /**
+   * Something only this phone holds would be lost (with `eraseAnyway`: a queued op the drain does not send). Nothing
+   * changed, still signed in.
+   */
   | 'only_here'
   /** The person chose Stay signed in while the outbox drained. Nothing erased, still signed in. */
   | 'stayed'
@@ -42,15 +51,13 @@ export type EraseThisPhoneResult =
   /** Signed out, but the session item would not leave the Keychain, so nothing was erased (BL-2287). */
   | 'session_left';
 
-/** The screen's second confirm, and only it, passes `eraseAnyway: true` (CPO draft ruling, BL-2287). */
-export interface EraseThisPhoneOptions {
-  eraseAnyway?: boolean;
-}
-
 export interface EraseThisPhoneDeps {
   signedIn(): boolean;
-  /** store.ts eraseThisPhoneBlockers: 0 when the drain leaves nothing that only this phone has. */
-  blockers(): number;
+  /**
+   * store.ts eraseThisPhoneBlockers: 0 when the drain leaves nothing that only this phone has. With `eraseAnyway`, only
+   * the queued ops the drain does not send.
+   */
+  blockers(opts: { eraseAnyway: boolean }): number;
   /** The F02 sign-out guard: 'waiting' while queued letters upload, 'done' when nothing waits. */
   signOut(): Promise<'done' | 'waiting'>;
   /** Called once when the guard waits, so the screen can say that the last letters are being sent. */
@@ -67,7 +74,7 @@ export interface EraseThisPhoneDeps {
 export async function eraseThisPhoneOnly(d: EraseThisPhoneDeps, opts: EraseThisPhoneOptions = {}): Promise<EraseThisPhoneResult> {
   const eraseAnyway = opts.eraseAnyway === true;
   if (!d.signedIn()) return 'not_signed_in';
-  if (!eraseAnyway && d.blockers() > 0) return 'only_here';
+  if (d.blockers({ eraseAnyway }) > 0) return 'only_here';
   const ended = d.whenSignedOut();
   if ((await d.signOut()) === 'waiting') d.onWaiting?.();
   if ((await ended) === 'stayed') return 'stayed';

@@ -1559,10 +1559,16 @@ export function eraseEverythingLocal(eraseAudio: AudioEraser, eraseFiles: Device
  * queued ops the drain does not send (a book the server refused, held ops for a server without held drafts, an erase
  * waiting for a server that can erase). 0 means signing out with the F02 guard leaves nothing that only this phone has.
  * Not a count of letters: a screen reads it as none or some.
+ * With `eraseAnyway` (BL-2287, Review A finding 1 on #2289): only the queued ops the drain does not send. Erase anyway
+ * passes what only this phone holds (recordings, pictures, letters, books and drafts the account does not have), never
+ * an op the drain will not send: that op would keep the outbox from emptying, so the wipe after the sign-out would
+ * refuse for certain ('not_drained'). It still stops the erase before the sign-out, nothing changed.
  */
-export function eraseThisPhoneBlockers(): number {
+export function eraseThisPhoneBlockers(opts: EraseThisPhoneOptions = {}): number {
   const c = ctx();
-  return wipe.onlyOnThisPhone(c, { queuedOnItsWay: true }) + (outboxRows(c) - pendingCount(c.db));
+  const unsent = outboxRows(c) - pendingCount(c.db);
+  if (opts.eraseAnyway === true) return unsent;
+  return wipe.onlyOnThisPhone(c, { queuedOnItsWay: true }) + unsent;
 }
 
 function outboxRows(c: RepoContext): number {
