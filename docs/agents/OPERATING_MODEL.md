@@ -53,7 +53,7 @@ Priority order the dispatcher uses: fix your open PRs first, then answer handoff
 ## 4. Branches, commits and pull requests
 
 - Base branch: `develop`. Never push to `develop` or `main`. Never merge, approve, close or force-push anything.
-- **New ids** (BL-###, D-###, ADR numbers): run `node scripts/agents/next-id.mjs` and use what it prints. It counts `develop` and every open PR. Picking the next number by reading `develop` alone collided three times in the first two weeks.
+- **New ids** (BL-###, D-###, ADR numbers, APPLY.md files, CTO rulings CR-n and exec rulings such as CPO-n or CPrivO-n): run `node scripts/agents/next-id.mjs` and use what it prints. It counts `develop` and every open PR. Picking the next number by reading `develop` alone collided three times in the first two weeks.
 - Branch: backlog work keeps the backlog rule, `<type>/<area>-bl-###-<slug>`. Other work uses `agent/<handle>/<slug>`.
 - Commit messages end with a trailer line `Agent: <handle>`.
 - **The trailer names who made the commit, not who owns the row.** `<handle>` is the handle of the agent that ran (the one `scripts/agents/brief.mjs` writes into the brief, and the one in the `agent:<handle>` label). A backlog row's `Owner:` names are mapped to a handle by `agents/roster.json` (`backlog_owner_names`, first listed name that matches wins, `primaryOwner` in `scripts/agents/lib.mjs`) and only decide who is dispatched the task. When another agent builds part of the row (for example the sync agent writing the core types for a Moments PR whose row owner is mobile), the trailer and label read the builder's handle and the row owner stays as written. The two are expected to differ then; this is not a mapping fault (BL-1521, PR #1435 note N5).

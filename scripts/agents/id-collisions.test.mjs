@@ -6,12 +6,15 @@ import { readFileSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { addedIds, definedIds, developIds, findCollisions, nextApplyFile, selectPrs, definesIds, report } from "./id-collisions.mjs";
+import { addedIds, definedIds, developIds, findCollisions, nextApplyFile, selectPrs, definesIds, report, EXEC_KINDS, KINDS, nextRulingId, unknownExecPrefixes, wholeFileReader, addedTextOf, WHOLE_LIMITS, OVERFLOW } from "./id-collisions.mjs";
+import { nextIds } from "./hardening.mjs";
 
 const here = (f) => fileURLToPath(new URL(f, import.meta.url));
 const SCRIPT = here("./id-collisions.mjs");
 const APPLY26 = here("./id-collisions.apply26.fixture.json");
 const ADR0023 = here("./id-collisions.adr0023.fixture.json");
+const CDESO52 = here("./id-collisions.cdeso52.fixture.json");
+const REPO = here("../../");
 const load = (f) => JSON.parse(readFileSync(f, "utf8"));
 const run = (fx) => findCollisions({ develop: developIds(fx.develop.files, fx.develop.adrFiles), prs: fx.prs });
 
@@ -195,4 +198,369 @@ test("--pr N: exit 1 only when PR N is in a collision; default output is unchang
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// BL-2276: CR ids above 99 and the exec seats' ruling ids. CR-239 records the clash that showed the gap.
+const EXEC = "docs/agents/exec/RULINGS.md";
+const develop3 = () =>
+  developIds(
+    {
+      [RULINGS]: "### CR-47 Audit\n### CR-16 to CR-18 (31 Oct 2026)\n### CR-230 Stream 4 (27 Nov 2026)\n### CR-241 x\n",
+      [EXEC]: "### CPO-105 x\n### CPrivO-61 x\n### CDesO-65 x\n### CDO-33 x\n### CR-144 Standing delegation\n",
+      "docs/legal/compliance-register.md": "| CR-001 | COPPA |\n### CR-002 x\n",
+    },
+    [],
+  );
+
+test("CR: two open PRs claiming the same three-digit CR-246 collide, and reusing develop's CR-230 collides with develop", () => {
+  const prs = [
+    { number: 2301, files: [addTo(RULINGS, "### CR-246 First claim (4 Dec 2026)")] },
+    { number: 2302, files: [addTo(RULINGS, "### CR-246 Second claim", "### CR-230 Reused")] },
+  ];
+  const r = findCollisions({ develop: develop3(), prs });
+  assert.deepEqual(r.collisions, [
+    { kind: "CR", id: "CR-230", prs: [2302], onDevelop: true },
+    { kind: "CR", id: "CR-246", prs: [2301, 2302], onDevelop: false },
+  ]);
+  assert.match(report(r), /COLLISION CTO ruling CR-246: added by #2301, #2302\./);
+});
+
+test("CR: a two-digit clash still works next to three-digit ids, and a three-digit range heading defines each id", () => {
+  const prs = [
+    { number: 1, files: [addTo(RULINGS, "### CR-48 a", "### CR-250 to CR-252 (5 Dec 2026)")] },
+    { number: 2, files: [addTo(RULINGS, "### CR-48 b", "| CR-251 | table form | x |", "### CR-5 one digit, as CR-1 to CR-9 are")] },
+  ];
+  const r = findCollisions({ develop: develop3(), prs });
+  assert.deepEqual(r.collisions.map((c) => [c.id, c.prs]), [["CR-48", [1, 2]], ["CR-251", [1, 2]]]);
+  assert.deepEqual(r.added.map((a) => a.ids), [["CR-48", "CR-250", "CR-251", "CR-252"], ["CR-5", "CR-48", "CR-251"]]);
+});
+
+test("CR: the docs/legal CR-001 family never counts, in docs/legal or as a zero-padded heading in RULINGS.md", () => {
+  assert.equal(developIds({ "docs/legal/compliance-register.md": "| CR-001 | COPPA |\n### CR-001 x\n### CR-230 x\n" }, []).CR.size, 0);
+  assert.equal(definedIds("CR", RULINGS, ["### CR-001 x", "| CR-002 | y |", "### CR-001 to CR-003 z", "### CR-0230 w"]).size, 0);
+  const prs = [
+    { number: 1, files: [addTo("docs/legal/compliance-register.md", "| CR-001 | COPPA again |", "### CR-002 x")] },
+    { number: 2, files: [addTo("docs/legal/compliance-register.md", "| CR-001 | COPPA |")] },
+  ];
+  const r = findCollisions({ develop: develop3(), prs });
+  assert.deepEqual(r.collisions, []);
+  assert.deepEqual(r.added, []);
+});
+
+test("exec: two open PRs claiming the same CPrivO-62 collide, and reusing develop's CPO-105 collides with develop", () => {
+  const prs = [
+    { number: 10, files: [addTo(EXEC, "### CPrivO-62 First claim (4 Dec 2026, CPrivO)")] },
+    { number: 11, files: [addTo(EXEC, "### CPrivO-62 Second claim", "### CPO-105 Reused", "### CPO-106 New")] },
+  ];
+  const r = findCollisions({ develop: develop3(), prs });
+  assert.deepEqual(r.collisions, [
+    { kind: "CPO", id: "CPO-105", prs: [11], onDevelop: true },
+    { kind: "CPrivO", id: "CPrivO-62", prs: [10, 11], onDevelop: false },
+  ]);
+  assert.match(report(r), /COLLISION exec ruling CPrivO-62: added by #10, #11\./);
+});
+
+test("exec: CDO-5 and CDesO-5, or CPO-5 and CPrivO-5, are different ids and never collide", () => {
+  const prs = [
+    { number: 20, files: [addTo(EXEC, "### CDO-5 Data", "### CPO-5 Product")] },
+    { number: 21, files: [addTo(EXEC, "### CDesO-5 Design", "### CPrivO-5 Privacy")] },
+  ];
+  const r = findCollisions({ develop: developIds({}, []), prs });
+  assert.deepEqual(r.collisions, []);
+  assert.deepEqual(r.added.map((a) => a.ids), [["CPO-5", "CDO-5"], ["CPrivO-5", "CDesO-5"]]);
+  assert.equal(definedIds("CDO", EXEC, ["### CDesO-5 x"]).size, 0);
+  assert.equal(definedIds("CPO", EXEC, ["### CPrivO-5 x"]).size, 0);
+  assert.equal(definedIds("CDesO", EXEC, ["### CDO-5 x"]).size, 0);
+});
+
+test("exec: ids count only in the exec log, as headings; mentions and other files do not define one", () => {
+  assert.equal(definedIds("CPO", RULINGS, ["### CPO-1 x"]).size, 0);
+  assert.equal(definedIds("CPO", EXEC, ["Per CPO-10 and CPrivO-12.", "- **CPO-10** applies", "text ### CPO-11", "### CPO-0 x", "### CPO-12-a x"]).size, 0);
+  assert.deepEqual([...definedIds("CPO", EXEC, ["### CPO-59 to CPO-61 (range)"])], [59, 60, 61]);
+  assert.deepEqual([...definedIds("CDesO", EXEC, ["### CDesO-52 to 54 (range)"])], [52, 53, 54]);
+});
+
+test("the real CDesO-52 to 54 clash (CR-239): #2163 and #2167 both add them; the CMO and CPrivO ids #2163 adds are free", () => {
+  const r = run(load(CDESO52));
+  assert.deepEqual(r.collisions, ["CDesO-52", "CDesO-53", "CDesO-54"].map((id) => ({ kind: "CDesO", id, prs: [2163, 2167], onDevelop: false })));
+  assert.deepEqual(r.added[0].ids, ["CPrivO-59", "CPrivO-60", "CDesO-52", "CDesO-53", "CDesO-54", "CDesO-55", "CDesO-56", "CMO-23", "CMO-24"]);
+});
+
+test("every exec heading prefix in docs/agents/exec/RULINGS.md is a kind, and every such heading defines an id", () => {
+  const text = readFileSync(join(REPO, EXEC), "utf8");
+  const lines = text.split("\n");
+  assert.deepEqual([...unknownExecPrefixes(EXEC, lines)], [], "add the new seat to EXEC_KINDS in id-collisions.mjs");
+  const heads = lines.filter((l) => /^#{2,4} +C[A-Za-z]{0,6}O-\d/.test(l));
+  assert.ok(heads.length > 250, `expected the exec log's ruling headings, found ${heads.length}`);
+  for (const l of heads) {
+    const prefix = /^#{2,4} +(C[A-Za-z]{0,6}O)-/.exec(l)[1];
+    assert.equal(definedIds(prefix, EXEC, [l]).size, 1, `no id read from: ${l.slice(0, 60)}`);
+  }
+  for (const k of EXEC_KINDS) assert.ok(KINDS.includes(k));
+});
+
+test("every CR heading in docs/agents/cto/RULINGS.md, the one- and three-digit ones included, defines an id", () => {
+  const lines = readFileSync(join(REPO, RULINGS), "utf8").split("\n").filter((l) => /^#{2,4} +CR-\d/.test(l));
+  const ids = definedIds("CR", RULINGS, lines);
+  assert.ok([...ids].filter((n) => n >= 100).length > 80, "the three-digit CR ids, CR-100 on");
+  for (let n = 1; n <= 9; n++) assert.ok(ids.has(n), `CR-${n}`);
+  for (const l of lines) assert.ok(definedIds("CR", RULINGS, [l]).size >= 1, `no id read from: ${l.slice(0, 60)}`);
+});
+
+test("a heading with an exec prefix the script does not know is reported, not skipped", () => {
+  const r = findCollisions({ develop: developIds({}, []), prs: [{ number: 30, files: [addTo(EXEC, "### CTO-1 New seat", "### CPO-1 Known")] }] });
+  assert.deepEqual(r.unknown, [{ pr: 30, file: EXEC, prefix: "CTO" }]);
+  assert.match(report(r), /unknown: #30 docs\/agents\/exec\/RULINGS\.md heads a ruling CTO-n, but CTO is not in EXEC_KINDS/);
+  assert.deepEqual([...unknownExecPrefixes(RULINGS, ["### CTO-1 x"])], []);
+});
+
+test("next-id's CR and exec numbers count develop and open PRs", () => {
+  assert.equal(nextRulingId("CR", ["### CR-47 x\n### CR-241 y\n", "### CR-246 open PR"]), "CR-247");
+  assert.equal(nextRulingId("CR", ["### CR-16 to CR-18 x"]), "CR-19");
+  assert.equal(nextRulingId("CPrivO", ["### CPrivO-61 x\n### CPO-200 y\n### CDesO-90 z\n"]), "CPrivO-62");
+  assert.equal(nextRulingId("CDO", ["### CDesO-65 x\n### CDO-33 y\n"]), "CDO-34");
+  assert.equal(nextRulingId("CBO", [""]), "CBO-1");
+  assert.throws(() => nextRulingId("BL", [""]), /not CR or an exec kind/);
+});
+
+test("a joint heading defines every id in its leading list (#2281: CDesO-66 / CPrivO-64)", () => {
+  const head = "### CDesO-66 / CPrivO-64 BL-777: the VoiceOver line after Erase everything, read against the code (4 Dec 2026)";
+  assert.deepEqual([...definedIds("CDesO", EXEC, [head])], [66]);
+  assert.deepEqual([...definedIds("CPrivO", EXEC, [head])], [64]);
+  assert.equal(definedIds("CPO", EXEC, [head]).size, 0);
+  assert.equal(definedIds("CDO", EXEC, [head]).size, 0);
+  // next-id counts the second seat too, so it does not hand out CPrivO-64 again.
+  assert.equal(nextRulingId("CPrivO", ["### CPrivO-63 x\n", head]), "CPrivO-65");
+  assert.equal(nextRulingId("CDesO", ["### CDesO-65 x\n", head]), "CDesO-67");
+  // A second PR claiming CPrivO-64 is a collision with the joint heading.
+  const r = findCollisions({
+    develop: developIds({}, []),
+    prs: [
+      { number: 2281, files: [addTo(EXEC, head)] },
+      { number: 40, files: [addTo(EXEC, "### CPrivO-64 Another privacy ruling")] },
+    ],
+  });
+  assert.deepEqual(r.collisions, [{ kind: "CPrivO", id: "CPrivO-64", prs: [40, 2281], onDevelop: false }]);
+  // Three seats, CR in the CTO log, and an unknown seat inside the list.
+  assert.deepEqual([...definedIds("CMO", EXEC, ["### CPO-7 / CDesO-8 / CMO-9 x"])], [9]);
+  assert.deepEqual([...definedIds("CR", RULINGS, ["### CR-250 / CR-251 x"])].sort((a, b) => a - b), [250, 251]);
+  assert.deepEqual([...unknownExecPrefixes(EXEC, ["### CPO-7 / CTO-3 x"])], ["CTO"]);
+  // Only the leading list counts: a later mention, a padded or suffixed id, or a slash without an id does not.
+  assert.equal(definedIds("CPrivO", EXEC, ["### CDesO-66 note: see CPrivO-64 / CPO-1"]).size, 0);
+  assert.equal(definedIds("CPrivO", EXEC, ["### CDesO-66 / CPrivO-064 x"]).size, 0);
+  assert.equal(definedIds("CPrivO", EXEC, ["### CDesO-66 / CPrivO-64-a x"]).size, 0);
+});
+
+// GitHub sends no patch for a large file: #2228 changes docs/BACKLOG.md (about 2.2 MB) and its files list has
+// "patch": null, so its BL-2251 to BL-2258 were never read and the clash with another open PR was missed.
+const BACKLOG = "docs/BACKLOG.md";
+const BASE_BACKLOG = ["# Backlog", "", "#### BL-2249 Older task [High]", "Depends on BL-2100.", "#### BL-2250 Asha's reminder copy [Low]", ""].join("\n");
+const blHeads = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => `#### BL-${from + i} Follow-up ${i + 1} [Medium]`).join("\n");
+const HEAD_BACKLOG = `${BASE_BACKLOG}\n${blHeads(2251, 2258)}\n`;
+const noPatch = { filename: BACKLOG, status: "modified", patch: null, changes: 513 };
+
+test("#2228: a BACKLOG.md with no patch is read whole at the head, and its BL-2251 clashes with another PR's", () => {
+  const prs = [
+    { number: 2228, title: "docs: backlog follow-ups", files: [noPatch] },
+    { number: 2300, title: "docs: one more task", files: [{ filename: BACKLOG, status: "modified", patch: "@@ -1 +1,2 @@\n+#### BL-2251 Another task [High]" }] },
+  ];
+  const develop = developIds({ [BACKLOG]: BASE_BACKLOG }, []);
+  // Before: no reader, so the file is only listed as unchecked and the clash is missed.
+  const before = findCollisions({ develop, prs });
+  assert.deepEqual(before.collisions, []);
+  assert.deepEqual(before.unchecked, [{ pr: 2228, file: BACKLOG }]);
+  // After: the reader gives the file at the PR head and at its merge base.
+  const asked = [];
+  const readWhole = (pr, f) => (asked.push([pr.number, f.filename]), pr.number === 2228 ? { head: HEAD_BACKLOG, base: BASE_BACKLOG } : null);
+  const r = findCollisions({ develop, prs, readWhole });
+  assert.deepEqual(asked, [[2228, BACKLOG]]);
+  assert.deepEqual(r.collisions, [{ kind: "BL", id: "BL-2251", prs: [2228, 2300], onDevelop: false }]);
+  assert.deepEqual(r.unchecked, []);
+  assert.deepEqual(r.whole, [{ pr: 2228, file: BACKLOG }]);
+  assert.deepEqual(r.added[0].ids, ["BL-2251", "BL-2252", "BL-2253", "BL-2254", "BL-2255", "BL-2256", "BL-2257", "BL-2258"]);
+  const text = report(r);
+  assert.match(text, /COLLISION backlog BL-2251: added by #2228, #2300\./);
+  assert.match(text, /read whole at head: #2228 docs\/BACKLOG\.md/);
+  assert.doesNotMatch(text, /unchecked:/);
+});
+
+test("read whole: an id defined at the merge base and edited at the head is not added; an added file has an empty base", () => {
+  const head = BASE_BACKLOG.replace("#### BL-2250 Asha's reminder copy [Low]", "#### BL-2250 Asha's reminder copy, reworded [High]") + "#### BL-2259 New [Low]\n";
+  const r = addedIds([noPatch], () => ({ head, base: BASE_BACKLOG }));
+  assert.deepEqual([...r.ids.BL], [2259]);
+  assert.deepEqual(r.unchecked, []);
+  assert.deepEqual(r.whole, [BACKLOG]);
+  // A new exec seat inside a file read whole is reported too, but only when the head brings it.
+  const exec = addedIds([{ filename: EXEC, status: "modified" }], () => ({ head: "### CTO-1 New seat\n### CPO-9 x\n", base: "" }));
+  assert.deepEqual([...exec.ids.CPO], [9]);
+  assert.deepEqual(exec.unknown, [{ file: EXEC, prefix: "CTO" }]);
+});
+
+test("read whole: a failed fetch keeps the file unchecked and adds nothing; a removed file is never fetched", () => {
+  let calls = 0;
+  const failing = () => (calls++, null);
+  const r = addedIds([noPatch, { filename: "docs/backlog/old.md", status: "removed" }], failing);
+  assert.equal(calls, 1);
+  assert.deepEqual([...r.ids.BL], []);
+  assert.deepEqual(r.unchecked, [BACKLOG, "docs/backlog/old.md"]);
+  assert.deepEqual(r.whole, []);
+  // Half a read (no base) is a failure too, never a pass.
+  assert.deepEqual(addedIds([noPatch], () => ({ head: HEAD_BACKLOG, base: null })).unchecked, [BACKLOG]);
+  const c = findCollisions({ develop: developIds({}, []), prs: [{ number: 2228, files: [noPatch] }], readWhole: failing });
+  assert.deepEqual(c.unchecked, [{ pr: 2228, file: BACKLOG }]);
+  assert.match(report(c), /unchecked: #2228 docs\/BACKLOG\.md \(GitHub sent no patch/);
+});
+
+test("the live reader asks gh for the merge base and the raw file, as argument arrays, and fails closed", () => {
+  const HEAD = "a".repeat(40);
+  const BASE = "b".repeat(40);
+  const files = { [`${HEAD}:${BACKLOG}`]: HEAD_BACKLOG, [`${BASE}:${BACKLOG}`]: BASE_BACKLOG, [`${BASE}:docs/backlog/old name.md`]: "#### BL-2001 x\n" };
+  const calls = [];
+  const fetchText = (args) => {
+    calls.push(args);
+    assert.ok(Array.isArray(args));
+    if (args[0].includes("/compare/")) return `${BASE}\n`;
+    assert.deepEqual(args.slice(0, 2), ["-H", "Accept: application/vnd.github.raw"]);
+    const m = /^repos\/o\/r\/contents\/(.+)\?ref=([0-9a-f]{40})$/.exec(args[2]);
+    return files[`${m[2]}:${decodeURIComponent(m[1])}`] ?? null;
+  };
+  const read = wholeFileReader("o/r", fetchText);
+  assert.deepEqual(read(HEAD, noPatch), { head: HEAD_BACKLOG, base: BASE_BACKLOG });
+  assert.deepEqual(calls[0], [`repos/o/r/compare/develop...${HEAD}?per_page=1`, "--jq", ".merge_base_commit.sha"]);
+  assert.equal(calls[2][2], `repos/o/r/contents/docs/BACKLOG.md?ref=${BASE}`);
+  // The merge base is fetched once per head.
+  read(HEAD, noPatch);
+  assert.equal(calls.filter((a) => a[0].includes("/compare/")).length, 1);
+  // A renamed file is read at its old path at the base; an added one has an empty base.
+  files[`${HEAD}:docs/backlog/new.md`] = "#### BL-2001 x\n#### BL-2002 y\n";
+  assert.deepEqual(read(HEAD, { filename: "docs/backlog/new.md", status: "renamed", previous_filename: "docs/backlog/old name.md" }), { head: files[`${HEAD}:docs/backlog/new.md`], base: "#### BL-2001 x\n" });
+  assert.ok(calls.some((a) => a[2] === `repos/o/r/contents/docs/backlog/old%20name.md?ref=${BASE}`));
+  assert.deepEqual(read(HEAD, { filename: "docs/backlog/new.md", status: "added" }), { head: files[`${HEAD}:docs/backlog/new.md`], base: "" });
+  // Any failure is null: the head file is missing, the base file is missing, or the merge base cannot be read.
+  assert.equal(read(HEAD, { filename: "docs/DECISIONS.md", status: "modified" }), null);
+  assert.equal(read(HEAD, { filename: "docs/backlog/new.md", status: "modified" }), null);
+  assert.equal(wholeFileReader("o/r", () => null)(HEAD, noPatch), null);
+  assert.equal(wholeFileReader("o/r", () => "not a sha\n")(HEAD, noPatch), null);
+  assert.equal(read(undefined, noPatch), null);
+});
+
+test("next-id counts ids read whole at a PR head, and a file it cannot read is named, not silently skipped", () => {
+  assert.equal(nextIds([BASE_BACKLOG]).BL, "BL-2251");
+  // Today's path: no patch, so nothing is counted and next-id would hand out BL-2251 again.
+  assert.equal(addedTextOf(noPatch, undefined), "");
+  const counted = addedTextOf(noPatch, () => ({ head: HEAD_BACKLOG, base: BASE_BACKLOG }));
+  assert.equal(nextIds([BASE_BACKLOG, counted]).BL, "BL-2259");
+  // A patch still counts only its added lines.
+  assert.equal(addedTextOf({ filename: BACKLOG, patch: "-#### BL-2300 gone\n+#### BL-2260 x" }, () => assert.fail("a patch is enough")), "#### BL-2260 x");
+  const unread = [];
+  assert.equal(addedTextOf(noPatch, () => null, (f) => unread.push(f.filename)), "");
+  assert.deepEqual(unread, [BACKLOG]);
+  let removedReads = 0;
+  assert.equal(addedTextOf({ filename: BACKLOG, status: "removed" }, () => (removedReads++, { head: "#### BL-9999 x", base: "" })), "");
+  assert.equal(removedReads, 0, "a removed file is not fetched");
+  assert.equal(nextRulingId("CR", ["### CR-47 x\n", addedTextOf({ filename: RULINGS, status: "modified" }, () => ({ head: "### CR-47 x\n### CR-260 y\n", base: "### CR-47 x\n" }))]), "CR-261");
+});
+
+test("reading a 2.2 MB BACKLOG.md whole stays fast", () => {
+  const lines = [];
+  for (let i = 1, size = 0; size < 2.3e6 && i < 9000; i++) {
+    const block = [`#### BL-${i} Task ${i} for the Asha family's book [Medium]`, "", `Depends on BL-${Math.max(1, i - 1)} and D-101. ${"Plain words about the task. ".repeat(8)}`, "| a | b |", ""];
+    lines.push(...block);
+    size += block.join("\n").length + 1;
+  }
+  const base = lines.join("\n");
+  const head = `${base}\n${blHeads(9001, 9008)}\n`;
+  assert.ok(base.length > 2.2e6);
+  const t0 = performance.now();
+  const r = addedIds([noPatch], () => ({ head, base }));
+  const ms = performance.now() - t0;
+  assert.deepEqual([...r.ids.BL], [9001, 9002, 9003, 9004, 9005, 9006, 9007, 9008]);
+  assert.ok(ms < 2000, `took ${ms.toFixed(0)} ms`);
+});
+
+test("a hostile file read whole cannot crash the run: a huge line, 200,000 ids, a throwing reader", () => {
+  // An 8 MB heading line in the exec log once overflowed the joint-heading regex's stack.
+  const huge = "### " + "CPO-1 / ".repeat(1_000_000) + "CPO-2 x";
+  const r = addedIds([{ filename: EXEC, status: "modified" }], () => ({ head: `### CPO-5 x\n${huge}\n`, base: "" }));
+  // Only the line's first 1 KB is read for a joint list, so the CPO-2 at its far end is not; CPO-1 at its start is.
+  assert.deepEqual([...r.ids.CPO].sort((a, b) => a - b), [1, 5]);
+  assert.deepEqual(r.whole, [EXEC]);
+  assert.equal(nextRulingId("CPO", [huge]), "CPO-2");
+  // More matches than a spread argument list takes: next-id's max must not throw.
+  assert.equal(nextIds(["#### BL-100 x\n".repeat(200_000) + "#### BL-2400 y\n"]).BL, "BL-2401");
+  // A reader or scan that throws leaves the file unchecked, in both scripts.
+  const boom = () => {
+    throw new RangeError("boom");
+  };
+  const t = addedIds([noPatch], boom);
+  assert.deepEqual(t.unchecked, [BACKLOG]);
+  assert.deepEqual(t.whole, []);
+  const unread = [];
+  assert.equal(addedTextOf(noPatch, boom, (f) => unread.push(f.filename)), "");
+  assert.deepEqual(unread, [BACKLOG]);
+});
+
+test("whole reads have a per-run budget, a checked head sha and no dot segments", () => {
+  const HEAD = "c".repeat(40);
+  const BASE = "d".repeat(40);
+  let contentCalls = 0;
+  const fetchText = (args) => {
+    if (args[0].includes("/compare/")) return `${BASE}\n`;
+    contentCalls++;
+    return "#### BL-2001 x\n";
+  };
+  const read = wholeFileReader("o/r", fetchText, { files: 2, bytes: 1024 });
+  assert.ok(read(HEAD, noPatch));
+  assert.ok(read(HEAD, noPatch));
+  assert.equal(read(HEAD, noPatch), null, "the third file is over the file budget");
+  const small = wholeFileReader("o/r", () => "x".repeat(600), { files: 10, bytes: 1000 });
+  const smallBase = wholeFileReader("o/r", (a) => (a[0].includes("/compare/") ? `${BASE}\n` : "x".repeat(600)), { files: 10, bytes: 1000 });
+  assert.equal(small(HEAD, noPatch), null, "no merge base, nothing read");
+  assert.equal(smallBase(HEAD, noPatch), null, "head and base together pass the byte budget");
+  assert.equal(smallBase(HEAD, noPatch), null, "and the budget stays spent");
+  // The head sha must be 40 hex; a path git would refuse never reaches the API.
+  contentCalls = 0;
+  const fresh = wholeFileReader("o/r", fetchText);
+  for (const sha of ["main", "c".repeat(39), `${HEAD}?x=1`, `../${HEAD}`]) assert.equal(fresh(sha, noPatch), null, sha);
+  for (const name of ["docs/../docs/BACKLOG.md", "docs/./BACKLOG.md", "docs//BACKLOG.md", ".."]) assert.equal(fresh(HEAD, { filename: name, status: "modified" }), null, name);
+  assert.equal(fresh(HEAD, { filename: "docs/backlog/new.md", status: "renamed", previous_filename: "docs/../x.md" }), null);
+  assert.equal(fresh(HEAD, { filename: "docs/backlog/\ud800.md", status: "added" }), null, "a lone surrogate");
+  assert.equal(contentCalls, 0);
+  assert.deepEqual(WHOLE_LIMITS, { files: 20, bytes: 50 * 1024 * 1024 });
+});
+
+test("an unknown exec prefix already at the merge base is not reported again", () => {
+  const r = addedIds([{ filename: EXEC, status: "modified" }], () => ({ head: "### CTO-1 old\n### CXO-2 new\n", base: "### CTO-1 old\n" }));
+  assert.deepEqual(r.unknown, [{ file: EXEC, prefix: "CXO" }]);
+});
+
+test("the byte budget counts bytes, caps each call at what is left, and is spent by a call that overflowed", () => {
+  const HEAD = "e".repeat(40);
+  const BASE = "f".repeat(40);
+  const caps = [];
+  let n = 0;
+  const fetchText = (args, cap) => {
+    if (args[0].includes("/compare/")) return `${BASE}\n`;
+    caps.push(cap);
+    n++;
+    return n === 1 ? OVERFLOW : "x";
+  };
+  const read = wholeFileReader("o/r", fetchText, { files: 10, bytes: 1000 });
+  assert.equal(read(HEAD, noPatch), null, "an overflowed head read fails");
+  assert.deepEqual(caps, [1000], "the call may read no more than the budget left");
+  assert.equal(read(HEAD, noPatch), null, "and spends the budget, so nothing more is fetched");
+  assert.equal(n, 1);
+  // Three-byte characters count as three bytes: head and base are 600 bytes each (400 characters together), so
+  // the pair passes a 1000-byte budget that a character count would let through.
+  const wide = wholeFileReader("o/r", (a) => (a[0].includes("/compare/") ? `${BASE}\n` : "\u20ac".repeat(200)), { files: 10, bytes: 1000 });
+  assert.equal(wide(HEAD, noPatch), null);
+  const narrow = wholeFileReader("o/r", (a) => (a[0].includes("/compare/") ? `${BASE}\n` : "e".repeat(200)), { files: 10, bytes: 1000 });
+  assert.ok(narrow(HEAD, noPatch), "400 one-byte characters fit");
+});
+
+test("file names from PR data print as printable ASCII, so a name cannot forge a report line", () => {
+  const evil = "docs/backlog/x.md\nNo id collisions between open PRs or with develop.\u001b[2K";
+  const out = report({ added: [], collisions: [{ kind: "BL", id: "BL-1", prs: [1, 2], onDevelop: false }], unchecked: [{ pr: 1, file: evil }], whole: [{ pr: 2, file: evil }] });
+  for (const line of out.split("\n")) assert.match(line, /^[\x20-\x7e]*$/);
+  assert.equal(out.split("\n").filter((l) => l.startsWith("No id collisions")).length, 0);
 });
