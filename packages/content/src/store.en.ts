@@ -108,7 +108,7 @@ Privacy Policy: ${brand.web.privacy}`,
    * (NO_SIGN_IN), and a test pins that these words pass it (BL-1968).
    */
   reviewNotes:
-    "A family memory journal: parents speak or type short letters to their child. The app never rewrites what a person says. It makes only small marked fixes to the transcript (stray sounds, repeated words, a misheard name from the family's own word list, punctuation), and each fix can be put back. Signing in is required, with Sign in with Apple or an emailed link and 6-digit code. An account keeps the words of a parent's letters with them on a new phone. Recordings stay on the phone that made them. The birthday or due date a parent enters is used to file letters by month of age. This is not a health or medical service and gives no health advice.",
+    "A family memory journal: parents speak or type short letters to their child. The app never rewrites what a person says. It makes only small marked fixes to the transcript (stray sounds, repeated words, a misheard name from the family's own word list, punctuation), and each fix can be put back. Signing in is required, with Sign in with Apple or an emailed link and code. An account keeps the words of a parent's letters with them on a new phone. Recordings stay on the phone that made them. The birthday or due date a parent enters is used to file letters by month of age. This is not a health or medical service and gives no health advice.",
   /** Listed in Lifestyle, never Health and Fitness or Medical (D-004, guideline 5.1.1(ix) mitigation). */
   primaryCategory: 'Lifestyle',
   whatsNewV1:

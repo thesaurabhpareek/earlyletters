@@ -11,7 +11,7 @@
  * .SiteURL, .RedirectTo, .Email, .NewEmail (email_change only), .OldEmail
  * (email_changed notification only), .Data, .Provider (identity notifications).
  *
- * D-044: email sign-in is a link plus a 6-digit code in the same email, so
+ * D-044: email sign-in is a link plus a one-time code (8 digits, CR-189) in the same email, so
  * every link-bearing template carries both .ConfirmationURL and .Token.
  */
 

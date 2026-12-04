@@ -10,7 +10,7 @@
 //
 // Placeholders, filled at push time from the ASC_REVIEW_CONTACT_JSON secret (`demoUsername`, `demoPassword`) and never
 // committed (SEC-R04): {demoEmail} and {demoPassword}. They are also the App Store Connect sign-in fields.
-// - The app has NO password sign-in (welcome-sign-in.tsx: Sign in with Apple, or an emailed link and 6-digit code). So
+// - The app has NO password sign-in (welcome-sign-in.tsx: Sign in with Apple, or an emailed link and code). So
 //   {demoPassword} is not an app password. These notes call it the password of the mailbox that receives the code for
 //   {demoEmail}. That mailbox is a founder step. UNVERIFIED: that such a mailbox exists, that the code reaches it from the
 //   production Auth SMTP, and how App Review treats a demo account that signs in through a mailbox.
@@ -30,7 +30,7 @@ const demoPassword = '{demoPassword}';
 const notesServersOn = `${brand.name} is a memory book that parents fill by talking. A parent speaks or types a short letter to their child. The app never rewrites what a person says. It makes only small marked fixes to the words it writes down (stray sounds, repeated words, a misheard name from the family's own word list, punctuation), and each fix can be put back. The birthday or due date a parent enters is used to file letters by month of age. This is not a health or medical service and gives no health advice.
 
 SIGN-IN IS REQUIRED
-An account keeps the words of a parent's letters with them on a new phone. Recordings stay on the phone that made them. Sign-in is Sign in with Apple, or a link and a 6-digit code sent by email. There are no passwords in the app.
+An account keeps the words of a parent's letters with them on a new phone. Recordings stay on the phone that made them. Sign-in is Sign in with Apple, or a link and a code sent by email. There are no passwords in the app.
 Only if our sign-in service is down, the first screen also offers "${authCopy.outage.startLocal}". It is a stopgap for an outage, not a way to review the app, and the letters made there can be moved into an account later.
 
 DEMO ACCOUNT (about 3 minutes)
@@ -39,7 +39,7 @@ Password: ${demoPassword}
 The password opens the mailbox for that address, where the code arrives. It is not typed into the app. If you prefer, use Sign in with Apple with your own Apple Account instead.
 1. On the first screen, tap Sign in with email.
 2. Type the email address above in Email, then tap Send link.
-3. Open the new email in that mailbox. Type its 6-digit code in Code, then tap Continue. Tapping the link on this iPhone also works.
+3. Open the new email in that mailbox. Type its code in Code, then tap Continue. Tapping the link on this iPhone also works.
 4. Tap Agree and continue, then answer "Are you 18 or older?" with Yes.
 5. Set up a book for a made-up child, for example Asha, and try a short letter by speaking or typing.
 Sharing a book with a second parent is not needed to review the app.

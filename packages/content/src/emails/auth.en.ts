@@ -14,7 +14,7 @@
  *   {verifyUrl}   one-time email confirmation link    (Supabase .ConfirmationURL)
  *   {confirmUrl}  one-time email change confirmation  (Supabase .ConfirmationURL)
  *   {appUrl}      universal link that opens the app
- *   {code}        6-digit one-time code               (Supabase .Token)
+ *   {code}        one-time code (8 digits)             (Supabase .Token)
  *   {expiresIn}   human duration, e.g. "1 hour"; L3 sets the values
  *   {device}      plain device name, e.g. "an iPhone"; never a location
  *   {notYouUrl}   link to the Not you confirm page (new-device-sign-in only); opening it changes nothing (E83)

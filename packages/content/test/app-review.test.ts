@@ -64,7 +64,7 @@ describe('Notes for App Review, servers-on build', () => {
     expect(notes).toMatch(/There are no passwords in the app/);
     expect(notes).toMatch(/Password: \{demoPassword\}/);
     expect(notes).toMatch(/It is not typed into the app/);
-    // The glossary's words: Apple Account, link, 6-digit code.
+    // The glossary's words: Apple Account, link, code (no digit count: it is 8 in store builds and 6 on older ones).
     expect(notes).not.toMatch(/\bApple ID\b|\bmagic link\b|\bOTP\b|\bone-time password\b|\blog ?in\b/i);
   });
 

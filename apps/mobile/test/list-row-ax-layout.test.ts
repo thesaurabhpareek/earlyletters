@@ -33,6 +33,6 @@ describe('the code field at accessibility sizes', () => {
   });
 
   it('keeps the Dynamic Type doc comment next to CODE_TYPE', () => {
-    expect(codeScreen).toMatch(/Dynamic Type cap: six digits stay on one line\. \*\/\nconst CODE_TYPE =/);
+    expect(codeScreen).toMatch(/Dynamic Type cap: the digits stay on one line\. \*\/\nconst CODE_TYPE =/);
   });
 });

@@ -349,7 +349,7 @@ describe('[S54] Check your email', () => {
   });
 
   it('submits a full-length code with no tap, and keeps Continue for VoiceOver and Switch Control', () => {
-    expect(codeStep).toMatch(/if \(digits\.length === EMAIL_CODE_LENGTH && digits !== submitted\.current\) void verify\(digits\)/);
+    expect(codeStep).toMatch(/if \(\(digits\.length === EMAIL_CODE_LENGTH \|\| arrivedWhole\) && digits !== submitted\.current\) void verify\(digits\)/);
     expect(codeStep).toMatch(/textContentType="oneTimeCode"/);
     expect(codeStep).toMatch(/fontVariant: \['tabular-nums'\]/);
     expect(between(codeStep, 'footer={', '}>')).toMatch(/label=\{busy \? authCopy\.sheet\.busy : k\.verify\}/);
@@ -396,7 +396,7 @@ describe('[S54] Check your email', () => {
     expect(codeStep).toMatch(/\{note && \(!message \|\| paused\) \? \(/);
     // While paused, typing waits and Continue cannot ask.
     expect(codeStep).toMatch(/editable=\{!busy && !paused\}/);
-    expect(between(codeStep, 'footer={', '}>')).toMatch(/disabled=\{code\.length !== EMAIL_CODE_LENGTH \|\| !looksLikeEmail\(address\) \|\| paused\}/);
+    expect(between(codeStep, 'footer={', '}>')).toMatch(/disabled=\{code\.length < EMAIL_CODE_MIN_LENGTH \|\| !looksLikeEmail\(address\) \|\| paused\}/);
     // The screen neither adds to the list nor clears it.
     expect(codeStep).not.toMatch(/clearWrongCodes|noteWrongCode/);
   });

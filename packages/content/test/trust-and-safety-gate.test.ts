@@ -50,6 +50,7 @@ const SWITCHES: Record<string, { hosts: string | null; why: string }> = {
   EXPO_PUBLIC_ACCOUNT_DELETION: { hosts: null, why: 'deletes a person\'s own account' },
   EXPO_PUBLIC_SERVER_ERASE: { hosts: null, why: 'erases a person\'s own letter on the server' },
   EXPO_PUBLIC_ENGLISH_ONLY: { hosts: null, why: 'languages the build hears' },
+  EXPO_PUBLIC_EMAIL_OTP_LENGTH: { hosts: null, why: 'digits in the sign-in email code (CR-189); not a sharing switch' },
   EXPO_PUBLIC_SPOKEN_LANGUAGES: { hosts: null, why: 'languages the build hears' },
   EXPO_PUBLIC_PHOTOS: { hosts: null, why: 'pictures stay on the phone; media on our servers is FR-POL-14 and needs its own row here first' },
   // The other six NX-39 phase switches (BL-858; read in apps/mobile/src/lib/capabilities.ts). NX-39 K7, R33 and R54 keep
