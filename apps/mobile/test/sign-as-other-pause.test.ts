@@ -87,7 +87,7 @@ function keepOnReview(draft: ReturnType<typeof spokenDraft>, from: ReturnType<ty
 describe('[NS-16][G-18] killSwitches.signAsOther hides the From control and never takes a typed name away', () => {
   it('[NS-16][G-18] with the flag on and no pause the control is offered', () => {
     expect(signAsOtherOffered()).toBe(true);
-    const from = useFromName({ draftId: 'd1', keptEntryId: null });
+    const from = useFromName({ draftId: 'd1', kept: null });
     expect(from.offered).toBe(true);
     expect(from.paused).toBe(false);
   });
@@ -96,7 +96,7 @@ describe('[NS-16][G-18] killSwitches.signAsOther hides the From control and neve
     const d = spokenDraft();
     store.setSetting(SIGN_AS_DRAFT_SETTING, serializeDraftName(d.id, 'Nani'));
     paused();
-    const from = useFromName({ draftId: d.id, keptEntryId: null });
+    const from = useFromName({ draftId: d.id, kept: null });
     expect(from.offered).toBe(false); // no control: the sheet draws the From line as plain text
     expect(from.paused).toBe(true);
     expect(from.typed).toBe('Nani');
@@ -114,7 +114,7 @@ describe('[NS-16][G-18] killSwitches.signAsOther hides the From control and neve
   it('[NS-16][G-18] control: paused, a draft with no typed name signs as the parent', () => {
     const d = spokenDraft();
     paused();
-    const from = useFromName({ draftId: d.id, keptEntryId: null });
+    const from = useFromName({ draftId: d.id, kept: null });
     expect(from.offered).toBe(false);
     expect(from.typed).toBe('');
     expect(from.shown('Mama')).toBe('Mama');
@@ -127,7 +127,7 @@ describe('[NS-16][G-18] killSwitches.signAsOther hides the From control and neve
     const d = spokenDraft();
     store.setSetting(SIGN_AS_DRAFT_SETTING, serializeDraftName('another-draft', 'Dada'));
     paused();
-    const from = useFromName({ draftId: d.id, keptEntryId: null });
+    const from = useFromName({ draftId: d.id, kept: null });
     expect(from.typed).toBe('');
     expect(keepOnReview(d, from)?.authorSignsAs).toBe('Mama');
   });
@@ -137,15 +137,15 @@ describe('[NS-16][G-18] killSwitches.signAsOther hides the From control and neve
     const childId = ashaBook();
     const a = spokenDraft(childId);
     const b = spokenDraft(childId);
-    useFromName({ draftId: a.id, keptEntryId: null }).setTyped('Nani');
+    useFromName({ draftId: a.id, kept: null }).setTyped('Nani');
     expect(slot()).toBe(serializeDraftName(a.id, 'Nani'));
     if (pause) paused();
-    const onB = useFromName({ draftId: b.id, keptEntryId: null });
+    const onB = useFromName({ draftId: b.id, kept: null });
     expect(onB.paused).toBe(pause);
     expect(onB.typed).toBe('');
     expect(keepOnReview(b, onB)?.authorSignsAs).toBe('Mama');
     expect(slot()).toBe(serializeDraftName(a.id, 'Nani')); // mutant: B's kept() deletes the slot whatever draft it names
-    const onA = useFromName({ draftId: a.id, keptEntryId: null });
+    const onA = useFromName({ draftId: a.id, kept: null });
     expect(onA.paused).toBe(pause);
     expect(onA.typed).toBe('Nani');
     expect(onA.shown('Mama')).toBe('Nani');
@@ -166,7 +166,7 @@ describe('[NS-16][G-18] killSwitches.signAsOther hides the From control and neve
     const long = 'N'.repeat(31);
     store.setSetting(SIGN_AS_DRAFT_SETTING, serializeDraftName(d.id, long));
     paused();
-    const from = useFromName({ draftId: d.id, keptEntryId: null });
+    const from = useFromName({ draftId: d.id, kept: null });
     expect(from.offered).toBe(false);
     expect(from.paused).toBe(true);
     expect(from.shown('Mama')).toBe(long); // the From line shows the name the refusal line is about, not the parent
@@ -181,7 +181,7 @@ describe('[NS-16][G-18] killSwitches.signAsOther hides the From control and neve
     const d = spokenDraft();
     store.setSetting(SIGN_AS_DRAFT_SETTING, serializeDraftName(d.id, 'N'.repeat(30)));
     paused();
-    const from = useFromName({ draftId: d.id, keptEntryId: null });
+    const from = useFromName({ draftId: d.id, kept: null });
     expect(keepOnReview(d, from)?.authorSignsAs).toBe('N'.repeat(30));
   });
 
@@ -209,7 +209,7 @@ describe('[NS-16][G-18] killSwitches.signAsOther hides the From control and neve
     store.setSetting(SIGN_AS_DRAFT_SETTING, serializeDraftName(d.id, 'Nani'));
     setSignAsOtherForTest(false);
     setSignAsOtherRemoteForTest(config({ signAsOther: false }));
-    const from = useFromName({ draftId: d.id, keptEntryId: null });
+    const from = useFromName({ draftId: d.id, kept: null });
     expect(from.offered).toBe(false);
     expect(from.paused).toBe(false);
     expect(from.typed).toBe('');

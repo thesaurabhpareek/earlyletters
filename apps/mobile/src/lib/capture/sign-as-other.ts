@@ -4,7 +4,7 @@
  * phone's own typed names, in `settings`. Nothing here logs or tracks a name (PRIV-R10).
  */
 import { useState, useSyncExternalStore } from 'react';
-import { deleteSetting, getEntry, getSetting, setSetting } from '@/lib/store';
+import { deleteSetting, getSetting, setSetting } from '@/lib/store';
 import {
   draftNameIsFor,
   parseDraftName,
@@ -137,31 +137,22 @@ export type FromName = {
 };
 
 /**
- * Review's From name. `draftId` is the draft before Keep; `keptEntryId` a letter already kept (words that arrived
- * later), whose stored signature is shown and never changed (NS-16-R17).
+ * Review's From name. `draftId` is the draft before Keep; `kept` a letter already kept (words that arrived later), with
+ * the signature stored on it, which is shown and never changed (NS-16-R17). Review passes that signature from its own
+ * read of the letter, so the hook makes no second read that could fail and fall back to a name the letter does not
+ * carry (BL-2368, Karma's call of 4 Dec 2026). A kept letter with no stored signature is shown as the Book shows it,
+ * under the parent's name (child-store.ts authorOf).
  */
-export function useFromName(input: { draftId: string | null; keptEntryId: string | null }): FromName {
-  const { draftId, keptEntryId } = input;
+export function useFromName(input: { draftId: string | null; kept: { signsAs: string | null } | null }): FromName {
+  const { draftId, kept } = input;
   // Read at each render and heard when a new signed config lands, so a pause that lands while Review is open hides the
   // card at once; what Review shows and what Keep writes come from the same `offered` and `paused`, both from this
   // render's read. With the flag on the draft's typed name is read whether or not paused: a pause hides the control and
   // never takes away a name already typed (G-18).
   const pausedNow = useSyncExternalStore(subscribePause, pausedForReview, pausedForReview);
-  const draft = draftId !== null && keptEntryId === null && signAsOtherEnabled();
+  const draft = draftId !== null && kept === null && signAsOtherEnabled();
   const offered = draft && !pausedNow;
   const paused = draft && !offered;
-  // Read during Review's render, so it never throws (BL-2328): a letter that cannot be read here has no stored name, and
-  // Review shows the parent's for that render. Review passes `keptEntryId` only after its own read of the same letter
-  // worked (review.tsx `later`), so this is a read failing straight after one that did not. Nothing is written from it
-  // (NS-16-R17: a kept letter's signature is never changed).
-  const [kept] = useState<string | null>(() => {
-    if (!keptEntryId) return null;
-    try {
-      return getEntry(keptEntryId)?.authorSignsAs ?? null;
-    } catch {
-      return null;
-    }
-  });
   const [typed, setTypedState] = useState<string>(() => (draft && draftId ? typedFor(draftId) : ''));
   const [recent, setRecent] = useState<string[]>(() => (draft ? recentFromNames() : []));
   const [refusals, setRefusals] = useState(0);
@@ -176,7 +167,7 @@ export function useFromName(input: { draftId: string | null; keptEntryId: string
       if (offered && draftId) setSetting(SIGN_AS_DRAFT_SETTING, serializeDraftName(draftId, value));
     },
     shown: (parent) => {
-      if (kept) return kept;
+      if (kept) return kept.signsAs ?? parent;
       const s = signatureForKeep({ typed, parentSignsAs: parent, offered, paused });
       if (s.ok) return s.authorSignsAs;
       // Paused, the name Keep refuses is the one shown, so the refusal line under it reads true (BL-2350); with the

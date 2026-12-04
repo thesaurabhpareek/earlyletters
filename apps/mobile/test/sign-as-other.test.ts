@@ -89,7 +89,7 @@ describe('[NS-16-R6] over thirty refused before upload', () => {
     setSignAsOtherForTest(true);
     h.settings.set(SIGN_AS_DRAFT_SETTING, serializeDraftName('d1', 'N'.repeat(31)));
     h.slots = [];
-    const from = useFromName({ draftId: 'd1', keptEntryId: null });
+    const from = useFromName({ draftId: 'd1', kept: null });
     expect(from.typed).toBe('N'.repeat(31));
     expect(from.refusals).toBe(0);
     expect(from.signatureFor('Mama').ok).toBe(false);
@@ -101,7 +101,7 @@ describe('[NS-16-R6] over thirty refused before upload', () => {
     // An accepted name counts nothing.
     h.slots = [];
     h.settings.set(SIGN_AS_DRAFT_SETTING, serializeDraftName('d1', 'Nani'));
-    const ok = useFromName({ draftId: 'd1', keptEntryId: null });
+    const ok = useFromName({ draftId: 'd1', kept: null });
     expect(ok.signatureFor('Mama').ok).toBe(true);
     expect(h.slots.filter((s) => s.init === 0)[0].sets).toEqual([]);
   });
@@ -137,7 +137,7 @@ describe('[NS-16-R1] From is set on Review', () => {
   it('[NS-16-R1] From is set on Review: the typed name is kept with its draft and shown, and Keep remembers it', () => {
     setSignAsOtherForTest(true);
     h.settings.set(SIGN_AS_DRAFT_SETTING, serializeDraftName('d1', 'Nani'));
-    const from = useFromName({ draftId: 'd1', keptEntryId: null });
+    const from = useFromName({ draftId: 'd1', kept: null });
     expect(from.offered).toBe(true);
     expect(from.shown('Mama')).toBe('Nani');
     const s = from.signatureFor('Mama');
@@ -181,7 +181,7 @@ describe('the flag stays off by default and in production (CPrivO-24)', () => {
 
   it('[NS-16] flag off: Keep signs as the parent whatever a stale draft holds, and no control is offered', () => {
     h.settings.set(SIGN_AS_DRAFT_SETTING, serializeDraftName('d1', 'Nani'));
-    const from = useFromName({ draftId: 'd1', keptEntryId: null });
+    const from = useFromName({ draftId: 'd1', kept: null });
     expect(from.offered).toBe(false);
     expect(from.typed).toBe('');
     expect(from.shown('Mama')).toBe('Mama');
@@ -196,8 +196,7 @@ describe('the flag stays off by default and in production (CPrivO-24)', () => {
 describe('[NS-16-R17] no change after Keep', () => {
   it('[NS-16-R17] no change after Keep: a kept letter shows its stored name and offers no control', () => {
     setSignAsOtherForTest(true);
-    h.entries.set('e1', { authorSignsAs: 'Nani' });
-    const from = useFromName({ draftId: null, keptEntryId: 'e1' });
+    const from = useFromName({ draftId: null, kept: { signsAs: 'Nani' } });
     expect(from.offered).toBe(false);
     expect(from.shown('Mama')).toBe('Nani');
     expect(from.signatureFor('Mama')).toEqual({ ok: true, authorSignsAs: 'Mama', other: null });
