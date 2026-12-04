@@ -30,8 +30,9 @@
 | `signIn` | first-run and account sign-in; shows the outage screen with the local start; never ends a session | not paused | NS-41-R25 |
 | `libraryDays` | the days library, Browse and the ask slip; cancels pending library notes | `EXPO_PUBLIC_DAYS` and `!== true`, not `mayRun` | NS-46-R28 |
 | `bookSearch` | the Find action in the Book; the on-device index and the letters are untouched | build flag `EXPO_PUBLIC_BOOK_SEARCH` and not paused (the pause only hides, never enables) | NS-02-R1 |
+| `signAsOther` | the From control on Review; a draft with no typed name signs as the parent, a name already typed is kept as its signature, shown and not editable, and Keep is never stopped (added after CR-69 A5 by PR #2179, BL-980; not in `NEW_SCOPE_KILL_SWITCH_KEYS`) | build flag `EXPO_PUBLIC_SIGN_AS_OTHER` and not paused (the pause only hides, never enables; a config that cannot be read is not paused) | NS-16 (GAP-LOG A G-18; errata E101, E102) |
 
-All five are off in the bundled defaults and in any config signed before they existed. `photos` now reads "adding pictures".
+All six are off in the bundled defaults and in any config signed before they existed. `photos` now reads "adding pictures".
 
 ## Consequences
 

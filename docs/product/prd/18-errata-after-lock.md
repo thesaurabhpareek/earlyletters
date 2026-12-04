@@ -624,3 +624,25 @@ Not changed by this erratum: section 18 "Label effect" (it already says the labe
 Evidence: `apps/mobile/src/lib/auth/apple.ts` lines 1 to 7 and 44 to 58; `apps/mobile/src/lib/auth/session-provider.tsx` line 562, and lines 510 to 518 at `638227e2` (the old write at Terms); `apps/mobile/src/lib/export/server-records.logic.ts` lines 28 and 197; `apps/mobile/test/auth-apple-fp9.test.ts` lines 55 to 69 (`[NS-54-R2]`); CR-232; BL-582. Read on develop `ba634177` on 27 Nov 2026.
 
 Edited in place: card 19 (the five lines above). Also, outside the cards, the comment on the Name row in `apps/mobile/src/lib/privacy-manifest.ts`, which said the Name type covers "the name Sign in with Apple shares on first sign-in"; the row itself stays (the parent's signature and `signs_as` are names), so the manifest output does not change. Plan delta: none; BL-582's migration stays `privacy`'s and `mobile`'s, and `privacy` carries the legal and label texts.
+
+## Eleventh round, E101 and E102 (4 Dec, stream 4 for Karma, BL-2325; the numbers are the next free on develop at the time of writing, E99 being reserved by BL-1071, and are assigned again at merge; PROPOSED)
+
+### E101: NS-16 has a remote pause key, `killSwitches.signAsOther` (4 Dec, stream 4 for Karma; NS-16 section 9 "Card's remote pause" row; GAP-LOG A G-18; PR #2179, BL-980; PROPOSED)
+
+Question: card 16's state-space row "Card's remote pause" (`09-capture.md` line 703) reads "The build flag; no remote key (PROPOSED)", test "none". PR #2179 (merged as `b267fb3ff`, 27 Nov) added the key `signAsOther` to the kill-switch vocabulary, so the card no longer matches the build.
+
+Ruling: the row should read "`killSwitches.signAsOther` (phone only, off by default; a signed config that lacks it, or a config that cannot be read, is not paused). It only hides the From control on Review: a draft with no typed name signs as the parent; a draft whose name was already typed keeps it as its signature, shown as plain text and not editable, as a kept letter's name is (NS-16-R17); a typed name over 30 is E102. It never stops Keep, reading or export, a letter already signed keeps its stored name, and only the build flag `EXPO_PUBLIC_SIGN_AS_OTHER` turns the control on", with the test `[NS-16][G-18] killSwitches.signAsOther hides the From control and never takes a typed name away` in place of "none". This changes no behaviour, no id's intent and no test title; it records what #2179 built.
+
+Evidence: `packages/api/src/kill-switches.ts` line 63 (the key and its comment above it); `packages/api/src/remote-config.ts` line 88 (`signAsOther: bool(false)`, so a config without the key parses as off); `apps/mobile/src/lib/capture/sign-as-other.ts` lines 56 and 65 (the pause is read only with the build flag on, and a config that cannot be read is not paused); `apps/mobile/src/lib/capture/sign-as-other.logic.ts` line 70 (`signatureForKeep`); `apps/mobile/src/components/capture/letter-sheet.tsx` lines 67 to 74; `apps/mobile/test/sign-as-other-pause.test.ts` line 86 and the tests under it. Read on develop `b08af4877` on 4 Dec 2026.
+
+Edited in place: none (PROPOSED). Card 16 and its tests are not edited here. ADR 0029's key table gains the `signAsOther` row in the same pull request. Plan delta: none.
+
+### E102: under the `signAsOther` pause, a typed name over 30 signs as the parent instead of refusing Keep (4 Dec, stream 4 for Karma; NS-16-R6; GAP-LOG A G-18; PR #2179, BL-980; PROPOSED)
+
+Question: NS-16-R6 says a name over 30 characters makes Keep refuse, before any upload, with a calm line. Under the pause of E101 the From control is hidden, so a draft whose already typed name is over 30 cannot be put right, and the pause never stops Keep. PR #2179 built that case so that the draft signs as the parent: Review shows "From" with the parent's name before Keep, Keep is not refused, and the name is never cut to fit. The card says nothing about this case.
+
+Ruling: NS-16-R6 holds whenever the From control is offered. While it is paused, a typed name over 30 is not used: the draft signs as the parent, Review shows the parent's name before Keep, and the name is never cut. This records the build; it is a doc gap, not a behaviour change. The typed name is not kept after Keep: Keep deletes this draft's slot in `signAs.draft` (`sign-as-other.ts`, `kept`). Nothing on Review says why the typed name is not used; whether a line should say so is a words question for `content` and CDesO, not part of this erratum.
+
+Evidence: `apps/mobile/src/lib/capture/sign-as-other.logic.ts` lines 62 to 74 (the comment and the `paused` branch of `signatureForKeep`); `apps/mobile/src/lib/capture/sign-as-other.ts` line 167 (`shown` uses the same function, so Review and Keep agree); `apps/mobile/test/sign-as-other-pause.test.ts` line 163, `[NS-16][G-18][NS-16-R6] paused: a typed name over 30 cannot be put right with the control hidden, so Keep is not refused and signs as the parent, never a cut name`. Read on develop `b08af4877` on 4 Dec 2026.
+
+Edited in place: none (PROPOSED). NS-16-R6 and its test title are not edited here. Plan delta: none.
