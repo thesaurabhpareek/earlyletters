@@ -98,12 +98,22 @@ export interface YouTabView {
   signedOutCard: boolean;
   /** C only: the second paragraph. */
   localStartLine: boolean;
-  /** Delete account may be drawn (still needs the build's deletion flag): a settled session, not mid-consent or mid-sign-out. */
+  /**
+   * Delete account may be drawn (still needs the build's deletion flag): a settled session, or one that owes agreement
+   * (`needsConsent`), and never while consent is still being checked or a sign-out is under way.
+   */
   accountReady: boolean;
 }
 
-/** While consent is being checked or asked, or a sign-out is under way, the person is neither settled in nor out: no deletion entry (Karma ruling on #738). */
-const SETTLED: ReadonlySet<AuthState['status']> = new Set(['ready']);
+/**
+ * The sessions whose Settings show Delete account. `ready`, and `needsConsent` too: NS-45-R7 and NS-10-R4a (card 19,
+ * LOCKED rev 2, 20 Nov 2026; Apple 5.1.1(v)) say Delete account works without agreeing to an outstanding Terms version,
+ * and on a phone that holds the book this row is the only way to the page (the held screen's link shows only with no
+ * book), so hiding it until the person agrees is QA's FR-92 failure "Hide Delete behind agree". This narrows the Karma
+ * ruling on #738 by that one status, which the later card decides. `checkingConsent` (at most the 10 s gate) and
+ * `signingOut` keep the row hidden, as that ruling has it.
+ */
+const SETTLED: ReadonlySet<AuthState['status']> = new Set(['ready', 'needsConsent']);
 
 export function youTabView(input: { signIn: boolean; status: AuthState['status']; owner: string | null }): YouTabView {
   if (!input.signIn) return { state: 'noSignIn', signedOutCard: false, localStartLine: false, accountReady: false };
