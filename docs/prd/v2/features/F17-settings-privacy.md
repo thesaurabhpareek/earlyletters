@@ -174,7 +174,7 @@ Rules:
 #### C. Delete a letter and Recently deleted (D-085; built for letters)
 
 1. Author opens their letter, taps the menu, Delete. A confirm sheet asks first, with "Keep it" as the large button (`components/book/confirm-sheet.tsx`; `settings.delete.entryTitle`, `entryBody`, `entryConfirm`). Other people's letters show no Delete (DATA-REQ-015).
-2. Local tombstone in one transaction; the letter leaves the Book and Tonight; the Undo toast stays until Undo, Close or Back (the shared toast, `components/ui/toast.tsx`, with Undo offered through `lib/undo-window.ts`).
+2. Local tombstone in one transaction; the letter leaves the Book and Tonight; the Undo toast stays until Undo, Close or Back (the shared toast, `components/ui/toast.tsx`; back on the Book its Undo goes through `lib/undo-window.ts`, and the letter page's own Undo joins it under BL-2342).
 3. With sync on, the change goes out through the outbox; the server sets `deleted_at` (DATA-REQ-013) and the co-parent's device drops it on its next pull (LEGAL-REQ-032).
 4. Settings > Recently deleted (`app/settings/recently-deleted.tsx`, home row with `settings.delete.shelfHelp`) lists own deleted letters, newest deletion first: the first words (from the local row, never fetched), the letter's date, the deletion day and the day it will be erased, once, never as a countdown (`components/book/shelf.logic.ts`).
 5. Restore puts the letter back exactly as it was (`undeleteEntry`); with sync on it queues an `entry.restore` op that the server applies with `restore_entry()`, never a `deleted_at = null` write (`lib/sync/outbox.ts`).
