@@ -1,20 +1,189 @@
 #!/usr/bin/env node
 // Checks that the agent team is consistent: every roster agent has a charter
 // and a memory file, charters match the roster, every backlog owner role maps
-// to an agent, charters cite decisions instead of restating them, and harness
-// docs cite only scripts that exist (charter-lint.mjs). Runs in CI
+// to an agent, charters cite decisions instead of restating them, harness docs
+// cite only scripts that exist (charter-lint.mjs), and every backlog Status
+// starts with a listed value (BL-2277). Runs in CI
 // (.github/workflows/agents-check.yml).
 //
 //   node scripts/agents/check.mjs
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { checkRank } from "./rank-check.mjs";
-import { ROOT, loadRoster, ownerMap, externalOwners, parseBacklog, readText } from "./lib.mjs";
+import { ROOT, loadRoster, ownerMap, externalOwners, parseBacklog, readText, STATUS_VALUES, eligibility } from "./lib.mjs";
 import { lintCharters, missingScriptCitations } from "./charter-lint.mjs";
 
 const CLAUDE_MODELS = new Set(["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-4-5-20251001"]);
 const OPENCODE_MODEL = /^openrouter\/[a-z0-9~-]+\/[a-z0-9.:-]+$/;
 const KINDS = new Set(["worker", "reviewer", "planner", "digest", "steward"]);
+
+// Backlog rows on develop whose Status starts with a word outside STATUS_VALUES (lib.mjs), when
+// BL-2277 made that an error. Each maps to the status the row should become. Only the backlog
+// owner edits those rows, so they warn here instead of failing. Delete an entry once the backlog
+// owner fixes its row: check() then warns "baseline entry no longer needed" until you do. Never
+// add an id: a new row with an unlisted status is fixed in its own PR.
+export const STATUS_BASELINE = new Map([
+  ["BL-348", '"partly done" (app part done in #165; the website, PR #144, is left), or "done" once PR #144 is merged'],
+  ["BL-2177", '"blocked (BL-2216)"'],
+]);
+
+/**
+ * Every backlog Status must start with a listed value (BL-2277). The dispatcher, brief and rank
+ * check compare single words such as "ready" and "blocked"; an unlisted word ("decided", "next",
+ * "in review") matches none of them, so the dispatcher silently skips the row as not ready.
+ * The dispatcher reads `task.status`, the text up to the first space or "(" (lib.mjs), so a listed
+ * value with punctuation glued to it ("ready, once X", "done;", "blocked:", "done/x", a zero-width
+ * space) reads as "ready," or "done;" and matches nothing either: that fails too, and the message
+ * says what to write (hint). For "partly done" the dispatcher reads "partly", its first word, which
+ * is right. Every field copied from the backlog into a message goes through echo(): printable ASCII,
+ * at most ECHO_MAX characters.
+ */
+export function checkStatuses(tasks, baseline = STATUS_BASELINE) {
+  const errors = [];
+  const warnings = [];
+  const ids = new Set();
+  for (const t of tasks) {
+    ids.add(t.id);
+    if (t.statusText === undefined) continue; // no Status line at all: not this check's concern
+    const where = `backlog ${t.id} (docs/BACKLOG.md line ${t.line})`;
+    const fix = baseline.get(t.id);
+    if (t.statusValue) {
+      const first = t.statusValue.split(" ")[0];
+      if (t.status === first) {
+        if (fix) warnings.push(`${where}: baseline entry no longer needed, its status "${t.statusValue}" is listed; delete ${t.id} from STATUS_BASELINE in scripts/agents/check.mjs`);
+        continue;
+      }
+      const msg = `Status "${echo(t.statusText)}" reads as "${echo(t.status, WORD_MAX)}" to the dispatcher, ${CONSEQUENCE[first] ?? `which does not read it as "${t.statusValue}"`}; ${hint(t.statusText, t.statusValue)}`;
+      if (fix) warnings.push(`${where}: ${msg} (baselined, BL-2277); the backlog owner changes it to ${fix}`);
+      else errors.push(`${where}: ${msg}`);
+      continue;
+    }
+    // Up to three words before any parenthesis or punctuation: "decided", "next", "in review".
+    // Escaped before it is lower-cased, so a lookalike such as the Kelvin sign in "bloc\u212aed"
+    // shows as its escape, not as the ASCII letter toLowerCase turns it into.
+    const raw = t.statusText.match(/^[^(,.;:]*/)[0].trim().split(/\s+/).slice(0, 3).join(" ");
+    const word = echo(raw, WORD_MAX).toLowerCase() || "(empty)";
+    if (fix) warnings.push(`${where}: status "${word}" is not a listed status value (baselined, BL-2277); the backlog owner changes it to ${fix}`);
+    else errors.push(`${where}: status "${word}" is not a listed status value; start the Status line with one of: ${STATUS_VALUES.join(", ")} (docs/BACKLOG.md header, ADR 0011)`);
+  }
+  for (const id of baseline.keys()) {
+    if (!ids.has(id)) warnings.push(`backlog ${id}: baseline entry no longer needed, the row is not in docs/BACKLOG.md; delete it from STATUS_BASELINE in scripts/agents/check.mjs`);
+  }
+  return { errors, warnings };
+}
+
+// What a listed value the dispatcher misreads costs (checkStatuses).
+const CONSEQUENCE = {
+  ready: "which skips it",
+  blocked: "which skips it even once its blockers are done",
+  done: "which does not count it done, so rows that depend on it stay blocked",
+};
+
+// What the dispatcher does with each listed value, asked of lib.mjs eligibility() itself rather
+// than restated here: RUNS holds the values it ever starts (a row with that status, no blockers
+// and no open dependencies is eligible), COUNTS_DONE the values that satisfy a dependent's
+// "Depends on". Today these are { ready, blocked } and { done }; lib.test.mjs pins that.
+const asTask = (value, extra = {}) => ({ id: "BL-0", mode: "agent", status: value.split(" ")[0], blockers: [], dependsOn: [], ...extra });
+export const RUNS = new Set(STATUS_VALUES.filter((v) => eligibility(asTask(v), new Map()).ok));
+export const COUNTS_DONE = new Set(STATUS_VALUES.filter((v) => eligibility(asTask("ready", { dependsOn: ["BL-1"] }), new Map([["BL-1", asTask(v)]])).ok));
+
+// Trailing text that means nothing: separators, whitespace, markdown markup and invisible
+// characters (controls, zero-width and bidi marks, variation selectors). Only a value followed by
+// nothing else gets the exact rewrite; "ready?", "done!" or a cross mark after "done" do not.
+const NOISE = String.raw`[\s,;:./\-*_` + "`" + String.raw`~\p{Cc}\p{Default_Ignorable_Code_Point}]`;
+const ONLY_NOISE = new RegExp(`^${NOISE}*$`, "u");
+const NOISE_START = new RegExp(`^${NOISE}+`, "u");
+const NOISE_CHAR = new RegExp(`^${NOISE}$`, "u");
+const BLOCKED_HINT = 'write "blocked (BL-n)" with the ids of the rows it waits on';
+
+/**
+ * `s` without noise at either end, in time linear in its length. A regex such as /N+$/ is retried
+ * at every position of a long run of noise that ends in something else, which is quadratic, so the
+ * trailing run is found by stepping back one code point at a time instead.
+ */
+function trimNoise(s) {
+  const start = s.match(NOISE_START);
+  let str = start ? s.slice(start[0].length) : s;
+  let end = str.length;
+  while (end > 0) {
+    const low = str.charCodeAt(end - 1);
+    const width = end > 1 && low >= 0xdc00 && low <= 0xdfff && str.charCodeAt(end - 2) >= 0xd800 && str.charCodeAt(end - 2) <= 0xdbff ? 2 : 1;
+    if (!NOISE_CHAR.test(str.slice(end - width, end))) break;
+    end -= width;
+  }
+  return str.slice(0, end);
+}
+
+/**
+ * What to write instead of a misread listed value. Agents apply a "write ..." hint as written, so
+ * no option may make the row run earlier, or count as done, than the value its author wrote:
+ * - a value the dispatcher never runs (needs-decision, in-review, deferred, ...): that value, with
+ *   any text after it moved into a parenthesis, which the dispatcher ignores for such a value;
+ * - "ready": "ready" if it is ready now, "blocked (BL-n)" naming the rows it waits on, or
+ *   "blocked (<rest>)", which runs once the rows it names are done and never if it names
+ *   anything else (a decision, a person);
+ * - "done": "done" if it is finished now, or "in-review (<rest>)" if it waits on a merge or
+ *   review; never "blocked", which would run a finished row again once its blockers are done;
+ * - "blocked": always "blocked (BL-n)", since a bare "blocked" has no blockers and runs at once,
+ *   and with text after it also "blocked (<rest>)", as for "ready".
+ * The dispatcher reads "partly" for "partly done", so that value never reaches here.
+ */
+function hint(statusText, value) {
+  const m = statusText.match(new RegExp(`^\\s*${value.replace(/ /g, "\\s+")}`, "i"));
+  const rest = statusText.slice(m ? m[0].length : 0);
+  if (ONLY_NOISE.test(rest)) return value === "blocked" ? BLOCKED_HINT : `write "${value}"`;
+  const core = trimNoise(rest);
+  // "done, (PR #9)" becomes "in-review (PR #9)", not "in-review ((PR #9))". Both tests are linear.
+  const inner = /^\([^()]*\)$/.test(core) && /\S/.test(core.slice(1, -1)) ? core.slice(1, -1).trim() : core;
+  const shown = echo(inner, REST_MAX);
+  // "blocked (<rest>)" runs once the rows it names are done, or never if it names anything else.
+  // Offered only when the rest has no parenthesis: a ")" in it would close the dispatcher's
+  // parenthesis early, so "BL-100) then BL-200" would run once BL-100 alone is done.
+  const asBlocked = /[()]/.test(inner) ? "" : `"blocked (${shown})" if that says what it waits on`;
+  if (value === "blocked") return asBlocked ? `${BLOCKED_HINT}, or ${asBlocked}` : BLOCKED_HINT;
+  if (value === "ready") return asBlocked
+    ? `write "ready" if it is ready now, "blocked (BL-n)" with the ids of the rows it waits on, or ${asBlocked}`
+    : `write "ready" if it is ready now, or "blocked (BL-n)" with the ids of the rows it waits on`;
+  if (value === "done") return `write "done" if the row is finished now, or "in-review (${shown})" if it waits on a merge or review`;
+  if (!RUNS.has(value) && !COUNTS_DONE.has(value)) return `write "${value} (${shown})"`;
+  // A value the dispatcher runs or counts done that no case above names: offer only the author's own.
+  return `write "${value}" if the row really is ${value} now`;
+}
+
+// Longest backlog text a message echoes (echo), the shorter cap for a word the message names
+// (what the dispatcher reads, or an unlisted status's first words), a few characters on any real
+// row, and the cap for the text a hint moves into a parenthesis.
+const ECHO_MAX = 120;
+const WORD_MAX = 40;
+const REST_MAX = 80;
+
+/**
+ * Backlog text as a message shows it: printable ASCII only (visible), cut to `max` with "...".
+ * The cut is made between whole escapes, never inside one such as "\u2069" or "\u0022".
+ */
+function echo(s, max = ECHO_MAX) {
+  const str = String(s);
+  const whole = visible(str.slice(0, max + 1)); // bounded work on a huge line
+  if (whole.length <= max && str.length <= max) return whole;
+  let out = "";
+  for (const c of str.slice(0, max)) {
+    const part = visible(c);
+    if (out.length + part.length > max - 3) break;
+    out += part;
+  }
+  return `${out}...`;
+}
+
+/**
+ * Shows characters outside printable ASCII, such as a zero-width space, and every double quote
+ * and backslash as \u escapes (a quote as \u0022), so the only double quotes in a message are
+ * its own. Backlog text then cannot close the quotes a message puts around it and forge an option
+ * such as `"blocked (BL-1)"`, even for a reader that splits on quotes without decoding escapes,
+ * nor pass a typed "\u202e" off as an escape.
+ */
+function visible(s) {
+  return s.replace(/["\\]|[^\x20-\x7e]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
+}
 
 export function check(root = ROOT) {
   const errors = [];
@@ -89,6 +258,10 @@ export function check(root = ROOT) {
     for (const o of t.owners ?? []) if (o !== "founder" && !owners.has(o) && !external.has(o)) unknown.add(o);
   }
   for (const o of unknown) warnings.push(`backlog owner "${o}" maps to no agent; add it to an agent's backlog_owner_names`);
+
+  const statuses = checkStatuses(tasks);
+  errors.push(...statuses.errors);
+  warnings.push(...statuses.warnings);
 
   // Charters point at docs/DECISIONS.md; they never restate prices, dates or decision text.
   const lint = lintCharters(root);

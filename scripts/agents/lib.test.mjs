@@ -386,3 +386,412 @@ test("taken ids read four digits and never cut BL-1000 down to BL-100", () => {
   assert.equal(taken.has("BL-100"), false);
   assert.equal(takenIds([{ head: { ref: "x/bl-12345-y" }, title: "" }]).size, 0);
 });
+
+// ---------- BL-2277: the backlog Status vocabulary ----------
+
+// Namespace imports, so the tests below fail by assertion (not by a missing export) on code
+// that has no vocabulary check.
+import * as libNs from "./lib.mjs";
+import * as checkNs from "./check.mjs";
+
+/** A minimal consistent repo whose docs/BACKLOG.md is `backlog`; returns check()'s result. */
+function checkWithBacklog(backlog) {
+  const dir = mkdtempSync(join(tmpdir(), "status-"));
+  const roster = {
+    founder: "f", limits: { max_runs_per_day_total: 5, max_parallel: 1 }, engines: { opencode: { default_model: "openrouter/a/b", default_budget_usd: 1 } },
+    defaults: { max_turns: 1, timeout_minutes: 1, daily_runs: 1, wip_limit: 1, engine: "opencode" }, departments: { quality: "000000" },
+    agents: [{ handle: "qa", title: "QA", department: "quality", kind: "worker", backlog_owner_names: ["qa"] }],
+  };
+  const write = (p, t) => { mkdirSync(join(dir, p, ".."), { recursive: true }); writeFileSync(join(dir, p), t); };
+  write("agents/roster.json", JSON.stringify(roster));
+  write(".claude/agents/qa.md", "---\nname: qa\ndescription: d\nmodel: inherit\n---\nYou read first: docs/DECISIONS.md\n");
+  write("agents/qa/MEMORY.md", "# m\n");
+  write("docs/BACKLOG.md", backlog);
+  return check(dir);
+}
+
+const row = (id, status) => `#### ${id} Asha's row\n- Status: ${status}. Mode: agent. Owner: qa. Size: S.\n`;
+const statusErrors = (res) => res.errors.filter((e) => /^backlog BL-\d{3,4}\b/.test(e));
+const statusWarnings = (res) => res.warnings.filter((w) => /^backlog BL-\d{3,4}\b/.test(w));
+
+test("BL-2277: a Status that starts outside the vocabulary fails the check (\"in review\" is not listed, in-review is)", () => {
+  assert.ok(!libNs.STATUS_VALUES?.includes("in review") && libNs.STATUS_VALUES?.includes("in-review"), "the list has in-review, not in review");
+  const res = checkWithBacklog(["## M1", row("BL-901", "ready"), row("BL-902", "in review (PR #9)"), row("BL-903", "someday")].join("\n"));
+  const errs = statusErrors(res);
+  assert.equal(errs.length, 2, errs.join("\n"));
+  assert.match(errs[0], /^backlog BL-902 .*status "in review" is not a listed status value.*in-review/);
+  assert.match(errs[1], /^backlog BL-903 .*status "someday"/);
+  assert.deepEqual(res.errors, errs, "nothing else in the fixture repo fails");
+});
+
+test("BL-2277: every listed Status value passes, as written in the BACKLOG.md header and followed by a space or a parenthesis", () => {
+  // The header's "Status values:" line is the source; ADR 0011's five values are a subset of it.
+  const header = readFileSync(join(ROOT, "docs", "BACKLOG.md"), "utf8").split("\n").find((l) => l.startsWith("Status values:"));
+  // Each "; "-separated clause defines one value, the first backticked term in it ("`partly done (<what remains>)`").
+  const listed = header.replace(/^Status values:/, "").split(";").map((c) => c.match(/`([^`]+)`/)[1].replace(/\s*\(.*$/, ""));
+  assert.deepEqual(libNs.STATUS_VALUES ? [...libNs.STATUS_VALUES] : undefined, listed);
+  for (const v of ["ready", "blocked", "needs-decision", "in-review", "done"]) assert.ok(listed.includes(v), `ADR 0011 value ${v}`);
+
+  const rows = ["## M1"];
+  let n = 900;
+  for (const v of listed) {
+    // Punctuation glued to the value ("ready, and more") fails instead: see the first-word test below.
+    for (const s of [v, `${v} (BL-001)`, `${v} and more`, v[0].toUpperCase() + v.slice(1)]) rows.push(row(`BL-${n++}`, s));
+  }
+  rows.push(row(`BL-${n++}`, "blocked (BL-1)"), row(`BL-${n++}`, "partly done (PR #1 merged; left: the website)"), row(`BL-${n++}`, "partly  done (two spaces)"));
+  const good = checkWithBacklog(rows.join("\n"));
+  assert.deepEqual(statusErrors(good), []);
+  // The only status warnings are the baseline's own (its two rows are not in this fixture).
+  assert.deepEqual(statusWarnings(good).filter((x) => !/the row is not in docs\/BACKLOG\.md/.test(x)), []);
+  assert.equal(parseBacklog(row("BL-900", "partly done (x)"))[0].statusValue, "partly done");
+
+  // Near misses: a first word that merely starts like a value, or the space spelling of a hyphenated one.
+  const near = ["partly (half)", "done-ish", "readyx", "in progress", "needs founder", "decided (x)", "next, and blocked"];
+  const bad = checkWithBacklog(["## M1", ...near.map((s, i) => row(`BL-${950 + i}`, s))].join("\n"));
+  assert.equal(statusErrors(bad).length, near.length, statusErrors(bad).join("\n"));
+});
+
+test("BL-2277: a baselined row with an unlisted Status warns, names its word and the fix, and does not fail", () => {
+  assert.deepEqual(checkNs.STATUS_BASELINE ? [...checkNs.STATUS_BASELINE.keys()] : undefined, ["BL-348", "BL-2177"], "the baseline holds only these two ids");
+  const res = checkWithBacklog(["## M1", row("BL-348", "decided (founder, FT-04 item 7)"), row("BL-2177", "next, and blocked only on BL-2216")].join("\n"));
+  assert.deepEqual(statusErrors(res), []);
+  const w = statusWarnings(res);
+  assert.equal(w.length, 2, w.join("\n"));
+  assert.match(w[0], /^backlog BL-348 .*status "decided" .*"partly done".*"done"/);
+  assert.match(w[1], /^backlog BL-2177 .*status "next" .*"blocked \(BL-2216\)"/);
+
+  const odd = checkWithBacklog(["## M1", row("BL-348", "someday"), row("BL-2177", "next")].join("\n"));
+  assert.deepEqual(statusErrors(odd), [], "any unlisted word on a baselined id warns");
+  assert.match(statusWarnings(odd)[0], /BL-348 .*status "someday"/);
+
+  // Once the backlog owner fixes a row, the entry itself warns, so the baseline cannot outlive the fix.
+  const fixed = checkWithBacklog(["## M1", row("BL-348", "partly done (the website)"), row("BL-2177", "blocked (BL-2216)")].join("\n"));
+  assert.deepEqual(statusErrors(fixed), []);
+  assert.deepEqual(statusWarnings(fixed).map((x) => x.match(/^backlog (BL-\d+)/)[1]), ["BL-348", "BL-2177"]);
+  for (const x of statusWarnings(fixed)) assert.match(x, /baseline entry no longer needed/);
+  const gone = checkWithBacklog(["## M1", row("BL-901", "ready")].join("\n"));
+  assert.equal(gone.warnings.filter((x) => /baseline entry no longer needed, the row is not in/.test(x)).length, 2);
+});
+
+test("BL-2277: the develop backlog passes the check with exactly the two baselined status warnings", () => {
+  const res = check(ROOT);
+  assert.deepEqual(res.errors, []);
+  const w = statusWarnings(res);
+  assert.equal(w.length, 2, w.join("\n"));
+  // Pinned to the rows as they are: while a row keeps its unlisted word the warning names it; once
+  // the backlog owner fixes it (a BACKLOG.md-only PR), the warning says to delete the entry.
+  const byId = new Map(parseBacklog(readFileSync(join(ROOT, "docs", "BACKLOG.md"), "utf8")).map((t) => [t.id, t]));
+  for (const [id, word] of [["BL-348", "decided"], ["BL-2177", "next"]]) {
+    const mine = w.find((x) => x.startsWith(`backlog ${id} `));
+    assert.ok(mine, `a warning for ${id}`);
+    if (byId.get(id)?.statusValue) assert.match(mine, /baseline entry no longer needed/);
+    else assert.match(mine, new RegExp(`status "${word}" is not a listed status value`));
+  }
+});
+
+// ---------- BL-2277 follow-up: a listed value the dispatcher reads with punctuation glued on ----------
+
+// The dispatcher reads task.status, the Status text up to its first space or "(". Each case pins
+// that value as it was before this check existed, so the check changes nothing the dispatcher reads.
+// The third column is how the message ends. Only a value followed by nothing but separators,
+// markup or invisible characters gets an exact rewrite. With text after it the hint follows what
+// the dispatcher does with the value (lib.mjs eligibility): "ready" gets "ready" or "blocked
+// (BL-n)" or "blocked (<rest>)", never "ready (once X)", which the dispatcher would run now;
+// "done" gets "done" or "in-review (<rest>)", never "blocked", which would run a finished row
+// again; a value it never runs keeps the rest in a parenthesis. "blocked" always gets "blocked
+// (BL-n)", and "blocked (<rest>)" when text follows it: a bare "blocked" has no blockers, so the
+// dispatcher runs it at once.
+const READY_HINT = (rest) => `write "ready" if it is ready now, "blocked (BL-n)" with the ids of the rows it waits on, or "blocked (${rest})" if that says what it waits on`;
+const DONE_HINT = (rest) => `write "done" if the row is finished now, or "in-review (${rest})" if it waits on a merge or review`;
+const BLOCKED_HINT = 'write "blocked (BL-n)" with the ids of the rows it waits on';
+const BLOCKED_REST_HINT = (rest) => `${BLOCKED_HINT}, or "blocked (${rest})" if that says what it waits on`;
+const FIRST_WORD_FAIL = [
+  ["ready, once X", "ready,", READY_HINT("once X")],
+  ["done, merged in #1", "done,", DONE_HINT("merged in #1")],
+  ["done;", "done;", 'write "done"'],
+  ["blocked:", "blocked:", BLOCKED_HINT],
+  ["done/x", "done/x", DONE_HINT("x")],
+  ["done\u200b", "done\u200b", 'write "done"'],
+  ["needs-decision, founder call", "needs-decision,", 'write "needs-decision (founder call)"'],
+  ["in-review: (PR #9)", "in-review:", 'write "in-review (PR #9)"'],
+  ["blocked: legal sign-off", "blocked:", BLOCKED_REST_HINT("legal sign-off")],
+];
+const FIRST_WORD_PASS = [
+  ["ready (after BL-1)", "ready"],
+  ["done", "done"],
+  ["partly done (x)", "partly"],
+  ["Partly done", "partly"],
+  ["partly done, website left", "partly"],
+  ["blocked (BL-2)", "blocked"],
+  ["needs-founder", "needs-founder"],
+  ["done(x)", "done"],
+];
+
+test("BL-2277: a listed Status value with punctuation glued on fails, naming what the dispatcher reads and what to write", () => {
+  const rows = FIRST_WORD_FAIL.map(([s], i) => row(`BL-${960 + i}`, s));
+  const tasks = parseBacklog(["## M1", ...rows].join("\n"));
+  // What the dispatcher reads is unchanged: the glued punctuation stays in task.status.
+  assert.deepEqual(tasks.map((t) => t.status), FIRST_WORD_FAIL.map(([, read]) => read));
+  // statusValue still names the listed value, which is why the vocabulary check alone let these through.
+  assert.deepEqual(tasks.map((t) => t.statusValue), ["ready", "done", "done", "blocked", "done", "done", "needs-decision", "in-review", "blocked"]);
+  const byId = new Map(tasks.map((t) => [t.id, t]));
+  assert.equal(eligibility(byId.get("BL-960"), byId).ok, false, "the dispatcher skips \"ready, once X\"");
+
+  const errs = statusErrors(checkWithBacklog(["## M1", ...rows].join("\n")));
+  assert.equal(errs.length, FIRST_WORD_FAIL.length, errs.join("\n"));
+  FIRST_WORD_FAIL.forEach(([, , fix], i) => {
+    assert.match(errs[i], new RegExp(`^backlog BL-${960 + i} \\(docs/BACKLOG\\.md line \\d+\\): Status ".*" reads as ".*" to the dispatcher, `));
+    assert.ok(errs[i].endsWith(`; ${fix}`), errs[i]);
+    assert.ok(/^[\x20-\x7e]*$/.test(errs[i]), `printable ASCII only: ${JSON.stringify(errs[i])}`);
+  });
+  assert.equal(errs[0], `backlog BL-960 (docs/BACKLOG.md line ${byId.get("BL-960").line}): Status "ready, once X" reads as "ready," to the dispatcher, which skips it; ${READY_HINT("once X")}`);
+  assert.match(errs[1], /reads as "done," to the dispatcher, which does not count it done, so rows that depend on it stay blocked/);
+  assert.match(errs[5], /Status "done\\u200b" reads as "done\\u200b"/);
+});
+
+test("BL-2277: a listed Status value the dispatcher reads as written passes, multi-word values included", () => {
+  const rows = FIRST_WORD_PASS.map(([s], i) => row(`BL-${970 + i}`, s));
+  const tasks = parseBacklog(["## M1", ...rows].join("\n"));
+  assert.deepEqual(tasks.map((t) => t.status), FIRST_WORD_PASS.map(([, read]) => read));
+  const res = checkWithBacklog(["## M1", ...rows].join("\n"));
+  assert.deepEqual(statusErrors(res), []);
+  assert.deepEqual(statusWarnings(res).filter((x) => !/the row is not in docs\/BACKLOG\.md/.test(x)), []);
+});
+
+test("BL-2277: a baselined row the dispatcher misreads warns instead of failing, and its entry is not reported as no longer needed", () => {
+  const res = checkWithBacklog(["## M1", row("BL-348", "partly done (x)"), row("BL-2177", "blocked: BL-2216")].join("\n"));
+  assert.deepEqual(statusErrors(res), []);
+  const w = statusWarnings(res);
+  assert.match(w[0], /^backlog BL-348 .*baseline entry no longer needed/);
+  assert.match(w[1], /^backlog BL-2177 .*reads as "blocked:" to the dispatcher.*write "blocked \(BL-n\)" with the ids of the rows it waits on, or "blocked \(BL-2216\)" if that says what it waits on \(baselined, BL-2277\); the backlog owner changes it to "blocked \(BL-2216\)"$/);
+  assert.doesNotMatch(w[1], /no longer needed/);
+});
+
+test("BL-2277: on the develop backlog every row the dispatcher reads is unchanged and none misreads a listed value", () => {
+  const tasks = parseBacklog(readFileSync(join(ROOT, "docs", "BACKLOG.md"), "utf8"));
+  for (const t of tasks) {
+    if (t.statusText === undefined) continue;
+    // task.status is derived exactly as before: the first space- or "("-delimited token, lower-cased.
+    assert.equal(t.status, t.statusText.split(/[\s(]/)[0].toLowerCase(), t.id);
+    if (t.statusValue) assert.equal(t.status, t.statusValue.split(" ")[0], `${t.id}: ${JSON.stringify(t.statusText)}`);
+  }
+});
+
+test("BL-2277: every listed value with a comma or semicolon glued on fails unless the dispatcher already reads it right, and its hint follows what the dispatcher does with the value", () => {
+  const rows = ["## M1"];
+  const cases = [];
+  let n = 1000;
+  for (const v of libNs.STATUS_VALUES) {
+    for (const [s, rest] of [[`${v},`, ""], [`${v};`, ""], [`${v}, once BL-1 is merged`, "once BL-1 is merged"], [`${v}; waits on the founder`, "waits on the founder"]]) {
+      cases.push({ v, s, rest, id: `BL-${n}` });
+      rows.push(row(`BL-${n++}`, s));
+    }
+  }
+  const errs = statusErrors(checkWithBacklog(rows.join("\n")));
+  const errFor = (id) => errs.find((e) => e.startsWith(`backlog ${id} `));
+  for (const { v, s, rest, id } of cases) {
+    const e = errFor(id);
+    if (v === "partly done") {
+      // The dispatcher reads "partly" for every "partly done ..." row, glued punctuation or not,
+      // which is the first word of the value: these rows are read right and pass.
+      assert.equal(e, undefined, `${JSON.stringify(s)} passes: ${e}`);
+      continue;
+    }
+    assert.ok(e, `${JSON.stringify(s)} fails`);
+    let want;
+    if (v === "blocked") want = rest ? BLOCKED_REST_HINT(rest) : BLOCKED_HINT;
+    else if (!rest) want = `write "${v}"`;
+    else if (v === "ready") want = READY_HINT(rest);
+    else if (v === "done") want = DONE_HINT(rest);
+    else want = `write "${v} (${rest})"`;
+    assert.ok(e.endsWith(`; ${want}`), `${e}\n  wanted ...; ${want}`);
+    // "ready (<rest>)" would run now and "done (<rest>)" would count as done: never offered.
+    assert.ok(!e.includes("ready (once") && !e.includes("ready (waits") && !e.includes("done (once") && !e.includes("done (waits"), e);
+  }
+  assert.equal(errs.length, cases.filter((c) => c.v !== "partly done").length, errs.join("\n"));
+});
+
+// The quoted strings of a "write ..." hint, unescaped, with BL-n replaced by `id`.
+function hintOptions(message, id) {
+  const m = message.match(/^.*?: Status "(?:[^"\\]|\\.)*" reads as "(?:[^"\\]|\\.)*" to the dispatcher, [^;"]*(?:"[^"]*")?[^;"]*; (write .*)$/);
+  assert.ok(m, `a status message with a hint: ${message}`);
+  return [...m[1].matchAll(/"((?:[^"\\]|\\.)*)"/g)].map(([, q]) => q
+    .replace(/\\u([0-9a-f]{4})|\\(["\\])/g, (_, hex, ch) => (hex ? String.fromCharCode(parseInt(hex, 16)) : ch))
+    .replaceAll("BL-n", id));
+}
+
+test("BL-2277: no hint option makes a row run when its author's value never runs, or count as done unless the author wrote done (lib.mjs eligibility)", () => {
+  // What the dispatcher does with each value, as check.mjs asks eligibility(): if lib.mjs changes,
+  // this fails first, so the hints are revisited with it.
+  assert.deepEqual([...checkNs.RUNS], ["ready", "blocked"]);
+  assert.deepEqual([...checkNs.COUNTS_DONE], ["done"]);
+  const runs = (v) => v === "ready" || v === "blocked";
+  const misreads = (v) => [`${v}, once BL-100 lands`, `${v}; BL-100`, `${v}: waits on BL-100`, `${v}/BL-100`, `${v}?`, `${v}!`, `${v}\u2717`, `${v},`, `${v}\u200b`, `${v}, (BL-100)`];
+  let checked = 0;
+  for (const v of libNs.STATUS_VALUES) {
+    for (const s of misreads(v)) {
+      const errs = statusErrors(checkWithBacklog(["## M1", row("BL-500", s)].join("\n")));
+      if (v === "partly done") { assert.deepEqual(errs, [], s); continue; } // read as "partly": passes
+      assert.equal(errs.length, 1, `${JSON.stringify(s)}: ${errs.join("\n")}`);
+      const options = hintOptions(errs[0], "BL-100");
+      assert.ok(options.length >= 1, errs[0]);
+      // A bare "blocked" has no blockers, so the dispatcher runs it at once: never offered.
+      assert.ok(!options.includes("blocked"), errs[0]);
+      for (const option of options) {
+        for (const depDone of [false, true]) {
+          const backlog = [
+            "## M1",
+            `#### BL-100 The row it waits on\n- Status: ${depDone ? "done" : "ready"}. Mode: agent. Owner: qa. Size: S.\n`,
+            row("BL-500", option),
+            "#### BL-600 A row that depends on it\n- Status: ready. Mode: agent. Owner: qa. Depends on: BL-500. Size: S.\n",
+          ].join("\n");
+          const byId = new Map(parseBacklog(backlog).map((t) => [t.id, t]));
+          const what = `${JSON.stringify(s)} -> ${JSON.stringify(option)} with BL-100 ${depDone ? "done" : "not done"}`;
+          if (!runs(v)) assert.equal(eligibility(byId.get("BL-500"), byId).ok, false, `${what} runs a row its author's ${v} never runs`);
+          if (v !== "done") assert.equal(eligibility(byId.get("BL-600"), byId).ok, false, `${what} counts as done for a dependent`);
+          // An option that names the row it waits on never runs before that row is done.
+          if (option.includes("BL-100") && !depDone) assert.equal(eligibility(byId.get("BL-500"), byId).ok, false, what);
+          checked++;
+        }
+      }
+    }
+  }
+  assert.ok(checked > 150, `${checked} options checked`);
+});
+
+test("BL-2277: only separators, whitespace, markup or invisible characters after a value get the exact rewrite", () => {
+  const exact = ["done;", "done:", "done.", "done/", "done,-", "done**", "done,_", "done`", "done~", "done,\u200b", "done\u2060", "done\ufe0f", "done\u00ad", "ready, ;"];
+  const not = [["ready?", READY_HINT("?")], ["blocked?", BLOCKED_REST_HINT("?")], ["done?", DONE_HINT("?")], ["done!", DONE_HINT("!")], ["done\u2717", DONE_HINT("\\u2717")], ["done\u2714\ufe0f", DONE_HINT("\\u2714")], ["deferred?", 'write "deferred (?)"']];
+  const rows = ["## M1", ...exact.map((s, i) => row(`BL-${700 + i}`, s)), ...not.map(([s], i) => row(`BL-${750 + i}`, s))];
+  const errs = statusErrors(checkWithBacklog(rows.join("\n")));
+  assert.equal(errs.length, exact.length + not.length, errs.join("\n"));
+  exact.forEach((s, i) => assert.ok(errs[i].endsWith(`; write "${s.slice(0, s.startsWith("ready") ? 5 : 4)}"`), errs[i]));
+  not.forEach(([, want], i) => assert.ok(errs[exact.length + i].endsWith(`; ${want}`), errs[exact.length + i]));
+});
+
+test("BL-2277: a status message echoes at most about 120 characters of a huge Status line, marked as cut", () => {
+  const huge = "x".repeat(200 * 1024);
+  const rows = ["## M1", row("BL-990", `ready,${huge}`), row("BL-991", `ready, once ${huge}`), row("BL-992", huge), row("BL-993", `someday ${huge}`), row("BL-994", `done, once ${huge}`), row("BL-995", `needs-decision, ${huge}`)];
+  const errs = statusErrors(checkWithBacklog(rows.join("\n")));
+  assert.equal(errs.length, 6, errs.map((e) => e.slice(0, 200)).join("\n"));
+  assert.match(errs[4], /or "in-review \(once x+\.\.\.\)" if it waits on a merge or review$/);
+  assert.match(errs[5], /; write "needs-decision \(x+\.\.\.\)"$/);
+  for (const e of errs) {
+    assert.ok(e.length < 500, `${e.length} characters: ${e.slice(0, 200)}`);
+    assert.match(e, /x\.\.\."/, "a cut field ends in three dots");
+    assert.ok(/^[\x20-\x7e]*$/.test(e), e.slice(0, 200));
+  }
+});
+
+test("BL-2277: a hint on a 2 MB Status line takes linear time, so one backlog row cannot stall the check", { timeout: 30000 }, () => {
+  const lines = (big) => [
+    `deferred, x${" ".repeat(big)}y`,
+    `deferred, (${"a".repeat(big)}`,
+    `done, x${",".repeat(big)}y`,
+    `ready, x${"\u200b".repeat(big)}y`,
+    `blocked, (${" ".repeat(big)}x`,
+  ];
+  // 128 KB first: quadratic code fails there in seconds instead of hanging the run on 2 MB.
+  [...lines(128 * 1024), ...lines(2 * 1024 * 1024)].forEach((s, i) => {
+    const started = performance.now();
+    const errs = statusErrors(checkWithBacklog(["## M1", row(`BL-${1900 + i}`, s)].join("\n")));
+    const ms = performance.now() - started;
+    assert.equal(errs.length, 1, `${i}: ${errs.length} errors`);
+    assert.ok(errs[0].length < 500 && /^[\x20-\x7e]*$/.test(errs[0]), errs[0].slice(0, 200));
+    // Quadratic matching took about 2.6 s at 64 KB and tens of minutes at 2 MB; linear takes well under a second.
+    assert.ok(ms < 2000, `line ${i} took ${Math.round(ms)} ms`);
+  });
+});
+
+test("BL-2277: a status message shows control and bidi characters only as printable ASCII escapes", () => {
+  const nasty = "\u001b[31m\u202eevil\u2069";
+  const rows = ["## M1", row("BL-994", `done,${nasty}`), row("BL-995", `done, ${nasty}`), row("BL-996", `${nasty}decided`), row("BL-997", `decided ${nasty}`)];
+  const errs = statusErrors(checkWithBacklog(rows.join("\n")));
+  assert.equal(errs.length, 4, errs.join("\n"));
+  for (const e of errs) {
+    assert.ok(/^[\x20-\x7e]*$/.test(e), `printable ASCII only: ${JSON.stringify(e)}`);
+    assert.ok(e.includes("\\u202e") || e.includes("\\u001b"), `the escapes are visible: ${e}`);
+  }
+  assert.match(errs[0], /Status "done,\\u001b\[31m\\u202eevil\\u2069" reads as "done,\\u001b\[31m\\u202eevil\\u2069"/);
+  assert.match(errs[2], /status "\\u001b\[31m\\u202eevil\\u2069decided" is not a listed status value/);
+});
+
+test("BL-2277: a status message escapes quotes and backslashes, so backlog text cannot forge a hint or an escape", () => {
+  const rows = ["## M1", row("BL-980", 'done, write "done"'), row("BL-981", "done, \\u202e"), row("BL-982", 'needs-decision, say "ready" \\ok')];
+  const errs = statusErrors(checkWithBacklog(rows.join("\n")));
+  assert.equal(errs.length, 3, errs.join("\n"));
+  // Every double quote the backlog text brought is escaped: the only bare quotes are the message's own.
+  for (const e of errs) assert.ok(/^[\x20-\x7e]*$/.test(e), e);
+  assert.ok(errs[0].includes('Status "done, write \\u0022done\\u0022" reads as "done,"'), errs[0]);
+  assert.deepEqual(hintOptions(errs[0], "BL-100"), ["done", 'in-review (write "done")']);
+  // A typed backslash-u shows as \u005cu202e; a real U+202E shows as \u202e.
+  assert.ok(errs[1].includes('Status "done, \\u005cu202e"'), errs[1]);
+  assert.deepEqual(hintOptions(errs[1], "BL-100"), ["done", "in-review (\\u202e)"]);
+  assert.deepEqual(hintOptions(errs[2], "BL-100"), ['needs-decision (say "ready" \\ok)']);
+});
+
+test("BL-2277: backlog quotes cannot forge a hint option, even for a reader that splits on every quote without decoding", () => {
+  const forged = [
+    'deferred; x" if it stays deferred, or "blocked (BL-100.',
+    'done, x" if finished, or "ready',
+    'needs-decision, a\\" or "ready',
+    'ready, x" or "done',
+  ];
+  const errs = statusErrors(checkWithBacklog(["## M1", ...forged.map((s, i) => row(`BL-${1950 + i}`, s))].join("\n")));
+  assert.equal(errs.length, forged.length, errs.join("\n"));
+  for (const e of errs) {
+    const hintPart = e.slice(e.lastIndexOf("; write ") + 2);
+    // Naive reading: every other piece between bare double quotes is an option.
+    const naive = hintPart.split('"').filter((_, i) => i % 2 === 1);
+    assert.deepEqual(naive, hintOptions(e, "BL-n").map((o) => o.replace(/["\\]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`)), e);
+  }
+  assert.ok(!errs[0].includes('"blocked (BL-100)"'), errs[0]);
+});
+
+test("BL-2277: \"blocked (<rest>)\" is not offered when the rest has a parenthesis, which would close the dispatcher's early", () => {
+  const rows = ["## M1", row("BL-1960", "ready, BL-100) then BL-200"), row("BL-1961", "blocked, BL-100) then BL-200"), row("BL-1962", "blocked, (BL-100)")];
+  const errs = statusErrors(checkWithBacklog(rows.join("\n")));
+  assert.equal(errs.length, 3, errs.join("\n"));
+  assert.ok(errs[0].endsWith('; write "ready" if it is ready now, or "blocked (BL-n)" with the ids of the rows it waits on'), errs[0]);
+  assert.ok(errs[1].endsWith(`; ${BLOCKED_HINT}`), errs[1]);
+  // An outer parenthesis is dropped first, so "(BL-100)" still gets "blocked (BL-100)".
+  assert.ok(errs[2].endsWith(`; ${BLOCKED_REST_HINT("BL-100")}`), errs[2]);
+});
+
+test("BL-2277: a cut echo never ends inside an escape (\\u2069 or \\u0022)", () => {
+  // Whole escapes and printable characters other than a quote or backslash, then maybe "...".
+  const WHOLE = /^(?:[\x20\x21\x23-\x5b\x5d-\x7e]|\\u[0-9a-f]{4})*$/;
+  let cutInside = { bidi: 0, quote: 0 };
+  // "done," then k x's, then the character to escape, then more x's: one row per k, so the
+  // 120-character Status echo and the 40-character "reads as" echo both have their cut land at
+  // every offset of the escape. A plain slice would leave "\\u20..." or "\\..." here.
+  for (const [kind, ch] of [["bidi", "\u2069"], ["quote", '"']]) {
+    for (let k = 25; k <= 120; k++) {
+      const text = `done,${"x".repeat(k)}${ch}${"x".repeat(200)}`;
+      const [e] = statusErrors(checkWithBacklog(["## M1", row("BL-501", text)].join("\n")));
+      const m = e.match(/Status "((?:[^"\\]|\\.)*)" reads as "((?:[^"\\]|\\.)*)" to the dispatcher/);
+      assert.ok(m, e);
+      for (const [field, max] of [[m[1], 120], [m[2], 40]]) {
+        assert.ok(field.endsWith("..."), field);
+        assert.ok(field.length <= max, `${field.length} > ${max}`);
+        assert.match(field.slice(0, -3), WHOLE, `${kind} k=${k}: ${field}`);
+        const esc = 6; // \u2069 or \u0022
+        const at = 5 + k; // where the escape starts in the escaped text
+        if (at < max - 3 && at + esc > max - 3) {
+          cutInside[kind]++;
+          assert.equal(field, `done,${"x".repeat(k)}...`, `the cut drops the whole escape: ${field}`);
+        }
+      }
+    }
+  }
+  // The cut fell inside each kind of escape in some row, so a plain slice would have failed above.
+  assert.ok(cutInside.bidi >= 2 && cutInside.quote >= 1, JSON.stringify(cutInside));
+});
+
+test("BL-2277: an unlisted status is escaped before it is lower-cased, so a Kelvin sign is not shown as k", () => {
+  const errs = statusErrors(checkWithBacklog(["## M1", row("BL-502", "bloc\u212aed (BL-1)"), row("BL-503", "Decided")].join("\n")));
+  assert.equal(errs.length, 2, errs.join("\n"));
+  assert.match(errs[0], /status "bloc\\u212aed" is not a listed status value/);
+  assert.doesNotMatch(errs[0], /status "blocked"/);
+  assert.match(errs[1], /status "decided" is not a listed status value/);
+});
