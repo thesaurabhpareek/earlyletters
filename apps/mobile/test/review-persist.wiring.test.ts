@@ -73,3 +73,13 @@ describe('[BL-377] Close keeps the words the person changed', () => {
     expect(review).not.toMatch(/onClose=\{\(\) => \{\s*writer\.flush\(\);\s*router\.back\(\);/);
   });
 });
+
+describe('[BL-2374] put-backs and the view are held at Close like words, and the line goes once all is written', () => {
+  it('the writer clears "Not saved yet" when a later write leaves nothing waiting, and does nothing else there', () => {
+    expect(review).toMatch(
+      /reviewWriter\(\(patch\) => \{\s*if \(draftId && persist\.current\.on\) setDraftReview\(draftId, persist\.current\.base, patch\);\s*\}, TYPED_WRITE_DEBOUNCE_MS, undefined, \(\) => setNotSaved\(false\)\),/,
+    );
+    // Put-backs and the view reach the store only through that writer, which Close flushes.
+    expect(review.match(/setDraftReview\(/g)).toHaveLength(1);
+  });
+});

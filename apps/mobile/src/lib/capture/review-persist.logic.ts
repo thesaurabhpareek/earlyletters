@@ -149,16 +149,17 @@ const realTimers: Timers = {
 };
 
 export interface ReviewWriter {
-  /** A fix put back or restored: written at once. */
+  /** A fix put back or restored: written at once, with a put-back or view still waiting from a write that threw. */
   putBack(list: Edit[]): void;
-  /** The view chosen: written at once. */
+  /** The view chosen: written at once, with a put-back or view still waiting from a write that threw. */
   view(view: ReviewView): void;
   /** The person's words changed: written within TYPED_WRITE_DEBOUNCE_MS, however long the editing goes on. */
   text(text: string | null): void;
   /**
-   * Writes typed words still waiting, now, and leaves no timer (leaving the foreground, Done, Close, unmount, Keep).
-   * True when no words wait afterwards (written, refused, or none were waiting); false when the write threw and the
-   * words on screen are not on the draft. Close reads it: words that could not be written keep Review open (BL-377).
+   * Writes everything still waiting, now, and leaves no timer (leaving the foreground, Done, Close, unmount, Keep).
+   * True when nothing waits afterwards (written, refused, or nothing was waiting); false when the write threw and the
+   * person's words, put-backs or view on screen are not on the draft. Close reads it: anything that could not be
+   * written keeps Review open (BL-377, BL-2374).
    */
   flush(): boolean;
   /** Drops typed words still waiting and the timer. review.tsx does not call it today: Keep flushes first, and the letter takes its words from state. */
@@ -166,74 +167,94 @@ export interface ReviewWriter {
 }
 
 /**
- * Review's writer. `write` takes a patch and stores it on the draft with `base` (store.setDraftReview). A failed
- * write never reaches the screen: the words are still on screen and are written again later.
+ * Review's writer. `write` takes a patch and stores it on the draft with `base` (store.setDraftReview), in one
+ * statement. A failed write never reaches the screen: the choices are still on screen and are written again later.
  *
  * Typed words (F06-REQ-036, F04-REQ-011; the same shape as Write's autosave, write-session.logic.ts): the first change
  * after a write arms one timer, later changes do not move it, and when it fires it writes the newest words, not the
  * ones it was armed with. A pause needs no timer of its own: the timer was armed by the first change after the last
  * write, so it is never later than a pause would be. Words a timer already wrote are not written twice.
  *
- * A write that throws (the store failed) leaves the words waiting and disarms the timer: they are written again at the
- * next change, at flush (Done, Close, unmount, leaving the foreground, Keep), and only there. Nothing retries on a
- * timer, so a draft that is gone can never loop. setDraftReview returns false for a refusal (the draft is being
- * recorded or let go, or is gone, or has no base); that is not a failure, so the return value is not looked at: the
- * words stop waiting, as if written, and are not retried (review.tsx's callback returns nothing either).
+ * Put-backs and the view are written at once. A write that throws (the store failed) leaves what it carried waiting,
+ * typed words, put-backs or the view alike (BL-377, BL-2374): a lost put-back would otherwise bring the machine's fix
+ * back over the person's own choice on reopen. What waits is the newest full value of each part (the whole put-back
+ * list, the whole words), so a retry can never double or reorder anything. It is written again at the next change (a
+ * put-back or view change carries a waiting put-back or view; the typed-words timer carries everything), at flush
+ * (Done, Close, unmount, leaving the foreground, Keep), and only there. Nothing retries on a timer of its own, so a
+ * draft that is gone can never loop. setDraftReview returns false for a refusal (the draft is being recorded or let go,
+ * or is gone, or has no base); that is not a failure, so the return value is not looked at: what it carried stops
+ * waiting, as if written, and is not retried (review.tsx's callback returns nothing either).
+ *
+ * `settled` is called once when, after a write threw, a later write leaves nothing waiting: review.tsx takes away its
+ * "Not saved yet" line then, as Write's goes at its next good save. It is never called in ordinary saving.
  */
 export function reviewWriter(
   write: (patch: ReviewPatch) => void,
   delayMs = TYPED_WRITE_DEBOUNCE_MS,
   timers: Timers = realTimers,
+  settled: () => void = () => {},
 ): ReviewWriter {
-  // The newest typed words not yet on the draft, or null when none wait.
-  let waiting: { text: string | null } | null = null;
+  // The newest value of each part not yet on the draft; a part is absent when it does not wait.
+  const waiting: ReviewPatch = {};
+  // A write threw and something has waited since (settled is owed).
+  let failed = false;
   let handle: unknown = null;
   const disarm = () => {
     if (handle !== null) timers.clearTimeout(handle);
     handle = null;
   };
-  // Writes the words that wait, now. They stop waiting once the store has answered, true or false (a refusal is final);
-  // a throw leaves them waiting.
-  const send = () => {
-    if (!waiting) return;
-    try {
-      write({ text: waiting.text });
-    } catch {
-      // Kept on screen and kept waiting; written again with the next change, Done, Close or unmount.
-      return;
+  const nothingWaits = () => Object.keys(waiting).length === 0;
+  // Writes what waits, now, in one patch: everything, or only the put-backs and the view (a put-back or view change
+  // leaves typed words to their own timer). What it carried stops waiting once the store has answered, true or false
+  // (a refusal is final); a throw leaves it waiting.
+  const send = (only: 'all' | 'atOnce') => {
+    const patch: ReviewPatch = only === 'all' ? { ...waiting } : {};
+    if (only === 'atOnce') {
+      if (waiting.putBack !== undefined) patch.putBack = waiting.putBack;
+      if (waiting.view !== undefined) patch.view = waiting.view;
     }
-    waiting = null;
-  };
-  // Put-backs and the view are written at once. Only typed words wait, so a throw here is not retried: the next
-  // put-back or view change writes its own value again.
-  const safe = (patch: ReviewPatch) => {
+    if (Object.keys(patch).length === 0) return;
     try {
       write(patch);
     } catch {
-      // Nothing reaches the screen.
+      // Kept on screen and kept waiting; written again with the next change, Done, Close or unmount.
+      failed = true;
+      return;
+    }
+    // write is synchronous, so nothing newer arrived while it ran: what it carried is what waited.
+    for (const k of Object.keys(patch) as (keyof ReviewPatch)[]) delete waiting[k];
+    if (failed && nothingWaits()) {
+      failed = false;
+      settled();
     }
   };
   const flush = () => {
     disarm();
-    send();
-    return waiting === null;
+    send('all');
+    return nothingWaits();
   };
   return {
-    putBack: (list) => safe({ putBack: list }),
-    view: (view) => safe({ view }),
+    putBack: (list) => {
+      waiting.putBack = list;
+      send('atOnce');
+    },
+    view: (view) => {
+      waiting.view = view;
+      send('atOnce');
+    },
     text: (text) => {
-      waiting = { text };
+      waiting.text = text;
       // Not re-armed by later changes: that would make this a debounce again, and a long burst would write nothing.
       if (handle !== null) return;
       handle = timers.setTimeout(() => {
         handle = null;
-        send(); // the newest words now, not the words this timer was armed with
+        send('all'); // the newest words now, not the words this timer was armed with
       }, delayMs);
     },
     flush,
     cancel: () => {
       disarm();
-      waiting = null;
+      delete waiting.text;
     },
   };
 }

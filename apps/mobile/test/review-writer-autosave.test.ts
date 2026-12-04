@@ -8,6 +8,8 @@
  * callback only stores them). Second defect: a write that threw was dropped by `flush` before it was written, so Done,
  * Close and unmount never retried it; now it stays waiting, with no timer, and is written at the next change or flush.
  * A false return from setDraftReview (the draft is being recorded or let go, or is gone) is a refusal and is not retried.
+ * BL-2374: a put-back or view write that throws waits the same way (a lost put-back would bring the machine's fix back
+ * over the person's choice on reopen), and the writer's `settled` takes "Not saved yet" away once nothing waits.
  *
  * Run with fake timers against the real writer and the real store, through the same call review.tsx makes
  * (setDraftReview). The "kill" is stopping: nothing is called after it, and what the store holds is all that is left.
@@ -16,6 +18,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { finalText } from '@scribe/core';
 import { nodeDb } from './helpers/node-db';
 
 vi.mock('expo-crypto', () => ({ getRandomBytes: (n: number) => new Uint8Array(n).fill(7) }));
@@ -26,7 +29,8 @@ vi.mock('../src/lib/db/repos/open-native', () => ({
 }));
 
 const store = await import('../src/lib/store');
-const { TYPED_WRITE_DEBOUNCE_MS, mountReview, reviewWriter, wordsBase } = await import('../src/lib/capture/review-persist.logic');
+const { cleanSpoken } = await import('../src/lib/transcription-queue/clean');
+const { TYPED_WRITE_DEBOUNCE_MS, mountReview, restoreApplied, reviewWriter, wordsBase } = await import('../src/lib/capture/review-persist.logic');
 
 const now = () => '2026-10-03T09:00:00.000Z';
 let seq = 0;
@@ -50,6 +54,9 @@ const SAID = 'um Asha, you you laughed at the rain today.';
 const BASE = wordsBase(SAID);
 const MORE = ' We stood at the window and Papa said the rain was singing to you, softly, all afternoon long.';
 
+/** Review's own clean of Asha's words (review.tsx: cleanSpoken): the fixes the engine proposes and the verifier accepts. */
+const fixes = () => cleanSpoken(SAID, [], 'en').applied;
+
 /** One call to the callback review.tsx gives the writer: when, what, and what the store said. */
 type Call = { at: number; text: string | null | undefined; result: boolean | 'threw' };
 
@@ -59,6 +66,7 @@ type Call = { at: number; text: string | null | undefined; result: boolean | 'th
  * callback returns nothing, so the writer must not need it).
  */
 function openReview(opts: { keepReturn?: boolean } = {}) {
+  const settled = vi.fn();
   const child = store.addChild({ name: 'Asha', birthday: '2026-03-01', dueDate: null, signsAs: 'Mama' }).id;
   const d = store.createDraft({ childId: child, captureMode: 'spoken', promptKey: null, audioUri: 'file:///Documents/recording-1.m4a', audioDurationMs: 4000 });
   store.setDraftTranscript(d.id, SAID);
@@ -74,13 +82,18 @@ function openReview(opts: { keepReturn?: boolean } = {}) {
     const ok = store.setDraftReview(d.id, BASE, patch);
     calls.push({ at: at(), text: patch.text, result: ok });
     if (opts.keepReturn) return ok;
-  });
+  }, TYPED_WRITE_DEBOUNCE_MS, undefined, settled);
   /** One change of the person's words, as the Change words field sends it. */
   const edit = (text: string) => writer.text(text);
   /** What a kill leaves, read the way Review's mount reads it: the person's words on reopen, or null for the fixes. */
   const reopened = (): string | null => mountReview({ saved: store.getDraftReview(d.id), words: SAID, defaultView: 'fixes' }).userText;
   const written = () => calls.filter((c) => c.result === true);
-  return { draftId: d.id, writer, edit, reopened, calls, written, disk, at };
+  /** The letter a reopened Review shows: the person's words, else the fixes the engine verifies now less the put-backs. */
+  const reopenedLetter = (): string => {
+    const m = mountReview({ saved: store.getDraftReview(d.id), words: SAID, defaultView: 'fixes' });
+    return m.userText ?? finalText(SAID, m.view === 'exact' ? [] : restoreApplied(fixes(), m.putBack).applied);
+  };
+  return { draftId: d.id, writer, edit, reopened, reopenedLetter, calls, written, disk, at, settled };
 }
 
 describe('[F06-REQ-036] [F04-REQ-011] [RT-REV-02] [RT-REV-07] a long burst of editing is written at least every 300 ms', () => {
@@ -424,13 +437,136 @@ describe('[BL-377] flush says whether the words on screen are on the draft, so C
   });
 });
 
+describe('[BL-2374] a put-back or view write that throws waits like typed words, so Close holds it', () => {
+  it('a lost put-back: Close holds (flush false) while the machine fix would show on reopen; written at the next Close', () => {
+    const r = openReview();
+    expect(finalText(SAID, fixes())).not.toBe(SAID); // the engine proposes fixes for Asha's words
+    const [fix] = fixes();
+    const asPutBack = finalText(SAID, fixes().slice(1));
+    r.disk.full = true;
+    r.writer.putBack([fix]); // the person puts the fix back; the store throws
+    expect(r.reopenedLetter()).toBe(finalText(SAID, fixes())); // a kill now would show the machine's fix again
+    expect(r.writer.flush()).toBe(false); // Close: Review stays, "Not saved yet"
+    expect(r.writer.flush()).toBe(false); // Close again, still full
+    r.disk.full = false;
+    expect(r.writer.flush()).toBe(true); // Close once more: written, Review may go
+    expect(r.reopenedLetter()).toBe(asPutBack);
+    expect(store.getDraftReview(r.draftId)?.putBack).toEqual([fix]);
+  });
+
+  it('a lost view: Close holds until "Exactly as said" is on the draft', () => {
+    const r = openReview();
+    r.disk.full = true;
+    r.writer.view('exact');
+    expect(r.writer.flush()).toBe(false);
+    r.disk.full = false;
+    expect(r.writer.flush()).toBe(true);
+    expect(r.reopenedLetter()).toBe(SAID);
+  });
+
+  it('the next put-back or view change writes a lost one again, with it, in one write', () => {
+    const r = openReview();
+    const [fix] = fixes();
+    r.disk.full = true;
+    r.writer.putBack([fix]);
+    r.disk.full = false;
+    r.writer.view('exact'); // the next change
+    expect(r.calls.map((c) => c.result)).toEqual(['threw', true]);
+    expect(store.getDraftReview(r.draftId)).toMatchObject({ putBack: [fix], view: 'exact' });
+    expect(r.writer.flush()).toBe(true);
+    expect(r.calls).toHaveLength(2); // nothing left to write
+  });
+
+  it('the next change of words writes a lost put-back again on their timer, with the words', () => {
+    const r = openReview();
+    const [fix] = fixes();
+    r.disk.full = true;
+    r.writer.putBack([fix]);
+    r.disk.full = false;
+    r.edit('Asha laughed at the rain.');
+    vi.advanceTimersByTime(TYPED_WRITE_DEBOUNCE_MS);
+    expect(r.calls.map((c) => c.result)).toEqual(['threw', true]);
+    expect(store.getDraftReview(r.draftId)).toMatchObject({ putBack: [fix], text: 'Asha laughed at the rain.' });
+    expect(r.writer.flush()).toBe(true);
+  });
+
+  it('a retry writes the newest whole list once: never doubled, never an older list, never reordered', () => {
+    const r = openReview();
+    const all = fixes();
+    expect(all.length).toBeGreaterThan(1);
+    const [a, b] = all;
+    r.disk.full = true;
+    r.writer.putBack([a]);
+    r.writer.putBack([a, b]);
+    r.writer.putBack([b]); // the first one restored again (Undo), all while the store throws
+    r.disk.full = false;
+    expect(r.writer.flush()).toBe(true);
+    expect(store.getDraftReview(r.draftId)?.putBack).toEqual([b]);
+    expect(r.calls.map((c) => c.result)).toEqual(['threw', 'threw', 'threw', true]);
+    r.writer.flush();
+    expect(r.calls).toHaveLength(4);
+  });
+
+  it('nothing is retried by waiting: no timer, however long', () => {
+    const r = openReview();
+    r.disk.full = true;
+    r.writer.putBack([fixes()[0]]);
+    r.writer.view('exact');
+    expect(vi.getTimerCount()).toBe(0);
+    vi.advanceTimersByTime(60_000);
+    expect(r.calls).toHaveLength(2);
+    expect(r.writer.flush()).toBe(false); // still waiting: only Close, Done or a change writes it again
+    expect(r.calls).toHaveLength(3);
+  });
+
+  it('a refusal after the throw (the draft is being let go) holds nothing back and is not retried', () => {
+    const r = openReview({ keepReturn: true });
+    r.disk.full = true;
+    r.writer.putBack([fixes()[0]]);
+    r.disk.full = false;
+    expect(store.beginDiscard(r.draftId)).toBe(true);
+    expect(r.writer.flush()).toBe(true); // Close may go
+    expect(r.calls.map((c) => c.result)).toEqual(['threw', false]);
+    r.writer.flush();
+    expect(r.calls).toHaveLength(2);
+  });
+});
+
+describe('[BL-2374] "Not saved yet" goes once everything waiting is written, as Write\'s line goes at its next good save', () => {
+  it('ordinary saving never calls settled; after a throw it runs once, when the last of what waited is written', () => {
+    const r = openReview();
+    r.writer.view('exact');
+    r.edit('A');
+    vi.advanceTimersByTime(TYPED_WRITE_DEBOUNCE_MS);
+    r.writer.flush();
+    expect(r.settled).not.toHaveBeenCalled(); // nothing reaches the screen in ordinary saving
+    r.disk.full = true;
+    r.writer.putBack([fixes()[0]]);
+    r.edit('Asha');
+    expect(r.writer.flush()).toBe(false); // Close held
+    r.disk.full = false;
+    r.writer.view('fixes'); // writes the put-back and the view; the words still wait
+    expect(r.settled).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(60_000); // no timer is left after the throw, so the line stays until Close, Done or a change
+    expect(r.settled).not.toHaveBeenCalled();
+    r.edit('Asha, the rain');
+    vi.advanceTimersByTime(TYPED_WRITE_DEBOUNCE_MS);
+    expect(r.settled).toHaveBeenCalledTimes(1);
+    expect(store.getDraftReview(r.draftId)).toMatchObject({ putBack: [fixes()[0]], view: 'fixes', text: 'Asha, the rain' });
+    r.writer.flush();
+    r.writer.view('exact');
+    expect(r.settled).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('[F06-REQ-036] nothing reaches the screen', () => {
   const review = readFileSync(join(__dirname, '..', 'src', 'app', 'review.tsx'), 'utf8');
 
   it('review.tsx\'s writer callback only calls setDraftReview: no state, no announcement, no render', () => {
     const start = review.indexOf('reviewWriter((patch) => {');
     expect(start).toBeGreaterThan(0);
-    const body = review.slice(start, review.indexOf('}),', start));
+    // The callback ends at its own closing brace; what follows it is the writer's other arguments (BL-2374).
+    const body = review.slice(start, review.indexOf('\n    }', start));
     expect(body).toMatch(/setDraftReview\(draftId, persist\.current\.base, patch\);/);
     expect(body).not.toMatch(/\bset(?!DraftReview)[A-Z]\w*\(/); // no setState of any kind
     expect(body).not.toMatch(/announce|AccessibilityInfo|accessibility/i);
