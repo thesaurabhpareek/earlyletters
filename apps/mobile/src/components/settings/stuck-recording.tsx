@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { Button, Text } from '@/components/ui';
+import { announce } from '@/lib/a11y';
 import { finishLetGo } from '@/lib/capture/sweep';
-import { removeNow, STUCK_AFTER_FAILURES } from '@/lib/capture/stuck-recording.logic';
+import { feedbackFor, removeNow, STUCK_AFTER_FAILURES } from '@/lib/capture/stuck-recording.logic';
 import { copy } from '@/lib/copy';
 import { stuckLetGoIds, subscribeTo } from '@/lib/store';
 
@@ -21,7 +22,7 @@ function readStuck(): string[] {
   }
 }
 
-export function StuckRecording() {
+export function StuckRecording({ onCleared }: { onCleared?: () => void }) {
   const [ids, setIds] = useState<string[]>(readStuck);
   const refresh = useCallback(() => setIds(readStuck()), []);
   useEffect(() => subscribeTo('drafts', refresh), [refresh]);
@@ -30,8 +31,12 @@ export function StuckRecording() {
   const t = copy.listen;
   const press = () => {
     // The deletes are synchronous file calls, so one press runs to the end before the next can start.
-    removeNow(ids, finishLetGo);
+    const result = removeNow(ids, finishLetGo);
     refresh();
+    // VoiceOver ignores live regions on iOS, so say it: the same line again if the recording is still there, and
+    // hand focus to the screen when the line is gone (no new words either way).
+    if (feedbackFor(result) === 'say-line') announce(t.letGoStuck);
+    else onCleared?.();
   };
   return (
     <View testID="storage.letGoStuck" className="gap-2 px-1">

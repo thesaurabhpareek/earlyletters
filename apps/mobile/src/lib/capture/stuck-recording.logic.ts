@@ -35,3 +35,11 @@ export function removeNow(ids: readonly string[], finishOne: (id: string) => boo
   }
   return left === 0 ? 'cleared' : 'still-there';
 }
+
+/**
+ * What a screen reader hears after a press. Still there: the same line again (`listen.letGoStuck`, no new words), so
+ * the press is never silent. Cleared: the line is gone, so focus moves to the screen's intro instead of being lost.
+ */
+export function feedbackFor(result: RemoveNowResult): 'say-line' | 'move-focus' {
+  return result === 'cleared' ? 'move-focus' : 'say-line';
+}

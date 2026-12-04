@@ -14,7 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { en } from '@scribe/content';
 import { nodeDb } from './helpers/node-db';
 import { letItGo } from '../src/lib/capture/let-it-go.logic';
-import { removeNow, STUCK_AFTER_FAILURES } from '../src/lib/capture/stuck-recording.logic';
+import { feedbackFor, removeNow, STUCK_AFTER_FAILURES } from '../src/lib/capture/stuck-recording.logic';
 import type { SqlDb } from '../src/lib/db/sql';
 
 vi.mock('expo-crypto', () => ({ getRandomBytes: (n: number) => new Uint8Array(n).fill(7) }));
@@ -141,7 +141,7 @@ describe('[NS-09-R6] a stuck recording is visible in Storage', () => {
 
   it('[NS-09-R6] Storage renders the stuck line (fails without it)', () => {
     expect(screen).toMatch(/import \{ StuckRecording \} from '@\/components\/settings\/stuck-recording';/);
-    expect(screen).toMatch(/<StuckRecording \/>/);
+    expect(screen).toMatch(/<StuckRecording onCleared=/);
   });
 
   it('the line and the button are the approved keys, and the button carries the shared hint', () => {
@@ -158,6 +158,17 @@ describe('[NS-09-R6] a stuck recording is visible in Storage', () => {
     expect(row).not.toMatch(/\{ids\.length\}|\{count\}/);
     expect(row).not.toMatch(/console\.|track\(|logError|accessibilityLabel=\{[^}]*(id|ids)\b/);
     expect(row).not.toMatch(/fill\(/); // no placeholder is filled with a name, a number or a date
+  });
+
+  it('[NS-09-R6] a press that leaves the recording there says the same line aloud; a cleared one moves focus (fails on the silent version)', () => {
+    expect(feedbackFor('still-there')).toBe('say-line');
+    expect(feedbackFor('cleared')).toBe('move-focus');
+    expect(row).toMatch(/const result = removeNow\(ids, finishLetGo\);/);
+    expect(row).toMatch(/if \(feedbackFor\(result\) === 'say-line'\) announce\(t\.letGoStuck\);\s*else onCleared\?\.\(\);/);
+    expect(row).toMatch(/import \{ announce \} from '@\/lib\/a11y';/);
+    expect(screen).toMatch(/useFocusOnMount\(introRef, clearedCount > 0, clearedCount\)/);
+    expect(screen).toMatch(/<Text ref=\{introRef\}/);
+    expect(screen).toMatch(/<StuckRecording onCleared=/);
   });
 
   it('shows nothing when no recording is stuck, and a read that throws shows nothing', () => {
