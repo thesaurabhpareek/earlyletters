@@ -19,7 +19,22 @@ const walk = (dir: string): string[] =>
 
 /** The words an Undo control shows. */
 const UNDO_LABEL = /copy\.common\.undoButton|copy\.notMuch\.undo\b|photos\.book\.letter\.undo\b/;
-const USES_WINDOW = /from '(?:@\/lib|\.\.?(?:\/\.\.)*(?:\/lib)?)\/(?:photos\/)?undo-window'/;
+/**
+ * BL-2337: a file is on the window only if it imports one of the helpers that opens a window, as a value. A type-only
+ * import from undo-window (`import type`, or every name marked `type`) brings no window with it, so it must not stand
+ * in for the helper: that file would still hand its Undo to a toast with nothing to close it.
+ */
+const WINDOW_IMPORT = /import\s+(type\s+)?\{([^}]*)\}\s+from\s+'(?:@\/lib|\.\.?(?:\/\.\.)*(?:\/lib)?)\/(?:photos\/)?undo-window'/g;
+const WINDOW_HELPERS = new Set(['offerUndo', 'createUndoWindow', 'createUndoTimer']);
+const usesWindow = (src: string) =>
+  [...src.matchAll(WINDOW_IMPORT)].some(
+    ([, typeOnly, names]) =>
+      !typeOnly && names.split(',').some((n) => WINDOW_HELPERS.has(n.trim().split(/\s+as\s+/)[0])),
+  );
+/** An Undo label handed straight to a toast's action: the toast, not a window, would then own the button. */
+const HAND_MADE = /action(?::\s*|=\{)\{\s*label:\s*(?:copy|photos)\.[\w.]*[uU]ndo/;
+/** A file breaks the rule when it draws an Undo and either has no window helper or hands the Undo over by hand. */
+const offends = (src: string) => UNDO_LABEL.test(src) && (!usesWindow(src) || HAND_MADE.test(src));
 
 /**
  * Undo controls that are not on the window yet, each with why. Shrink-only: a new Undo must use the window.
@@ -40,8 +55,7 @@ describe('[NS-01-R38b] every Undo in the app is offered through the undo window'
   it('[NS-01-R38b] each file that draws an Undo takes it from lib/undo-window.ts, and none hands an Undo to a toast by hand', () => {
     const offenders = files
       .filter((f) => !(f.rel in NOT_YET) && !f.rel.endsWith('undo-window.ts'))
-      .filter((f) => UNDO_LABEL.test(f.src))
-      .filter((f) => !USES_WINDOW.test(f.src) || /action(?::\s*|=\{)\{\s*label:\s*(?:copy|photos)\.[\w.]*[uU]ndo/.test(f.src))
+      .filter((f) => offends(f.src))
       .map((f) => f.rel);
     expect(offenders).toEqual([]);
   });
@@ -52,6 +66,34 @@ describe('[NS-01-R38b] every Undo in the app is offered through the undo window'
       expect(f, rel).toBeDefined();
       expect(UNDO_LABEL.test(f!.src), rel).toBe(true);
     }
+  });
+
+  // BL-2337: the keys are pinned, so adding an Undo to this table is a second, visible change to this test, not a
+  // quiet one-line addition the other tests accept. Shrinking it means deleting a key here too.
+  it('[NS-01-R38b] the list of Undos not yet on the window is exactly these three files', () => {
+    expect(Object.keys(NOT_YET).sort()).toEqual([
+      'app/letter/[id].tsx',
+      'app/review.tsx',
+      'components/onboarding/promise-sample.tsx',
+    ]);
+  });
+
+  // BL-2337: the letter-photo.tsx shape (an Undo label in a variable, handed to a toast) with only a type imported
+  // from undo-window. The variable label slips past HAND_MADE, so the import is what has to catch it.
+  it('[NS-01-R38b] a type-only import from undo-window does not count as using the window', () => {
+    const body = [
+      "import { copy } from '@/lib/copy';",
+      'export function offerAshaUndo(toast: { show(o: object): void }, message: string, onUndo: () => void) {',
+      '  const label = copy.common.undoButton;',
+      '  toast.show({ message, action: { label, onPress: onUndo } });',
+      '}',
+    ].join('\n');
+    expect(offends(`import type { UndoOffer } from '@/lib/undo-window';\n${body}`)).toBe(true);
+    expect(offends(`import { type UndoOffer, type UndoWindow } from '../../lib/undo-window';\n${body}`)).toBe(true);
+    // A value import that opens no window (the pure time maths) is no stand-in either.
+    expect(offends(`import { windowOpen } from '@/lib/photos/undo-window';\n${body}`)).toBe(true);
+    // Control: the same file with a window helper imported as a value is accepted, so the cases above fail on the import.
+    expect(offends(`import { createUndoTimer, type UndoOffer } from '@/lib/photos/undo-window';\n${body}`)).toBe(false);
   });
 
   it('[NS-01-R38b] no Undo toast component of its own bypasses the window', () => {
