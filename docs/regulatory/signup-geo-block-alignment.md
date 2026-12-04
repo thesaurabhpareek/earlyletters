@@ -125,6 +125,42 @@ Words and facts only counsel can settle. Each is routed through the spec's secti
 8. Embargo rows (`supabase/tests`): every `block` row has `decided_by` of a decision id, a `source_url`, and either an `UNVERIFIED` note or a `checked_on` inside the refresh window; the picker's generated hidden list equals the country rows reduced by shared dialling codes (when the picker exists). Whether it is red on the four region rows is unproven until the refresh window is defined (section 4).
 9. `[NS-54-R29]` (when phone exists): a number with a blocked-issuer code is not refused by itself; the only effects are the fallback screen and one count; nothing stores the code beside an account id.
 
+## 10. GEO-1 run record (BL-1944 item 4)
+
+Attempt of 4 Dec 2026 (stream 7 agent, cloud container). Result: NOT RUN. Tests 4, 5 and 6 of section 8 stay [UNVERIFIED]; nothing above changes on the strength of this attempt.
+
+What was tried, in order:
+1. Supabase CLI 2.119.0, the version CI pins (`SUPABASE_CLI_VERSION` in `.github/workflows/db-cli.yml`), installed outside the repo.
+2. A copy of `supabase/` outside the repo, with the hook switched on for that copy only (never committed; `supabase/config.toml` still leaves the hook unconfigured, see its own comment):
+   ```toml
+   [auth.hook.before_user_created]
+   enabled = true
+   uri = "pg-functions://postgres/public/hook_before_user_created"
+   ```
+3. `supabase start -x studio,imgproxy,edge-runtime,logflare,vector,supavisor,storage-api,realtime,postgres-meta,mailpit` (Postgres, Auth and the gateway only).
+4. The image pull failed: the container's outbound proxy refused the content host behind `public.ecr.aws` ("no rule or network setting allows this host"). No other registry was tried, because that refusal is the environment's rule and not a fault to route around. No container started, so no migration ran and no request reached Auth.
+5. The CLI went on to pull images after reading the config, so it did not reject the hook block at load. That is all it shows: whether 2.119.0 wires that key to Auth is still [UNVERIFIED].
+
+Hosted version (item 6, Source version above). The Supabase project for this app reported status INACTIVE (paused) on 4 Dec 2026 through the management API, so the Auth health endpoint, which names the running version, could not be read. The `master` cites stay as they are, each still marked [V] for master only.
+
+How to run GEO-1 where images can be pulled. Fictional data only: the address is from the documentation range 203.0.113.0/24 and the address on the request is Asha's test inbox, never a real person's. Every step is local; nothing touches a hosted project.
+1. Start the stack as in steps 1 to 3 above. The migrations in `supabase/migrations` apply on start.
+2. Seed one range and fresh metadata, as `postgres` in the local database (`supabase status` prints the URL):
+   ```sql
+   insert into ops.geo_ip_ranges (ip_start, ip_end, country) values ('203.0.113.0', '203.0.113.255', 'KP');
+   insert into ops.geo_ip_meta (source, source_version, row_count) values ('geo1-local', 'test', 1)
+     on conflict (id) do update set loaded_at = now();
+   ```
+3. Test 5 and when the hook fires for email (also the question of BL-2199): ask for a code for a new address with that forwarded address.
+   ```sh
+   curl -s -i -X POST "$API_URL/auth/v1/otp" -H "apikey: $ANON_KEY" -H "content-type: application/json" \
+     -H "X-Forwarded-For: 203.0.113.7" -d '{"email":"asha.geo1@example.test","create_user":true}'
+   ```
+   Record the status, the whole JSON body (expected `403`, `code` `unknown`, `msg` `signup_unavailable_region` and no other field of ours) and whether a row for that address exists in `auth.users` afterwards. Then repeat from an address outside the range and record that Send succeeds and the count says `pass`. Apple and Google need real provider tokens and cannot be run here; they stay with the staging run (BL-2202).
+4. Test 6: `select day, check_name, outcome, jurisdiction, n from ops.compliance_check_counts order by 1, 2, 3;` after step 3 must show one `block` with `KP`. For the time limit, replace the hook in the local database only (never in a migration) with a copy whose first statement writes `current_setting('statement_timeout')` to a scratch table, run step 3 again with a new address, and record the value.
+5. Test 4: send step 3 once with no `X-Forwarded-For` and once with two entries (`203.0.113.7, 198.51.100.9`), and record which address the count follows.
+6. Write the command, the CLI version, the Auth image tag (`docker ps`) and each result under this section, with the date.
+
 ## 9. Not done here, on purpose
 
 No migration, no hook switch, no data load, no list change, no content change, no `docs/BACKLOG.md` edit, no edit to the spec. Sections 1 and 6 are the lists the owners of mobile, the card and the spec work from.
