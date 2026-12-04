@@ -83,3 +83,28 @@ describe('[BL-2374] put-backs and the view are held at Close like words, and the
     expect(review.match(/setDraftReview\(/g)).toHaveLength(1);
   });
 });
+
+describe('[BL-2375] "Keep it here for now" holds Review, like Close, while what is on screen is not on the draft', () => {
+  // A held draft keeps only what the draft holds, so leaving on a hold would leave a failed write behind.
+  const sheetHold = review.slice(review.indexOf('onHold={() => {'), review.indexOf('onPlus={'));
+  const quietHold = review.slice(review.indexOf("if (g.decision.kind === 'hold')"), review.indexOf('setGate(g);'));
+
+  it('the Keep sheet\'s hold writes first; held: back to Review with "Not saved yet", nothing held, counted or left', () => {
+    const held = sheetHold.match(/if \(holdUnsaved\(\)\) \{([\s\S]*?)\}/);
+    expect(held).not.toBeNull();
+    expect(held![1]).toMatch(/^\s*setGate\(null\);\s*return;\s*$/);
+    expect(sheetHold.indexOf('if (holdUnsaved())')).toBeLessThan(sheetHold.indexOf('holdOnce('));
+    expect(sheetHold.indexOf('if (holdUnsaved())')).toBeLessThan(sheetHold.indexOf('track('));
+    expect(sheetHold.indexOf('if (holdUnsaved())')).toBeLessThan(sheetHold.indexOf('router.back()'));
+  });
+
+  it('the hold with no sheet (Plus not known yet) writes first; held: no hold, no toast, no way back, and nothing saved', () => {
+    expect(quietHold).toMatch(/if \(holdUnsaved\(\)\) return true;\s*holdWithoutSheet\(holding, \{/);
+  });
+
+  it('the same hold as Close: holdUnsaved sets "Not saved yet" and announces it, and never navigates', () => {
+    const hold = review.slice(review.indexOf('const holdUnsaved = useCallback('), review.indexOf('const close = () =>'));
+    expect(hold).toMatch(/setNotSaved\(true\);\s*announce\(copy\.write\.notSaved\);/);
+    expect(hold).not.toMatch(/router\.|toast\./);
+  });
+});

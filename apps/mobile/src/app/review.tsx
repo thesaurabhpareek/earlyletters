@@ -283,8 +283,8 @@ export default function Review() {
   // How many fixes the machine proposed for this letter (the view control and the zero wordings read it).
   const [proposed, setProposed] = useState(0);
   const [editing, setEditing] = useState(false);
-  // Close found words, put-backs or the view on screen that could not be written to the draft (BL-377, BL-2374): Review
-  // stays, and says so.
+  // Close, or a hold at Keep, found words, put-backs or the view on screen that could not be written to the draft (BL-377,
+  // BL-2374, BL-2375): Review stays, and says so.
   const [notSaved, setNotSaved] = useState(false);
   const [userText, setUserText] = useState<string | null>(mounted.userText);
   const [wordsArrived, setWordsArrived] = useState(false);
@@ -381,7 +381,7 @@ export default function Review() {
   useFocusEffect(
     useCallback(() => {
       if (Platform.OS !== 'android') return;
-      // Only words that could not be written hold Review: otherwise the stack's own back runs as before.
+      // Only what could not be written (words, put-backs, the view) holds Review: otherwise the stack's own back runs as before.
       const sub = BackHandler.addEventListener('hardwareBackPress', holdUnsaved);
       return () => sub.remove();
     }, [holdUnsaved]),
@@ -648,6 +648,9 @@ export default function Review() {
       // to VoiceOver (the toast announces once and outlives this screen), the same words the Keep sheet uses. A second
       // tap does nothing (holdWithoutSheet: one hold, one line, one back). No letter_held event: that one counts holds
       // chosen at the Keep sheet, and no sheet was shown here (keepSheetFor notes nothing for a hold either).
+      // A hold keeps only what is on the draft, so what could not be written keeps Review open with "Not saved yet", as
+      // Close does (BL-2375): nothing is held, said or left, and the next Keep tries again.
+      if (holdUnsaved()) return true;
       holdWithoutSheet(holding, {
         hold: () => (later || !draft ? true : holdDraft(draft.id, { inBookChoice: heldInBook.current })),
         say: () => toast.show({ message: later ? billingCopy.keepGate.heldNoteLetter : billingCopy.keepGate.heldNote }),
@@ -671,7 +674,9 @@ export default function Review() {
     if (!signature.ok) return;
     saving.current = true;
     heldInBook.current = inBook;
-    writer.flush(); // the words on screen are on the draft before Keep (a held letter keeps them; a kept one takes them)
+    // The words on screen go to the draft before Keep: a kept letter takes them from the screen; a held one keeps only
+    // what is on the draft, so each hold asks again and stays on Review if they are still not there (BL-2375).
+    writer.flush();
     player.pause();
     // Out of playback, as togglePlay does: announcements wait while a recording plays (lib/a11y), so the saved
     // moment's sentence would otherwise be held until the Book (#289 lens B, S6).
@@ -938,6 +943,12 @@ export default function Review() {
           // destination chosen at this Keep, so Tonight shows it as waiting to be kept. A later letter is saved already:
           // only its words wait, on the letter, so there is no draft to hold. Once only (a double tap does nothing);
           // a hold that does not take still closes, uncounted, and Tonight shows the draft as it was.
+          // What could not be written to the draft would be left behind by the hold (BL-2375): back to Review, with
+          // "Not saved yet" as at Close, nothing held or counted; the next Keep opens the sheet again.
+          if (holdUnsaved()) {
+            setGate(null);
+            return;
+          }
           const outcome = holdOnce(holding, () => (later ? true : holdDraft(draft.id, { inBookChoice: heldInBook.current })));
           if (outcome === 'again') return;
           if (outcome === 'held') track('plus:letter_hold_create', { letters_kept: Math.min(1000, gate.lettersKept) });
