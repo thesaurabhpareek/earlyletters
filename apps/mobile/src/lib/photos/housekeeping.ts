@@ -4,12 +4,14 @@
  * - the picker's temporary originals are removed (review C7, NX-39-R53);
  * - a file with no row is removed (a kill between the write and the row); a name of another shape is not ours, so it
  *   is neither removed nor counted;
- * - a row whose letter is gone (purged) loses its file first, then the row;
- * - a row whose file is missing is removed, so the letter reads whole with no picture and no message (OQ-2).
+ * - a row whose letter is gone (purged) loses its files first (the stored copy and its smaller copies), then the row;
+ * - a row whose file is missing is removed, so the letter reads whole with no picture and no message (OQ-2), and its
+ *   smaller copies then have no row and go as strays (NS-37-R5);
+ * - a smaller copy (`<id>-512.jpg`, `<id>-1280.jpg`) stays while its picture's row does.
  * It never reads the photos switch: the data rights work with the switch off (NS-01-R19). It never touches words.
  */
 import type { SqlDb } from '../db/sql';
-import { isStoredName, photoPath, type PhotoFiles, type PickedFiles } from './types';
+import { isPhotoFileName, ownerIdsOf, photoFileNames, photoPath, type PhotoFiles, type PickedFiles } from './types';
 
 export interface SweepCounts {
   orphanFiles: number;
@@ -40,25 +42,27 @@ export async function sweepPhotos(db: SqlDb, files: PhotoFiles, picked: PickedFi
   for (const r of rows) {
     const name = photoPath({ mediaId: r.id, ext: 'jpg' });
     const ownerGone = r.entry_id !== null ? r.entry_exists === 0 : r.draft_exists === 0;
+    const all = photoFileNames({ mediaId: r.id });
     if (ownerGone) {
-      // purged letter or let-go draft: the file first, then the row
+      // purged letter or let-go draft: every file of the picture first (NS-37-R5), then the row
       try {
-        await files.remove(name);
+        for (const n of all) await files.remove(n);
       } catch {
         continue; // keep the row so the next launch retries
       }
       db.run('DELETE FROM entry_media WHERE id = ?', r.id);
-      have.delete(name);
+      for (const n of all) have.delete(n);
       counts.orphanRows++;
     } else if (!have.has(name)) {
       db.run('DELETE FROM entry_media WHERE id = ?', r.id);
       counts.missingFileRows++;
-    } else wanted.add(name);
+    } else for (const n of all) wanted.add(n);
   }
   for (const name of have) {
-    if (wanted.has(name) || !isStoredName(name)) continue;
-    // A picture committed while this sweep ran has its file before its row: look again, right before the delete.
-    if (db.get('SELECT 1 AS x FROM entry_media WHERE id = ?', name.replace(/\.jpg$/, ''))) continue;
+    if (wanted.has(name) || !isPhotoFileName(name)) continue;
+    // A picture committed while this sweep ran has its files before its row: look again, right before the delete. A
+    // name that could belong to two ids stays while either has a row.
+    if (ownerIdsOf(name).some((id) => db.get('SELECT 1 AS x FROM entry_media WHERE id = ?', id))) continue;
     try {
       await files.remove(name);
       counts.orphanFiles++;

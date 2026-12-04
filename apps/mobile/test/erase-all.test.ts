@@ -785,6 +785,17 @@ describe('[DATA-REQ-024][F14-REQ-026] Erase everything on this phone, signed out
     expect(fetches).toBe(0);
   });
 
+  it('[NS-37-R5][BL-775] Erase everything again: a kept picture keeps its smaller copies, an old letter\'s picture loses all three files', async () => {
+    const { app, f } = await filled();
+    const copies = (media: string) => [512, 1280].map((e) => put(h.disk, `${PHOTOS()}/${media}-${e}.jpg`, 50));
+    const old = [picture(f.ids.v1, 'mV1'), ...copies('mV1')];
+    failPartWay(app);
+    writeAfter(app, f);
+    const kept = [picture(LATE.spoken, 'mLate'), ...copies('mLate')];
+    expect(await app.all.eraseEverything()).toBe('erased');
+    expect([old.filter(has), kept.filter(has)]).toEqual([[], kept]);
+  });
+
   it('[BL-775][DATA-REQ-024] a kill part way through an erase with nothing written afterwards: the next open finds the store empty and the age question showing, as before', async () => {
     const { app, f, stray, printPdf } = await filled();
     let n = 0;

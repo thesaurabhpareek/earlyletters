@@ -47,7 +47,7 @@ import { removeWholeFrameCopies } from './capture/adts-file';
 import { eraseAudioFile } from './capture/erase';
 import { listRecordingFiles } from './capture/recordings';
 import { fileNameOf } from './capture/sweep.logic';
-import { BAKED_CACHE_FOLDER, PICKER_CACHE_FOLDER, photosDirectory, storedPhotoFile } from './photos/files';
+import { BAKED_CACHE_FOLDER, PICKER_CACHE_FOLDER, photoFilesOf, photosDirectory } from './photos/files';
 import { eraseDaysFile } from './days';
 import { eraseMomentsFile } from './moments';
 import { clearPendingInvite } from './family/pending-invite';
@@ -127,7 +127,8 @@ export function eraseDeviceFiles(kept: KeptFiles = NOTHING_KEPT): void {
       if (kept.pictures.length === 0) pictures.delete();
       else {
         // By name, never by uri: one folder, and a name is the same however its path is spelled or encoded.
-        const keep = new Set(kept.pictures.flatMap((id) => { const f = storedPhotoFile(id); return f ? [fileNameOf(f.uri)] : []; }));
+        // A kept picture keeps its smaller copies too (NS-37-R5); an old one's go with the rest.
+        const keep = new Set(kept.pictures.flatMap((id) => photoFilesOf(id).map((f) => fileNameOf(f.uri))));
         for (const item of pictures.list()) if (!keep.has(fileNameOf(item.uri))) item.delete();
       }
     }

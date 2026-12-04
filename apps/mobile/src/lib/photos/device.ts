@@ -8,7 +8,7 @@ import type { ScribePhotoNative } from '../../../modules/scribe-photo';
 import { localSqlDb, notifyStoreChanged, uuidv7 } from '../store';
 import { createOrientationBaker } from './baker';
 import { entryMediaStore } from './entry-media';
-import { expoBakedFiles, expoPhotoFiles, expoPickedFiles, pickerDestination, storedPhotoFile } from './files';
+import { expoBakedFiles, expoPhotoFiles, expoPickedFiles, photoFilesOf, pickerDestination, storedPhotoFile } from './files';
 import { photosBuildEnabled } from './flag';
 import { sweepPhotos } from './housekeeping';
 import { PendingPhoto } from './pending';
@@ -37,11 +37,30 @@ function nativePhoto(): ScribePhotoNative | null {
   }
 }
 
-/** The deps `commitPhoto`, `addPhotoToLetter` and the rest run against. The re-encode is absent without the native module. */
+/**
+ * ScribeFiles' backup exclusion, set and read back, for a smaller copy (NS-37-R4). False without the module (Expo Go,
+ * web, Android), and then no smaller copy is kept. Loaded on first use, like the picker module.
+ */
+function excludeFromBackup(uri: string): boolean {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { ScribeFiles } = require('../../../modules/scribe-files') as typeof import('../../../modules/scribe-files');
+    if (!ScribeFiles) return false;
+    ScribeFiles.setExcludedFromBackup(uri, true);
+    return ScribeFiles.isExcludedFromBackup(uri) === true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The deps `commitPhoto`, `addPhotoToLetter` and the rest run against. The re-encode is absent without the native
+ * module, and no resizer is wired, so no smaller copy is made yet (BL-932 slice 2).
+ */
 export function photoDeps(): PhotoDeps {
   cached ??= {
     store: entryMediaStore(localSqlDb(), notifyStoreChanged),
-    files: expoPhotoFiles(),
+    files: expoPhotoFiles(excludeFromBackup),
     newId: () => uuidv7(),
     now: () => new Date(),
     orientation: createOrientationBaker(nativePhoto(), expoBakedFiles(() => uuidv7())),
@@ -90,7 +109,7 @@ export function sweepPhotosAtLaunch(): Promise<void> {
 }
 
 /**
- * Erase now and the 30 day purge: the picture file first, then its row (called from the letter's audio eraser, which
+ * Erase now and the 30 day purge: the picture's files (its smaller copies, then the stored copy; NS-37-R5), then its row (called from the letter's audio eraser, which
  * the store runs before it removes the letter). Throws when a file exists and cannot be removed, so the letter stays
  * on the shelf for a retry, as a recording does. Synchronous, like the audio eraser.
  */
@@ -98,8 +117,7 @@ export function erasePictureOf(entryId: string): void {
   const db = localSqlDb();
   const rows = db.all<{ id: string }>('SELECT id FROM entry_media WHERE COALESCE(entry_id, draft_id) = ?', entryId);
   for (const r of rows) {
-    const f = storedPhotoFile(r.id); // null: no stored picture can have that name
-    if (f?.exists) f.delete();
+    for (const f of photoFilesOf(r.id)) if (f.exists) f.delete(); // none when the id cannot make a safe name
     db.run('DELETE FROM entry_media WHERE id = ?', r.id);
   }
 }
