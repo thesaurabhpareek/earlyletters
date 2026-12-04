@@ -7,6 +7,7 @@
  * announce() does nothing (lib/a11y.ts). Source pins: React Native is not rendered in Node.
  * Point 3: "Your letters are still on this phone." showed only with a book in the list, and the list leaves hidden books
  * out, so a phone whose only books are hidden showed nothing. The signal now counts hidden books; run on a real store.
+ * Since BL-2372 the signal is a letter in any book, not a book (test/bl-2372-letters-line.test.ts).
  * Fixtures: the fictional family Asha.
  */
 import { readFileSync } from 'node:fs';
@@ -22,7 +23,8 @@ vi.mock('../src/lib/db/repos/open-native', () => ({
 }));
 
 const store = await import('../src/lib/store');
-const { holdsABook } = await import('../src/components/child/use-children');
+const { holdsALetter } = await import('../src/components/child/use-children');
+const { letter } = await import('./helpers/store-fixture');
 
 const SRC = join(__dirname, '..', 'src');
 /** Source without comments, so a pin is checked against code, not against what a comment says. */
@@ -94,21 +96,22 @@ describe('[BL-489 point 3] "still on this phone" counts a hidden book', () => {
     close();
   });
 
-  it('a fresh install holds no book; a listed book holds; a phone whose only book is hidden still holds one', () => {
-    expect(holdsABook()).toBe(false);
+  it('a fresh install holds no letter; a listed book with a letter holds; a phone whose only book is hidden still holds one', () => {
+    expect(holdsALetter()).toBe(false);
     const asha = store.addChild({ name: 'Asha', birthday: '2026-03-01', dueDate: null, signsAs: 'Mama' });
-    expect(holdsABook()).toBe(true);
+    expect(store.saveEntry(letter({ id: newId(), childId: asha.id }))).toBe(true);
+    expect(holdsALetter()).toBe(true);
     store.hideChild(asha.id);
     // The old signal: no active book once the only book is hidden.
     expect(store.getActiveChild()).toBeNull();
     expect(store.listHiddenChildren().map((c) => c.name)).toEqual(['Asha']);
-    expect(holdsABook()).toBe(true);
+    expect(holdsALetter()).toBe(true);
     store.unhideChild(asha.id);
-    expect(holdsABook()).toBe(true);
+    expect(holdsALetter()).toBe(true);
   });
 
   it('the code step reads the new signal and no longer the active book', () => {
-    expect(codeStep).toMatch(/const bookHere = useHoldsABook\(\);/);
+    expect(codeStep).toMatch(/const letterHere = useHoldsALetter\(\);/);
     expect(codeStep).not.toMatch(/useChildren\(\)/);
   });
 });
