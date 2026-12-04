@@ -56,6 +56,11 @@ describe('[QD-03] way back stays', () => {
     // The fold depends on the proposal, not on the view or on how many fixes are in force.
     expect(foldApplies({ ...spoken, proposed: 3 })).toBe(true);
     expect(REVIEW).not.toMatch(/applies = foldApplies\(\{[^}]*view/);
+    // BL-2223: the screen passes the proposal itself. A mutant that passed `applied.length` (the fixes in force)
+    // dropped the fold once every fix was put back and stayed green, so the call is pinned whole.
+    expect(REVIEW).toMatch(/const applies = foldApplies\(\{ typed, userText, editing, proposed \}\);/);
+    // The tappable row hangs on the fold alone, not on the view or the count line, so "Exactly as said" keeps it.
+    expect(REVIEW).toMatch(/\{applies \? \(\s*<Pressable/);
   });
   it('its words are the old line outside the count case', () => {
     expect(countRowText({ kind: 'other', applied: 0, other: copy.review.noChangesAfterUndo })).toBe(copy.review.noChangesAfterUndo);
@@ -135,6 +140,16 @@ describe('[QD-10] fold does not persist', () => {
     expect(REVIEW).toMatch(/useState<boolean \| null>\(null\)/);
     expect(REVIEW).not.toMatch(/setSetting\([^)]*fold/i);
     expect(foldIsOpen({ applies: true, toggled: null, screenReader: false })).toBe(false);
+  });
+  it('the tap on the count row is the only thing that sets it, and nothing else reads it', () => {
+    // BL-2223: a mutant that stored the choice under a key without "fold" in it, or read it back in an effect,
+    // stayed green on the two pins above. The flag has one writer (the tap) and one reader (foldIsOpen).
+    expect(REVIEW.match(/setFoldToggled\(/g)).toEqual(['setFoldToggled(']);
+    expect(REVIEW).toMatch(/onPress=\{\(\) => \{\s*haptic\('tap'\);\s*setFoldToggled\(foldToggledTo\(foldOpen\)\);\s*\}\}/);
+    const code = REVIEW.replace(/^\s*\/\/.*$/gm, '');
+    expect(code.match(/\bfoldToggled\b/g)).toHaveLength(2);
+    expect(code).toMatch(/const \[foldToggled, setFoldToggled\] = useState<boolean \| null>\(null\);/);
+    expect(code).toMatch(/toggled: foldToggled,/);
   });
 });
 
