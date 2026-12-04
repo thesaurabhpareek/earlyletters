@@ -339,7 +339,7 @@ describe('S19: Write', () => {
   });
 
   it('the prompt is the literary line; the destinations wait above the keyboard, off until there is text', () => {
-    expect(write).toMatch(/<Text variant="prompt" tone="muted" testID="write\.prompt" accessibilityLiveRegion="polite">/);
+    expect(write).toMatch(/<Text variant="prompt" tone="muted" testID="write\.prompt">/);
     expect(write).toMatch(/label=\{addButtonLabel\(child\.name\)\} onPress=\{\(\) => keep\(true\)\} disabled=\{empty\}/);
     expect(write).toMatch(/label=\{copy\.review\.destination\.privateButton\} onPress=\{\(\) => keep\(false\)\} disabled=\{empty\}/);
     expect(write).not.toMatch(/typing\.saveButton/);

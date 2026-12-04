@@ -52,6 +52,7 @@ import { Lamp } from '@/components/ui/lamp';
 import { SafeAreaView } from '@/components/ui/safe-area-view';
 import { ModalHeader } from '@/components/ui/screen-header';
 import { Text } from '@/components/ui/text';
+import { SpokenLine, useSpoken } from '@/components/ui/spoken-line';
 import { TextField } from '@/components/ui/text-field';
 import { announce, useIsAccessibilitySize, useTheme } from '@/lib/a11y';
 import { createFirstFocus, createWriteSession, leavesForeground, writePageFull } from '@/components/capture/write-session.logic';
@@ -111,6 +112,7 @@ export default function Write() {
   // Every prompt shown in this sheet, in order (the one on screen last), and how many presses so far.
   const shownKeys = useRef<string[]>(promptKey ? [promptKey] : []);
   const presses = useRef(0);
+  const [spoken, speak] = useSpoken();
   // What the next draw needs to know about this child's letters, read from the store on the first press only, never
   // when Write opens or on a keystroke.
   const history = useRef<{ recentKeys: string[]; daysSinceLastEntry: number | null } | null>(null);
@@ -264,7 +266,7 @@ export default function Write() {
     haptic('tap');
     setPromptKey(next.prompt.key);
     // Said once; focus stays on the button so a second double-tap swaps again.
-    announce(fill(next.prompt.text, { child: child.name }));
+    speak(fill(next.prompt.text, { child: child.name })); // TalkBack hears it from the SpokenLine (BL-2387)
   };
 
   /** "Add to Asha's book" or "Keep private": one tap keeps the letter (S20). Nothing is kept unless the words are on this phone first. */
@@ -381,6 +383,7 @@ export default function Write() {
       {/* Words on screen that the last write could not keep: the sheet will not swipe away (iOS holds it in place), so
           they are never lost to a swipe. Close stays open in the same case; both work again after the next good write. */}
       <Stack.Screen options={screenOptions} />
+      <SpokenLine spoken={spoken} testID="write.spoken" />
       <Lamp scene="write" />
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={keyboardOffset} className="flex-1">
         <ModalHeader onClose={close} leading={large ? null : status} />
@@ -403,8 +406,7 @@ export default function Write() {
           {prompt && (
             // The prompt is the one literary line above the page (S19), carried over from Tonight or Listen (5.8 row 3).
             <Animated.View key={prompt.key} entering={presses.current === 0 ? undefined : promptIn} exiting={promptOut} layout={promptLayout}>
-              {/* Android's TalkBack reads a new prompt from this live region; announce is VoiceOver only (BL-2387). */}
-              <Text variant="prompt" tone="muted" testID="write.prompt" accessibilityLiveRegion="polite">
+              <Text variant="prompt" tone="muted" testID="write.prompt">
                 {fill(prompt.text, { child: child.name })}
               </Text>
             </Animated.View>

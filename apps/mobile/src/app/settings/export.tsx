@@ -48,7 +48,8 @@ function readLastExport(): string | null {
     return null;
   }
 }
-import { announce, useTheme } from '@/lib/a11y';
+import { SpokenLine, useSpoken } from '@/components/ui/spoken-line';
+import { useTheme } from '@/lib/a11y';
 
 type State =
   | { kind: 'idle' }
@@ -74,6 +75,8 @@ export default function ExportScreen() {
   const e = copy.settings.export;
   const s = exportCopy.screen;
   const [state, setState] = useState<State>({ kind: 'idle' });
+  // What VoiceOver hears through announce, TalkBack hears from the SpokenLine (BL-2387).
+  const [spoken, speak] = useSpoken();
   // Write to us: with no Mail account the address shows to copy (F20-REQ-007).
   const help = useHelpLink();
   const [summary] = useState(() => {
@@ -125,7 +128,7 @@ export default function ExportScreen() {
       pending.current = result;
       trackExportCompleted({ bytes: result.bytes, durationMs: Date.now() - startedAt });
       haptic('success');
-      announce(e.ready); // through the app's gate: never spoken into a take (SR-C-02)
+      speak(e.ready); // VoiceOver through the app's gate: never spoken into a take (SR-C-02); TalkBack from the SpokenLine
       setState({ kind: 'ready', result });
     } catch (err) {
       if (err instanceof ExportCancelledError) {
@@ -205,6 +208,7 @@ export default function ExportScreen() {
   return (
     <PinnedActionLayout contentContainerClassName="gap-7 px-5 pb-6 pt-4" action={primary}>
       <Stack.Screen options={{ title: e.title }} />
+      <SpokenLine spoken={spoken} testID="export.spoken" />
 
       {cover ? (
         <View className="items-center pt-2" testID="export.cover">
@@ -267,8 +271,7 @@ export default function ExportScreen() {
         <View className="gap-4">
           <View className="flex-row items-center gap-2">
             <CheckCircleIcon size={22} color={c.accent} weight="fill" />
-            {/* Android's TalkBack reads it from this live region; the running block's region has gone (BL-2387). */}
-            <Text role="heading" className="text-lg font-medium text-foreground" accessibilityLiveRegion="polite">
+            <Text role="heading" className="text-lg font-medium text-foreground">
               {e.ready}
             </Text>
           </View>

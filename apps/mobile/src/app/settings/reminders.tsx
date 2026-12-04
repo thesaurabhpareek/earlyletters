@@ -48,7 +48,8 @@ import {
   type ReminderPrefs,
 } from '@/lib/reminders';
 import { subscribe } from '@/lib/store';
-import { announce, useIsAccessibilitySize, useTheme } from '@/lib/a11y';
+import { SpokenLine, useSpoken } from '@/components/ui/spoken-line';
+import { useIsAccessibilitySize, useTheme } from '@/lib/a11y';
 import { useMotion } from '@/lib/motion';
 
 type OnCadence = Exclude<Cadence, 'off'>;
@@ -86,6 +87,8 @@ export default function Reminders() {
   const seen = useRef<ReminderPermission | null>(null);
   // A change made on this page, waiting for its "Saved." announcement.
   const changed = useRef(false);
+  // What VoiceOver hears through announce, TalkBack hears from the SpokenLine below; never the toast's line (BL-2387).
+  const [spoken, speak] = useSpoken();
 
   useEffect(() => subscribe(() => setPrefs(readPrefs())), []);
   useEffect(() => subscribeScheduleResult((res) => setScheduleOk(res.ok)), []);
@@ -130,7 +133,7 @@ export default function Reminders() {
     if (!changed.current) return;
     const t = setTimeout(() => {
       changed.current = false;
-      announce(savedAnnouncement(lineRef.current));
+      speak(savedAnnouncement(lineRef.current));
     }, SAVED_ANNOUNCE_MS);
     return () => clearTimeout(t);
   }, [prefs]);
@@ -158,7 +161,7 @@ export default function Reminders() {
         setScheduleOk(res.scheduled.ok);
         const outcome = turnOnOutcome(res, nextLine({ on: true, permission: res.permission, next: nextReminder(), formatTime: formatReminderTime }));
         // "Reminders are on. Next: Tuesday at 8:30 PM.", or "Notifications are off", or the failure line.
-        announce(outcome.message);
+        speak(outcome.message);
       } else {
         setScheduleOk((await disableReminders()).ok);
       }
@@ -172,7 +175,7 @@ export default function Reminders() {
     haptic('tap');
     const res = await rescheduleReminders();
     setScheduleOk(res.ok);
-    announce(res.ok ? savedAnnouncement(lineRef.current) : s.scheduleFailed);
+    speak(res.ok ? savedAnnouncement(lineRef.current) : s.scheduleFailed);
   };
 
   const cadenceOptions: { value: OnCadence; label: string }[] = [
@@ -211,13 +214,13 @@ export default function Reminders() {
     <ScrollView contentContainerClassName="gap-7 px-5 pb-12 pt-4" contentInsetAdjustmentBehavior="automatic">
       {/* The explanation is the switch's footer, on screen before it is ever turned on (CCO-10, LEGAL-REQ-007). */}
       <RemindersSwitch prefs={prefs} permission={permission} busy={busy} onValueChange={(v) => void toggle(v)} />
+      <SpokenLine spoken={spoken} testID="reminders.spoken" />
 
       {showNotificationsOff(prefs, permission) && (
         <Animated.View exiting={motion.reduced ? undefined : FadeOut.duration(tokens.motion.exitMs).reduceMotion(ReduceMotion.Never)} accessible={false} className="gap-3 rounded-[14px] bg-secondary p-4" testID="reminders.denied">
           <View className="flex-row items-center gap-2">
             <WarningCircleIcon size={20} color={c.caution} weight="bold" />
-            {/* Android's TalkBack reads these three lines from their live regions; announce is VoiceOver only (BL-2387). */}
-            <Text variant="headline" asHeading className="shrink" accessibilityLiveRegion="polite">
+            <Text variant="headline" asHeading className="shrink">
               {s.deniedTitle}
             </Text>
           </View>
@@ -230,7 +233,7 @@ export default function Reminders() {
         <View className="gap-3 rounded-[14px] bg-secondary p-4" testID="reminders.failed">
           <View className="flex-row items-center gap-2">
             <WarningCircleIcon size={20} color={c.caution} weight="bold" />
-            <Text variant="subhead" className="shrink" accessibilityLiveRegion="polite">
+            <Text variant="subhead" className="shrink">
               {s.scheduleFailed}
             </Text>
           </View>
@@ -250,7 +253,7 @@ export default function Reminders() {
             )}
             {line && (
               <Animated.View key={line} entering={motion.reduced ? undefined : FadeIn.duration(tokens.motion.swapMs)} className="px-4">
-                <Text variant="subhead" testID="reminders.next" accessibilityLiveRegion="polite">
+                <Text variant="subhead" testID="reminders.next">
                   {line}
                 </Text>
               </Animated.View>

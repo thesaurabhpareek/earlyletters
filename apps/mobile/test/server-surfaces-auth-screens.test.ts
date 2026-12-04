@@ -587,7 +587,7 @@ describe('[S56] Account', () => {
     expect(account).toMatch(/const waitingToSignOut = view\.signOut === 'waiting'/);
     expect(account).toMatch(/\{waitingToSignOut \? \(/);
     expect(account).toMatch(/<ListRow title=\{a\.signOutWaiting\} leading=\{<ActivityIndicator/);
-    expect(account).toMatch(/if \(waitingToSignOut\) announce\(a\.signOutWaiting\)/);
+    expect(account).toMatch(/if \(waitingToSignOut\) speak\(a\.signOutWaiting\)/);
   });
 
   it("signed out: the cover, the title, S52's body with the child's name, and Sign in", () => {
@@ -618,15 +618,15 @@ describe('[S56] Account', () => {
     expect(between(provider, 'const api = useMemo', '[state, sb,')).toMatch(/^\s*endedEarly,$/m);
     expect(provider).toMatch(/\[state, sb, lastMethod, account, providerSignIn, remember, checkGate, claimPending, endedEarly\]/);
     // The page keeps no copy of its own (the BL-479 point 1 bug: a page-local flag is lost when Account is not open).
-    expect(account).toMatch(/const endedEarly = useEarlyEndLine\(auth\.endedEarly, a\.signOutEarly\);/);
+    expect(account).toMatch(/const endedEarly = useEarlyEndLine\(auth\.endedEarly, a\.signOutEarly, speak\);/);
     expect(account).not.toMatch(/nextEndedEarly|heldEndedEarly|setEndedEarly|const previous = useRef/);
     expect(account).not.toMatch(/announce\(a\.signOutEarly\)/);
     // The page speaks only a move of `said` it sees while open, from the count it found on arrival.
     expect(earlyEndLine).toMatch(/const saidAtVisit = useRef\(held\.said\);/);
-    expect(earlyEndLine).toMatch(/if \(held\.said === saidAtVisit\.current\) return;\s*saidAtVisit\.current = held\.said;\s*announce\(line\);/);
+    expect(earlyEndLine).toMatch(/if \(held\.said === saidAtVisit\.current\) return;\s*saidAtVisit\.current = held\.said;\s*say\(line\);/);
     // Between the body and "Sign in" on the signed-out page.
     const out = between(account, 'if (!auth.signedIn) {', 'const provider');
-    expect(out).toMatch(/fill\(a\.signedOutBody[\s\S]*\{endedEarly \? \(\s*<Text variant="body" testID="account\.signOutEarly" accessibilityLiveRegion="polite">\s*\{a\.signOutEarly\}[\s\S]*label=\{a\.signIn\}/);
+    expect(out).toMatch(/fill\(a\.signedOutBody[\s\S]*\{endedEarly \? \(\s*<Text variant="body" testID="account\.signOutEarly">\s*\{a\.signOutEarly\}[\s\S]*label=\{a\.signIn\}/);
   });
 
   it('nothing fades in on a visit; only signing out on this page fades to signed out (MOTION principle 2)', () => {

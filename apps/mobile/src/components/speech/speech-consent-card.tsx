@@ -22,6 +22,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { View } from 'react-native';
 import Animated, { ReduceMotion, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { Button } from '@/components/ui/button';
+import { SpokenLine, useSpoken } from '@/components/ui/spoken-line';
 import { Text } from '@/components/ui/text';
 import { announce, useIsLargeText, useTheme } from '@/lib/a11y';
 import { fill } from '@/lib/copy';
@@ -53,10 +54,12 @@ export function SpeechConsentCard({ language }: { language: SpeechLanguage }) {
   const ready = useMemo(() => onThisPhone(language), [language]);
   const [choice, setChoice] = useState<SpeechDownloadChoice | null>(() => speechDownloadChoice());
   const download = useSpeechDownload(choice === 'yes' && !ready ? language : null);
+  // What VoiceOver hears through announce, TalkBack hears from the SpokenLine; "Later" has its own live region (BL-2387).
+  const [spoken, speak] = useSpoken();
 
   const yes = () => {
     setChoice('yes');
-    announce(t.chosenYes);
+    speak(t.chosenYes);
     void startSpeechDownload(language); // a tap is the consent; it also records the yes
   };
   const later = () => {
@@ -77,18 +80,19 @@ export function SpeechConsentCard({ language }: { language: SpeechLanguage }) {
     if (choice !== 'yes') return;
     const text = stateAnnouncement(said.current, line);
     said.current = line;
-    if (text) announce(text);
-  }, [choice, line]);
+    if (text) speak(text);
+  }, [choice, line, speak]);
 
   // The words are already on this phone: nothing to ask.
   if (ready) return null;
 
   const retry = () => {
-    announce(t.chosenYes);
+    speak(t.chosenYes);
     void startSpeechDownload(language);
   };
   return (
     <Animated.View layout={motion.layout('standard')} className="gap-2 rounded-md bg-secondary p-4" testID="speech.card">
+      <SpokenLine spoken={spoken} testID="speech.spoken" />
       {choice === null ? (
         <>
           <Text variant="headline" asHeading={2}>
@@ -112,14 +116,9 @@ export function SpeechConsentCard({ language }: { language: SpeechLanguage }) {
         </>
       ) : choice === 'yes' ? (
         <View className="gap-2">
-          {/* Android's TalkBack reads these from their live regions (announce is VoiceOver only); not the bar's percent (BL-2387). */}
-          {line.lead ? (
-            <Text variant="callout" accessibilityLiveRegion="polite">
-              {line.lead}
-            </Text>
-          ) : null}
+          {line.lead ? <Text variant="callout">{line.lead}</Text> : null}
           {line.bar === null ? (
-            <Text variant={line.lead ? 'footnote' : 'callout'} tone="default" accessibilityLiveRegion="polite">
+            <Text variant={line.lead ? 'footnote' : 'callout'} tone="default">
               {line.text}
             </Text>
           ) : (
