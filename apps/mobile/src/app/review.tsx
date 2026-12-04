@@ -126,6 +126,7 @@ import { InlineState, StateScreen } from '@/components/ui/state-screen';
 import { Text } from '@/components/ui/text';
 import { useToast } from '@/components/ui/toast';
 import { billingCopy } from '@scribe/content';
+import { EV } from '@scribe/analytics';
 import { childIndexOf, fromReminderWithin2h, promptKindOf, track, trackLetterSaved, trackMachineEditsRejected, wordCountOf } from '@/lib/analytics/track';
 import { setAudioMode } from '@/lib/audio-mode';
 import { consumeKeep, peekKeep } from '@/lib/capture/keep-intent';
@@ -390,7 +391,7 @@ export default function Review() {
 
   // The calm "could not write it down" card counts as a shown error (error_shown, once per failure).
   useEffect(() => {
-    if (job?.phase === 'failed') track('system:error_view', { code: 'transcription_failed' });
+    if (job?.phase === 'failed') track(EV.errorShown, { code: 'transcription_failed' });
   }, [job?.phase]);
 
   // S14: how long the words have been on their way, and since the last sign of progress (a new part or phase).
@@ -712,7 +713,7 @@ export default function Review() {
       finishSave(inBook, firstLetter);
     } catch {
       saving.current = false;
-      track('system:error_view', { code: 'save_failed' });
+      track(EV.errorShown, { code: 'save_failed' });
       setSaveFailed(true); // the draft is intact; nothing was half-saved
     }
   };
@@ -911,7 +912,7 @@ export default function Review() {
           // a hold that does not take still closes, uncounted, and Tonight shows the draft as it was.
           const outcome = holdOnce(holding, () => (later ? true : holdDraft(draft.id, { inBookChoice: heldInBook.current })));
           if (outcome === 'again') return;
-          if (outcome === 'held') track('plus:letter_hold_create', { letters_kept: Math.min(1000, gate.lettersKept) });
+          if (outcome === 'held') track(EV.letterHeld, { letters_kept: Math.min(1000, gate.lettersKept) });
           router.back();
         }}
         onPlus={() => setGate(null)} // the same Review again; the person taps Keep

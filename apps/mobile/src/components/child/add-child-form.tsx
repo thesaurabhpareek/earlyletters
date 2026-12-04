@@ -23,6 +23,7 @@ import { Chip, ChoiceGroup } from '@/components/ui/choice-group';
 import { Text } from '@/components/ui/text';
 import { TextField } from '@/components/ui/text-field';
 import { announce, useFocusOnMount, useTheme } from '@/lib/a11y';
+import { EV } from '@scribe/analytics';
 import { ordinalOf, track } from '@/lib/analytics/track';
 import { copy, fill } from '@/lib/copy';
 import { haptic } from '@/lib/haptics';
@@ -78,7 +79,7 @@ export function AddChildForm() {
     const signsAs = getActiveChild()?.signsAs ?? '';
     const child = addChild({ ...values, signsAs });
     setActiveChildId(child.id);
-    track('onboarding:book_create', { has_date: true, child_ordinal: ordinalOf(child.id), in_first_run: false, added_together: false });
+    track(EV.childAdded, { has_date: true, child_ordinal: ordinalOf(child.id), in_first_run: false, added_together: false });
     haptic('success');
     router.dismissTo('/book');
   };

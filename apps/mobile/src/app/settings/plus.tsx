@@ -20,6 +20,7 @@ import { ListRow, ListSection } from '@/components/ui/list-row';
 import { Text } from '@/components/ui/text';
 import { ownSubscription, planScreen, restoreResult } from '@/components/settings/plan.logic';
 import { announce, useTheme } from '@/lib/a11y';
+import { EV } from '@scribe/analytics';
 import { track } from '@/lib/analytics/track';
 import {
   askPlanReminderPermission,
@@ -185,9 +186,9 @@ export default function PlanSettings() {
             testID="plan.seePlans"
             onPress={() =>
               run('store', async () => {
-                track('plus:offer_view', { trigger: 'settings' });
+                track(EV.plusOfferViewed, { trigger: 'settings' });
                 const outcome = await presentPlusStore();
-                if (outcome !== 'busy') track('plus:offer_end', { trigger: 'settings', outcome });
+                if (outcome !== 'busy') track(EV.plusOfferClosed, { trigger: 'settings', outcome });
                 return outcome === 'purchased' ? billingCopy.gate.isOn : null;
               })
             }
