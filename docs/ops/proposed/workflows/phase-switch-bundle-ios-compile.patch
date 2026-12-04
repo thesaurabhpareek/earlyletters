@@ -6,9 +6,9 @@
  
 +      # BL-2272: the JavaScript this Release build handed to hermesc (react-native-xcode.sh writes it to
 +      # CONFIGURATION_BUILD_DIR and compiles a copy into the app) must carry every phase switch off. The check
-+      # exports the same tree once more with canary values in the env this job built from (testflight, servers off)
-+      # and requires this file to equal that export except at the switch sites, so a stale Metro cache or a plugin
-+      # that acted during prebuild shows here. docs/ops/proposed/phase-switch-bundle-check.md.
++      # exports the same tree three more times (canary, unset, all on) in the env this job built from (testflight,
++      # servers off) and requires this file to equal the canary export except at the switch sites, so a stale Metro
++      # cache or a plugin that acted during prebuild shows here. docs/ops/proposed/phase-switch-bundle-check.md.
 +      - name: The store-profile JavaScript carries every phase switch off (BL-2272)
 +        run: |
 +          set -euo pipefail

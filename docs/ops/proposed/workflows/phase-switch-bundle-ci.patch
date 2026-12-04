@@ -1,6 +1,6 @@
 --- a/.github/workflows/ci.yml
 +++ b/.github/workflows/ci.yml
-@@ -156,6 +156,42 @@
+@@ -156,6 +156,43 @@
          working-directory: apps/mobile
          run: npx tsc --noEmit
  
@@ -10,13 +10,14 @@
 +    # what it proves and what it cannot). Proposed in docs/ops/proposed/phase-switch-bundle-check.md. It sits with the
 +    # other export checks (this job, seam-guard, and size-gate once pasted), runs on the same lane as seam-guard, and
 +    # is advisory: it is not in the needs of `required` until Karma adds it. The check's own tests run on every pull
-+    # request; the exports (two per store profile and two for the positive control, about 40 s each on 4 cores) run
-+    # only when base...head touches a path that can reach a store bundle or change the check. No secrets.
++    # request; the exports (four per store profile, twelve in all, about 40 s each on 4 cores; each profile's all-on
++    # export is its positive control) run only when base...head touches a path that can reach a store bundle or
++    # change the check. No secrets.
 +    name: phase switches off in store bundles (BL-2272)
 +    needs: install
 +    if: needs.install.outputs.heavy == 'true'
 +    runs-on: ubuntu-24.04
-+    timeout-minutes: 20
++    timeout-minutes: 30
 +    permissions:
 +      contents: read
 +    steps:
@@ -36,9 +37,9 @@
 +          set -euo pipefail
 +          node scripts/release/phase-switch-bundle-check.mjs --changed-since "$BASE" "$HEAD" | tee decision.txt
 +          grep '^run=' decision.txt >> "$GITHUB_OUTPUT"
-+      - name: Export each store profile with canaries and as it builds, check both, then the positive control
++      - name: Export each store profile four ways (canary, unset, all on, as it builds) and check
 +        if: steps.changed.outputs.run == 'true'
-+        run: node scripts/release/phase-switch-bundle-check.mjs --store-profiles --control
++        run: node scripts/release/phase-switch-bundle-check.mjs --store-profiles
 +
    seam-guard:
      # Release check B-8 (apps/mobile/e2e/TESTID_REQUESTS.md section 4): no e2e seam code in a bundle

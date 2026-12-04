@@ -15,7 +15,7 @@ import { canaries, checkTexts, exportEmbed, buildEnv, main } from './phase-switc
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const RUN = process.env.BL2272_BUNDLES === '1';
-const SKIP = RUN ? false : 'set BL2272_BUNDLES=1 to build real bundles (about 10 minutes)';
+const SKIP = RUN ? false : 'set BL2272_BUNDLES=1 to build real bundles (about 25 minutes on 4 cores)';
 const LONG = 30 * 60_000;
 const scratch = [];
 after(() => {

@@ -297,7 +297,7 @@ test('[BL-2272] the ci.yml proposal: one job before seam-guard, advisory, on the
     for (const s of job.steps) if (s.run) assert.doesNotMatch(s.run, /\$\{\{/);
     const runs = job.steps.map((s) => s.run ?? '').join('\n');
     assert.match(runs, /node --test scripts\/release\/phase-switch-bundle-check\.test\.mjs/);
-    assert.match(runs, /phase-switch-bundle-check\.mjs --store-profiles --control/);
+    assert.match(runs, /phase-switch-bundle-check\.mjs --store-profiles$/m);
     assert.equal(job.steps.at(-1).if, "steps.changed.outputs.run == 'true'");
   }
 });

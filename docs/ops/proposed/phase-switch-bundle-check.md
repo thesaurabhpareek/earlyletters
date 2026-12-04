@@ -8,15 +8,20 @@ PR #2124 added the seven NX-39 phase switches (`MEDIA_PHASE_SWITCHES` in `apps/m
 
 ## What the check does
 
-For each store profile (`preview`, `production`, `testflight`, read from `eas.json` as seam-guard reads them):
+For each store profile (`preview`, `production`, `testflight`, read from `eas.json` as seam-guard reads them), four exports, each `expo export:embed --platform ios --dev false --minify false` (what `react-native-xcode.sh` runs for a Hermes Release build) with the profile's env except for the seven switches:
 
-1. A canary export: `expo export:embed --platform ios --dev false --minify false` (what `react-native-xcode.sh` runs for a Hermes Release build) with the profile's env, each switch set to its own canary that both readers parse as off.
-2. The target: the same export with the profile's own values, or the file given with `--bundle`.
-3. The target must equal the canary export with one literal at each canary site, byte for byte elsewhere.
-4. Census of the canary export: every switch value lands only in `capabilities.ts` (each of the seven once) and `lib/photos/flag.ts` (P0 once). Readers are found by running the module in a Node vm and reading its exports; the app itself never starts (the bundle's own `__r` calls are stubbed while it loads).
-5. In the target: every literal at a switch site is off, and the emitted readers, run in a vm, say off: each phase's own value in `capabilities.ts` (each row's `needs` cleared first) and `photosBuildEnabled()`.
+1. Canary: each switch gets its own canary value that both readers parse as off. It shows where each value lands.
+2. Unset: the seven left out of the env. All-on: the seven set to `on`.
+3. Target: the profile's own values, or the file given with `--bundle`.
 
-Every export gets an empty TMPDIR, so Metro's cache starts empty whatever `CI` says. `--control` exports the first profile once more with `EXPO_PUBLIC_VIDEO=on` and fails unless the check reports it.
+Then:
+
+- The target, the unset export and the all-on export must each equal the canary export with one literal at each canary site, byte for byte elsewhere. Metro folds constants in a Release transform (`constantFoldingPlugin`), so a read like `!!process.env.EXPO_PUBLIC_VIDEO` ships as `true` and leaves no canary to find (measured: route 4 below emits `var videoOn = true;`). It still shows, because its code changes when the value goes from written to unset.
+- Census of the canary export: every switch value lands only in `capabilities.ts` (each of the seven once) and `lib/photos/flag.ts` (P0 once). The readers are found by their exports, run in a Node vm; the app itself never starts (the bundle's own `__r` calls are stubbed while it loads).
+- In the target: every literal at a switch site is off, and the emitted readers, run in a vm, say off: each phase's own value in `capabilities.ts` (each row's `needs` cleared first, so P3 is not reported off only because P0 is) and `photosBuildEnabled()`.
+- Positive control, every profile: the same readers run in the all-on export must say on for all eight reads.
+
+Every export gets an empty TMPDIR, so Metro's cache starts empty whatever `CI` says. `--control` (optional) also exports one profile with only `EXPO_PUBLIC_VIDEO=on`, which exercises the `needs` probe on the real code.
 
 What it cannot see (also in the script's header): a switch read by a name built at run time (not inlined); app code that writes `process.env` or calls a tests-only setter at run time; native code or Info.plist values a config plugin writes; EAS environment variables on expo.dev (BL-2273), which reach an EAS build but not these exports; remote config. With `--bundle` it checks the file it is given, not proof of what was uploaded.
 
@@ -26,19 +31,19 @@ What it cannot see (also in the script's header): a switch read by a name built 
 
 `docs/ops/proposed/workflows/phase-switch-bundle-ci.patch` adds one job, `phase-switch-bundle`, immediately before `  seam-guard:`, so the export checks sit together: this job, `seam-guard` (B-8), and `size-gate` once its proposal (`size-gate.md`) is pasted before `  required:`. It cannot go between seam-guard and size-gate or after size-gate, because `scripts/size/lib.test.ts` (`[BL-2130]`) pins seam-guard, size-gate and required in a row.
 
-The job is seam-guard's shape: `needs: install`, the `heavy` lane, checkout with `persist-credentials: false`, the check's fast tests on every pull request, then `--changed-since` (seam-guard's `BUNDLE_PATHS` plus this check's files) to decide whether to export, then `--store-profiles --control`: eight exports, about 40 s each on 4 cores here, so about 5 to 6 minutes. It is advisory: `required` does not need it until Karma adds it.
+The job is seam-guard's shape: `needs: install`, the `heavy` lane, checkout with `persist-credentials: false`, the check's fast tests on every pull request, then `--changed-since` (seam-guard's `BUNDLE_PATHS` plus this check's files) to decide whether to export, then `--store-profiles`: twelve exports, about 40 s each on 4 cores here, so about 8 minutes (not measured on a GitHub runner; `timeout-minutes: 30`). If that is too slow, the unset and all-on exports test the tree more than the profile and could run for one profile only; that is a later change, not this proposal. It is advisory: `required` does not need it until Karma adds it.
 
 Apply: `git apply docs/ops/proposed/workflows/phase-switch-bundle-ci.patch`, then delete the patch and mark this section applied in the same commit (`workflows-retired.md`, "The rule from here").
 
 ### 2. ios-compile.yml: the JavaScript the Release app compiled
 
-`docs/ops/proposed/workflows/phase-switch-bundle-ios-compile.patch` adds one step to the store-profile Release launch job, after "The app is the store-profile build, carries no seam and has its source map". The `.app` holds Hermes bytecode, which the check cannot read; the JavaScript `react-native-xcode.sh` handed to hermesc stays at `$CONFIGURATION_BUILD_DIR/main.jsbundle` (`DerivedData/Build/Products/Release-iphonesimulator/main.jsbundle`). The step runs `--profile testflight --set EXPO_PUBLIC_SERVER_FEATURES=off --bundle <that file>`, the env the job builds with. This is the only place the check reads a bundle a real prebuild and Xcode build made, so it is where a config plugin's prebuild code and a stale cache would show. About one extra export (the canary) on the macOS runner.
+`docs/ops/proposed/workflows/phase-switch-bundle-ios-compile.patch` adds one step to the store-profile Release launch job, after "The app is the store-profile build, carries no seam and has its source map". The `.app` holds Hermes bytecode, which the check cannot read; the JavaScript `react-native-xcode.sh` handed to hermesc stays at `$CONFIGURATION_BUILD_DIR/main.jsbundle` (`DerivedData/Build/Products/Release-iphonesimulator/main.jsbundle`). The step runs `--profile testflight --set EXPO_PUBLIC_SERVER_FEATURES=off --bundle <that file>`, the env the job builds with. This is the only place the check reads a bundle a real prebuild and Xcode build made, so it is where a config plugin's prebuild code and a stale cache would show. Three extra exports (canary, unset, all on) on the macOS runner.
 
 ## How to verify
 
 - `node --test scripts/release/phase-switch-bundle-check.test.mjs` (also in root `npm test`).
-- `BL2272_BUNDLES=1 node --test --test-concurrency=1 scripts/release/phase-switch-bundle-check.bundles.test.mjs`: the store profiles and the control pass, each of the four routes fails the check on a real export of the real app (route 2 runs a real `expo prebuild`, which downloads Expo's template from npm), `--bundle` fails an artifact built on a warm cache, and two exports in a row inline their own values.
-- `node scripts/release/phase-switch-bundle-check.mjs --store-profiles --control` from the repository root.
+- `BL2272_BUNDLES=1 node --test --test-concurrency=1 scripts/release/phase-switch-bundle-check.bundles.test.mjs` (about 37 exports, 25 minutes on 4 cores): the store profiles and `--control` pass, each of the four routes fails the check on a real export of the real app (route 2 runs a real `expo prebuild`, which downloads Expo's template from npm), `--bundle` fails an artifact built on a warm cache, and two exports in a row inline their own values.
+- `node scripts/release/phase-switch-bundle-check.mjs --store-profiles` from the repository root.
 
 ## Not verified
 
