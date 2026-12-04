@@ -277,6 +277,8 @@ const RPCS = [
   ['record_policy_act', `select public.record_policy_act('privacy', '1.0.0', 'acknowledge', 'signin_sheet', 'auth.sheet', '1', 'ios')`, ['ok', 'ok', 'ok', 'ok', 'SCANO', '42501']],
   ['policy_actions_needed', `select * from public.policy_actions_needed()`,              ['ok', 'ok', 'ok', 'ok', 'SCANO', '42501']],
   ['my_sync_gate', `select * from public.my_sync_gate()`,                                ['ok', 'ok', 'ok', 'ok', 'SCANO', '42501']],
+  // 20261204100000 (BL-1044; behaviour in consent_withdraw_sensitive_data.test.mjs): every consented full account may withdraw its own sensitive-data consent; each cell is rolled back.
+  ['withdraw_sensitive_data', `select * from public.withdraw_sensitive_data('1', 'ios')`,   ['ok', 'ok', 'ok', 'ok', 'SCANO', '42501']],
   // Sync (20261004100000_sync_engine.sql; behaviour in sync_engine.test.mjs).
   ['sync_books', `select public.sync_books()`,                                            ['ok', 'ok', 'ok', 'ok', 'SCANO', '42501']],
   ['sync_pull', `select public.sync_pull('{}'::jsonb, 10)`,                              ['ok', 'ok', 'ok', 'ok', 'SCANO', '42501']],

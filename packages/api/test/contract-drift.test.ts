@@ -625,6 +625,7 @@ describe('[ADR-0017] every live RPC is called with a parameter list one of its l
     syncPull: { args: argsOf<SyncPullArgs>()(['p_since', 'p_limit', 'p_api_version']), planned: ['p_api_version'] },
     syncBooks: { args: [] },
     policyActionsNeeded: { args: [] },
+    withdrawSensitiveData: { args: ['p_app_version', 'p_platform', 'p_locale', 'p_client_recorded_at', 'p_rendered_sha256', 'p_app_build', 'p_os_major'] },
     createInvite: { args: argsOf<CreateInviteArgsV0>()(['p_child', 'p_role', 'p_signs_as']) },
     createInviteV2: { args: argsOf<CreateInviteArgs>()(['p_invite_id', 'p_child', 'p_role', 'p_token_hash', 'p_code_hash', 'p_signs_as']) },
     peekInvite: { args: argsOf<PeekInviteArgs>()(['p_token']) },

@@ -144,6 +144,13 @@ export const ENDPOINTS = {
   
     capability: 'signIn',
   },
+  // BL-1044: withdraw sensitive-data consent. One policy act through record_policy_act, so it shares that
+  // function's 60 an hour ceiling. Never behind a kill switch: stepping back is always available (LEGAL-REQ-009).
+  withdrawSensitiveData: {
+    method: 'POST', path: '/rest/v1/rpc/withdraw_sensitive_data', class: 'write_rpc', auth: 'user_jwt',
+    idempotency: 'idempotency_key', rateLimit: { limit: 60, windowSeconds: 3600, per: 'user', enforcedBy: 'rpc' }, status: 'live',
+    capability: 'signIn',
+  },
   policyActionsNeeded: {
     method: 'POST', path: '/rest/v1/rpc/policy_actions_needed', class: 'read_rpc', auth: 'user_jwt',
     idempotency: 'safe_method', rateLimit: { limit: 60, windowSeconds: 3600, per: 'user', enforcedBy: 'client' }, status: 'live',
