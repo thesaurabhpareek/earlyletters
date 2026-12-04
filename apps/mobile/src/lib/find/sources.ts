@@ -18,6 +18,7 @@
  * another change) reports `available() === false` and contributes nothing, so Find does not depend on them. When the
  * table appears, the next `ensureSearchIndex` rebuilds the view and the catch-up indexes the extra words.
  */
+import { bookNotDeletedSql } from '../db/repos/book-deleted';
 import type { SqlDb } from '../db/sql';
 
 export interface FindExtraSource {
@@ -76,8 +77,6 @@ export const SEARCH_VIEW = 'searchable_letters';
 
 /** The owner of this phone's letters, as the free-letter ledger reads it (sync/outbox.ts SYNC_SETTING.owner). */
 const OWNER_KEY = 'sync.ownerId';
-/** Per-book delete mark (repos/wipe.ts BOOK_DELETED_PREFIX). */
-const BOOK_DELETED_PREFIX = 'book.deletedAt.';
 
 export function searchableViewSql(sources: FindExtraSource[]): string {
   const extra = sources.length
@@ -96,7 +95,7 @@ export function searchableViewSql(sources: FindExtraSource[]): string {
     AND trim(e.final_text) <> ''
     AND (e.in_book = 1 OR e.author_id IS NULL OR e.author_id = COALESCE((SELECT value FROM settings WHERE key = '${OWNER_KEY}'), ''))
     AND c.server_state NOT IN ('left', 'deleted')
-    AND NOT EXISTS (SELECT 1 FROM settings s WHERE s.key = '${BOOK_DELETED_PREFIX}' || c.id)
+    AND ${bookNotDeletedSql('c.id')}
     AND p.hidden_at IS NULL AND c.hidden_at IS NULL${visible}`;
 }
 

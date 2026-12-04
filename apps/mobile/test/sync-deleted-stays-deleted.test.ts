@@ -20,7 +20,7 @@ import { migrate } from '../src/lib/db/migrations';
 import { BOOK_DELETED_PREFIX } from '../src/lib/db/repos/wipe';
 import type { SqlDb } from '../src/lib/db/sql';
 import { enterRestoreMode } from '../src/lib/sync/merge';
-import { enqueueEntryRestore, writeSetting } from '../src/lib/sync/outbox';
+import { enqueueEntryDelete, enqueueEntryRestore, writeSetting } from '../src/lib/sync/outbox';
 import { claimRestoredBook, retryRefusedBook, takeOwnership } from '../src/lib/sync/ownership';
 import { nodeDb } from './helpers/node-db';
 import { insertBook } from './helpers/store-fixture';
@@ -118,6 +118,26 @@ describe('BL-2307: a book in Recently deleted is never sent again', () => {
     expect(opsOf(db, liveLetter)).toEqual(['entry.restore', 'entry.upsert']);
     expect(opsOf(db, goneLetter)).toEqual([]); // M3
     expect(db.get<{ n: number }>('SELECT COUNT(*) AS n FROM sync_outbox WHERE book_id = ?', gone)!.n).toBe(0);
+  });
+
+  it('[BL-2261] a letter deleted before its book, then restored: the unsent delete is dropped first, and nothing goes up', () => {
+    const db = signedInPhone();
+    const gone = book(db, 'Dev', 'synced');
+    const goneLetter = syncedLetter(db, gone, 'Dev, you clapped for the bath.');
+    // The letter is deleted while its book is live: an entry.delete waits, never sent.
+    db.transaction(() => {
+      db.run('UPDATE entries SET deleted_at = ? WHERE id = ?', NOW, goneLetter);
+      enqueueEntryDelete(db, goneLetter, ctx);
+    });
+    expect(opsOf(db, goneLetter)).toEqual(['entry.delete']);
+    // Then the whole book goes to Recently deleted, and the letter is brought back.
+    deleteBookHere(db, gone);
+    db.transaction(() => {
+      db.run('UPDATE entries SET deleted_at = NULL WHERE id = ?', goneLetter);
+      enqueueEntryRestore(db, goneLetter, ctx);
+    });
+    // The delete the server never saw is gone (the book guard sits after that drop, outbox.ts), and nothing else is queued.
+    expect(opsOf(db, goneLetter)).toEqual([]);
   });
 
   it('a refused book in Recently deleted stays refused when its retry is asked for; a live refused book is sent', () => {

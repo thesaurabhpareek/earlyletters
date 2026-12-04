@@ -20,7 +20,7 @@
 import { prefsRow, upsertPrefs } from '../db/repos/children';
 import { KEEP_BASE_IF_SAME_INCOMING, KEEP_BASE_IF_SAME_WORDS, WORDS_UNREVIEWED } from '../db/repos/entries';
 import { forgetDraftFromName } from '../db/repos/drafts';
-import { BOOK_DELETED_PREFIX } from '../db/repos/wipe';
+import { bookNotDeletedSql } from '../db/repos/book-deleted';
 import type { SqlDb } from '../db/sql';
 import {
   ALL_GROUPS,
@@ -77,12 +77,6 @@ import {
 const MOD48 = 2 ** 48;
 /** An erase refused by a server that cannot erase yet tries again after this long. */
 const ERASE_RETRY_MS = 6 * 3600_000;
-
-/**
- * SQL test that the book named by `col` is not waiting in Recently deleted on this phone (`book.deletedAt.<id>`,
- * db/repos/wipe.ts; the same test as ownership.ts notDeleted). A row with no book passes.
- */
-const notInRecentlyDeleted = (col: string) => `NOT EXISTS (SELECT 1 FROM settings s WHERE s.key = '${BOOK_DELETED_PREFIX}' || ${col})`;
 
 /** The digest the server computes: count and 48-bit sum of the ids' last 12 hex digits. */
 export function digestOf(ids: Iterable<string>): Digest {
@@ -946,7 +940,7 @@ export function enterRestoreMode(db: SqlDb, res: PullResponse, ctx: EnqueueConte
   writeSetting(db, SYNC_SETTING.restoreAt, ctx.now);
   let queued = 0;
   const books = db.all<{ id: string; name: string; birthday: string | null; due_date: string | null }>(
-    `SELECT id, name, birthday, due_date FROM children WHERE created_by_me = 1 AND server_state = 'synced' AND ${notInRecentlyDeleted('children.id')}`,
+    `SELECT id, name, birthday, due_date FROM children WHERE created_by_me = 1 AND server_state = 'synced' AND ${bookNotDeletedSql('children.id')}`,
   );
   for (const c of books) {
     appendOp(db, { type: 'book.create', id: c.id, data: { name: c.name, date_of_birth: c.birthday, due_date: c.due_date } }, ctx, { lane: 0, bookId: c.id });
@@ -957,7 +951,7 @@ export function enterRestoreMode(db: SqlDb, res: PullResponse, ctx: EnqueueConte
   const mine = db.all<LocalEntryRow>(
     `SELECT * FROM entries WHERE server_version IS NOT NULL AND sync_state NOT IN ('gone', 'erased')
        AND (author_id IS NULL OR author_id = ?) AND (? = 1 OR server_epoch IS NULL OR server_epoch <> ?)
-       AND ${notInRecentlyDeleted('entries.child_id')}`,
+       AND ${bookNotDeletedSql('entries.child_id')}`,
     owner ?? '', everything ? 1 : 0, res.epoch,
   );
   for (const r of mine) {
