@@ -92,30 +92,54 @@ export const COUNTS_DONE = new Set(STATUS_VALUES.filter((v) => eligibility(asTas
 // nothing else gets the exact rewrite; "ready?", "done!" or a cross mark after "done" do not.
 const NOISE = String.raw`[\s,;:./\-*_` + "`" + String.raw`~\p{Cc}\p{Default_Ignorable_Code_Point}]`;
 const ONLY_NOISE = new RegExp(`^${NOISE}*$`, "u");
-const NOISE_ENDS = new RegExp(`^${NOISE}+|${NOISE}+$`, "gu");
+const NOISE_START = new RegExp(`^${NOISE}+`, "u");
+const NOISE_CHAR = new RegExp(`^${NOISE}$`, "u");
 const BLOCKED_HINT = 'write "blocked (BL-n)" with the ids of the rows it waits on';
+
+/**
+ * `s` without noise at either end, in time linear in its length. A regex such as /N+$/ is retried
+ * at every position of a long run of noise that ends in something else, which is quadratic, so the
+ * trailing run is found by stepping back one code point at a time instead.
+ */
+function trimNoise(s) {
+  const start = s.match(NOISE_START);
+  let str = start ? s.slice(start[0].length) : s;
+  let end = str.length;
+  while (end > 0) {
+    const low = str.charCodeAt(end - 1);
+    const width = end > 1 && low >= 0xdc00 && low <= 0xdfff && str.charCodeAt(end - 2) >= 0xd800 && str.charCodeAt(end - 2) <= 0xdbff ? 2 : 1;
+    if (!NOISE_CHAR.test(str.slice(end - width, end))) break;
+    end -= width;
+  }
+  return str.slice(0, end);
+}
 
 /**
  * What to write instead of a misread listed value. Agents apply a "write ..." hint as written, so
  * no option may make the row run earlier, or count as done, than the value its author wrote:
  * - a value the dispatcher never runs (needs-decision, in-review, deferred, ...): that value, with
  *   any text after it moved into a parenthesis, which the dispatcher ignores for such a value;
- * - "ready": "ready" if it is ready now, or "blocked (BL-n)" naming the rows it waits on;
+ * - "ready": "ready" if it is ready now, "blocked (BL-n)" naming the rows it waits on, or
+ *   "blocked (<rest>)", which runs once the rows it names are done and never if it names
+ *   anything else (a decision, a person);
  * - "done": "done" if it is finished now, or "in-review (<rest>)" if it waits on a merge or
  *   review; never "blocked", which would run a finished row again once its blockers are done;
- * - "blocked": always "blocked (BL-n)", since a bare "blocked" has no blockers and runs at once.
+ * - "blocked": always "blocked (BL-n)", since a bare "blocked" has no blockers and runs at once,
+ *   and with text after it also "blocked (<rest>)", as for "ready".
  * The dispatcher reads "partly" for "partly done", so that value never reaches here.
  */
 function hint(statusText, value) {
-  if (value === "blocked") return BLOCKED_HINT;
   const m = statusText.match(new RegExp(`^\\s*${value.replace(/ /g, "\\s+")}`, "i"));
   const rest = statusText.slice(m ? m[0].length : 0);
-  if (ONLY_NOISE.test(rest)) return `write "${value}"`;
-  const core = rest.replace(NOISE_ENDS, "");
-  // "done, (PR #9)" becomes "in-review (PR #9)", not "in-review ((PR #9))".
-  const inner = /^\([^()]*\S[^()]*\)$/.test(core) ? core.slice(1, -1).trim() : core;
+  if (ONLY_NOISE.test(rest)) return value === "blocked" ? BLOCKED_HINT : `write "${value}"`;
+  const core = trimNoise(rest);
+  // "done, (PR #9)" becomes "in-review (PR #9)", not "in-review ((PR #9))". Both tests are linear.
+  const inner = /^\([^()]*\)$/.test(core) && /\S/.test(core.slice(1, -1)) ? core.slice(1, -1).trim() : core;
   const shown = echo(inner, REST_MAX);
-  if (value === "ready") return `write "ready" if the row really is ready now, or "blocked (BL-n)" with the ids of the rows it waits on if it waits on other rows`;
+  // "blocked (<rest>)" runs once the rows it names are done, or never if it names anything else.
+  const asBlocked = `"blocked (${shown})" if that says what it waits on`;
+  if (value === "blocked") return `${BLOCKED_HINT}, or ${asBlocked}`;
+  if (value === "ready") return `write "ready" if it is ready now, "blocked (BL-n)" with the ids of the rows it waits on, or ${asBlocked}`;
   if (value === "done") return `write "done" if the row is finished now, or "in-review (${shown})" if it waits on a merge or review`;
   if (!RUNS.has(value) && !COUNTS_DONE.has(value)) return `write "${value} (${shown})"`;
   // A value the dispatcher runs or counts done that no case above names: offer only the author's own.
