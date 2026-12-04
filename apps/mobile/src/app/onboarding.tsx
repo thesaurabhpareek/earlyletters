@@ -31,6 +31,7 @@
 import { router, usePathname, type Href } from 'expo-router';
 import { LockSimpleIcon } from 'phosphor-react-native/src/icons/LockSimple';
 import { MicrophoneIcon } from 'phosphor-react-native/src/icons/Microphone';
+import { PencilSimpleLineIcon } from 'phosphor-react-native/src/icons/PencilSimpleLine';
 import { PlusIcon } from 'phosphor-react-native/src/icons/Plus';
 import { WarningCircleIcon } from 'phosphor-react-native/src/icons/WarningCircle';
 import { XIcon } from 'phosphor-react-native/src/icons/X';
@@ -472,14 +473,25 @@ function FirstRunSteps({ localStartChosen: chosenOnOutage = false, onPastWelcome
                     <Text ref={heading} variant="display" asHeading={1}>
                       {o.promise.title}
                     </Text>
-                    <Text variant="body">{o.promise.body2}</Text>
+                    {/*
+                     * BL-424: the three promises carry the same weight, so each is the same IconRow (same type, tone and
+                     * icon size); before, the first was body type and the other two muted callout, so two read as fine
+                     * print. The words are unchanged. The first row stays straight after the title, in the layout and in
+                     * VoiceOver order, because the title and that line together are the sentence the founder signed off.
+                     * Its icon is the pencil with a line, the app's mark for changed words on a letter.
+                     */}
+                    <View className="gap-4">
+                      <IconRow icon={PencilSimpleLineIcon} text={o.promise.body2} />
+                      <IconRow icon={MicrophoneIcon} text={fill(o.promise.recordingBody, { child: o.childFallback })} />
+                      <IconRow icon={LockSimpleIcon} text={o.promise.privateNote} />
+                    </View>
                   </View>
-                  {/* A small fix, shown: the real engine's marks on a fictional sentence (S04). */}
+                  {/*
+                   * A small fix, shown: the real engine's marks on a fictional sentence (S04). It comes after the three
+                   * promises, not between them, so they stay one even group and the reading order stays title, the three
+                   * promises, then the example.
+                   */}
                   <PromiseSample />
-                  <View className="gap-6">
-                    <IconRow icon={MicrophoneIcon} text={fill(o.promise.recordingBody, { child: o.childFallback })} />
-                    <IconRow icon={LockSimpleIcon} text={o.promise.privateNote} />
-                  </View>
                 </>
               )}
 
@@ -684,13 +696,17 @@ function FirstRunSteps({ localStartChosen: chosenOnOutage = false, onPastWelcome
   );
 }
 
-/** One line on the promise with its glyph (Phosphor Regular 20 pt, textMuted). */
+/**
+ * One promise on the first-run promise screen, with its glyph (Phosphor Regular 20 pt, textMuted). BL-424: type, tone
+ * and icon size live here and nowhere else, so every promise has the same weight; a caller passes only the icon and the
+ * words. The 20 pt icon sits 2 pt down, centred on body's 24 pt first line.
+ */
 function IconRow({ icon: Icon, text }: { icon: PhosphorIcon; text: string }) {
   const { c } = useTheme();
   return (
     <View className="flex-row items-start gap-3">
       <Icon size={20} color={c.textMuted} style={{ marginTop: 2 }} />
-      <Text variant="callout" tone="muted" className="flex-1">
+      <Text variant="body" tone="default" className="flex-1">
         {text}
       </Text>
     </View>
