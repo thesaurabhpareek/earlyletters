@@ -2,8 +2,8 @@
 import { en } from '../strings.en';
 
 /**
- * Said under the code field while the email is on its way (S54, P8a critics S2), and only where this phone holds a book:
- * the code screen draws it only when a book exists (`useChildren().active`). It is NOT in any error line, because an error
+ * Said under the code field while the email is on its way (S54, P8a critics S2), and only where there are letters here:
+ * the code screen draws it only when the active book holds a letter (`useHoldsALetter()`, BL-2372). It is NOT in any error line, because an error
  * is also read on a fresh install or a restored phone, where there are no letters here to be "still" anywhere.
  * Build 12: it says where the letters are, not that they are "safe" (VOICE.md, "safe"): there is no recording backup, so
  * a promise of safety is one the build does not make. The key keeps its name (`code.lettersSafe`) so the screen is untouched.
@@ -102,7 +102,7 @@ export const authCopy = {
     resendWait: 'You can send another in a minute.',
     resent: 'A new email is on its way.',
     differentEmail: 'Use a different email',
-    /** Under the code field while waiting for the email, drawn only when a book is on this phone (P8a critics S2). */
+    /** Under the code field while waiting for the email, drawn only when the active book holds a letter (P8a critics S2, BL-2372). */
     lettersSafe,
     /**
      * With `errors.code_paused`, in the same line, while the pause after five wrong codes holds (P8a critics S1, F02-U14):

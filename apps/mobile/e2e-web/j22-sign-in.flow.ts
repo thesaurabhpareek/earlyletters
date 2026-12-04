@@ -385,7 +385,7 @@ async function expectNotPaused(page: Page, why: string) {
 const codesAsked = (m: MockServer) => m.calls.filter((c) => c.path === '/auth/v1/verify');
 const emailsSent = (m: MockServer) => m.calls.filter((c) => c.path === '/auth/v1/otp');
 
-test('[J22g] the code step: Not now top right closes and asks nothing; the letters are still on this phone only with a book here (P8a critics S2, lens A1, A3)', async ({ app, record }) => {
+test('[J22g] the code step: Not now top right closes and asks nothing; the letters are still on this phone only with a letter in the book shown (P8a critics S2, lens A1, A3, BL-2372)', async ({ app, record }) => {
   test.setTimeout(120_000);
   const step = journey(record, 'J22', 'sign-in', 70, 'J22-07');
   const m = await mockServer(app, { user: MAMA, email: EMAIL });
@@ -402,14 +402,14 @@ test('[J22g] the code step: Not now top right closes and asks nothing; the lette
   expect(m.serverCalls().length, 'Not now asks nothing of the server').toBe(before);
   await step('unhappy', 'Not now, from the code step', 'Not now, top right where the number pad never covers it, closes the whole sheet onto the welcome as it was, as on the first step (S52\'s rule). Nothing changes on this phone.');
 
-  // With Asha's book on this phone, the one thing that is true whatever the email does.
+  // With Asha's book on this phone and letters in it, the one thing that is true whatever the email does.
   await openOn(app, '/?seed=asha');
   await openOn(app, '/settings/account?seed=asha');
   await btn(app, 'Sign in').click();
   await btn(app, 'Sign in with email').click();
   await sendTo(app, EMAIL);
   await expect(app.getByText(SAFE, { exact: true })).toBeVisible();
-  await step('happy', 'Waiting for the email, with a book here', 'Under the code field, only when this phone holds a book: "Your letters are still on this phone." A fresh install has no letters to be safe, so it says nothing there.');
+  await step('happy', 'Waiting for the email, with letters in the book', 'Under the code field, only when the book in front of the person holds a letter: "Your letters are still on this phone." A fresh install has no letters to be safe, so it says nothing there.');
   await btn(app, 'Not now').click();
   await expect(app.getByRole('heading', { name: authCopy.account.signedOutTitle })).toBeVisible();
 });

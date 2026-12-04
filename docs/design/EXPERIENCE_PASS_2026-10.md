@@ -1327,7 +1327,7 @@ Steps J22-07, J22-08, J22-09, J22-70, J22-71, J22-80, J22-81. Package P8a. Logic
 | `code.sentToEmail` | A link and a code are on their way to {email}. | NEW |
 | `code.emailLabel` | Your email address | CHG ("Which email did we send it to?"; shown only when the app restarted in between) |
 | `code.label`, `verify`, `openMail`, `resend`, `resendWait`, `resent`, `differentEmail` | Code / Continue / Open Mail / Send a new email / You can send another in a minute. / A new email is on its way. / Use a different email | KEEP |
-| `code.lettersSafe` | Your letters are safe on this phone. | NEW (P8a critics S2, #372). Under the field while the email is on its way, and only when this phone holds a book; the same words as `errors.network`'s first sentence |
+| `code.lettersSafe` | Your letters are safe on this phone. | NEW (P8a critics S2, #372). Under the field while the email is on its way, and only when this phone holds a book (since BL-2372: only when the active book holds a letter); the same words as `errors.network`'s first sentence |
 | `code.pausedOtherWays` | The link in the newest email still works, and so does signing in with Apple or Google. | NEW (P8a critics S1, #372). Said straight after `errors.code_paused`, in the same line, while the pause holds |
 | `verify.title`, `typeCode`, `newEmail` | Signing you in / Type the code instead / Send a new email | KEEP |
 | `en.auth.troubleButton`, `noEmailHelp` | Trouble signing in? / as today | KEEP (P0's file, unchanged); a quiet button at the foot that opens the help line in place |
