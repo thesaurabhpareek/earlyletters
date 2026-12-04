@@ -17,8 +17,8 @@
  *   2. `useScreenViews()` once in the root layout (./use-screen-views).
  *   3. The ask sequencer shows `<AnalyticsConsentSheet>` when
  *      `analyticsAskDue(...)` says so (./ask).
- *   4. Crash capture is PostHog Error Tracking (crash.ts, one switch, off
- *      today) and runs only while `analyticsConsent()` is 'granted'
+ *   4. Crash capture is PostHog Error Tracking (packages/analytics crash.ts, one
+ *      switch, off today) and runs only while `analyticsConsent()` is 'granted'
  *      (LEGAL-REQ-003).
  * Screens: `@/lib/analytics/track` (call sites in TRACKING_PLAN section 9).
  */

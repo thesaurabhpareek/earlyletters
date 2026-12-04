@@ -25,9 +25,15 @@ function walk(dir: string): string[] {
   });
 }
 
+function escape(word: string): string {
+  return word.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+}
+
+/** Whole-word match, so identifiers like `isEntry` (which contains "sentry") do not trip the test. */
+const MATCHERS = STALE.map((word) => ({ word, re: new RegExp(`(?<![a-z0-9])${escape(word)}(?![a-z0-9])`, 'i') }));
+
 function staleHits(text: string): string[] {
-  const lower = text.toLowerCase();
-  return STALE.filter((word) => lower.includes(word));
+  return MATCHERS.filter(({ re }) => re.test(text)).map(({ word }) => word);
 }
 
 function scannedFiles(): string[] {
@@ -40,7 +46,9 @@ describe('[BL-1253] ER-A18 no stale vendor names in analytics or the app depende
     expect(staleHits('or GLITCHTIP self-hosted')).toEqual(['glitchtip']);
     expect(staleHits('"@posthog/react-native-plugin": "2.13.3"')).toEqual(['@posthog/react-native-plugin', 'react-native-plugin']);
     expect(staleHits('the React-Native-Plugin')).toEqual(['react-native-plugin']);
+    expect(staleHits('import * as Sentry from "@sentry/react-native"')).toEqual(['sentry']);
     expect(staleHits('PostHog Error Tracking, one switch')).toEqual([]);
+    expect(staleHits('const isEntryScreen = cssEntryFile && isEntry;')).toEqual([]);
   });
 
   it('[BL-1253] ER-A18 the scanned set is the analytics source, the app analytics folder, app.config.ts and package.json, not this test', () => {
