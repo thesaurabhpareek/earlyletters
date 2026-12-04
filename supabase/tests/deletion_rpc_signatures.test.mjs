@@ -5,6 +5,13 @@
 // the request.jwt.claim.sub and request.jwt.claims settings. Any role may rewrite those with set_config or SET, so
 // a wrapper of either security kind, or a rule, that sets them and then reaches either function acts for another
 // account; and a function that writes deletion_requests itself needs neither function at all.
+// What this file is for (Karma, 4 Dec 2026, review round 5): it guards against an honest migration that opens a
+// steering path by accident, such as a new overload, a wrapper that sets the claim, a helper that writes
+// deletion_requests, or dynamic SQL nobody read. It catches every pattern named below. Where it is unsure, because
+// its lexer could read a text differently from Postgres or a body changes the catalog or a setting when it runs, it
+// fails closed and names the object instead of guessing. A migration written on purpose to get past it is not this
+// file's job: that is the migration review gate, two counted reviews on every supabase/** PR, one through the
+// security lens (CR-70). The "does not see" list at the end of this header says where that line falls.
 //   1. Catalog pin, every schema: exactly one function of each name in pg_proc (any schema, name compared in lower
 //      case), and it is the public one with the signature it has had since 20261005000000 (:408 and :460):
 //      cancel_account_deletion() and request_account_deletion(p_source text, p_had_active_subscription boolean
@@ -23,8 +30,9 @@
 //   backslash escapes, dollar quotes with tags, "" identifiers, U& spellings, -- and nested /* */ comments), so an
 //   apostrophe in an identifier, a comment or a string of another kind cannot hide the text after it. lex() does not
 //   try to match Postgres's scanner in every corner: check 9 fails closed on any text where the two could disagree
-//   (a character outside printable ASCII, tab and newline; UESCAPE; a setting that changes how strings are read), and
-//   check 10 on such a setting made for a role, a database or the server.
+//   (a character outside printable ASCII, tab and newline; UESCAPE; a string continued on a new line; a setting that
+//   changes how strings are read, or pg_settings), and check 10 on such a setting made for a role, a database or the
+//   server.
 //   Checks 3 to 6 match names over sqlText(), the text rendered back from the tokens: comments gone, identifiers
 //   bare and lower case, strings re-quoted with their content kept (and lexed again in their own right).
 //   3. No caller: nothing but the two functions themselves names either of them as a whole word. ALLOWED_CALLERS.
@@ -40,11 +48,14 @@
 //   6. No caller of a service_role writer: those entries take a request or profile id from their caller, so nothing
 //      but those entries themselves names one of them. ALLOWED_WORKER_CALLERS.
 //   7. Every dynamic SQL site is listed, read from the tokens and failing closed: in a function or procedure body,
-//      every EXECUTE keyword (whatever follows it) and every DO statement; anywhere, a name (quoted or not) of a
-//      function known to run query text it is handed: core query_to_xml, query_to_xmlschema,
-//      query_to_xml_and_xmlschema, cursor_to_xml, cursor_to_xmlschema, ts_stat and ts_rewrite; extension crosstab*,
-//      dblink*, cron.schedule* and cron.alter_job. Dynamic SQL can hide a call, a write and an identity rewrite at
-//      once, so each site is in DYNAMIC_SQL with why it cannot steer deletion and who may execute it.
+//      every EXECUTE keyword (whatever follows it), every DO statement, and every statement that changes the catalog, a
+//      grant or a setting when it runs (CREATE or ALTER of anything, DROP, GRANT, REVOKE, RESET, and a SET statement: a
+//      body that makes a function stores code no sweep read, and one that alters a function's SET clause changes what
+//      pg_temp_search_path read at test time); anywhere, a name (quoted or not) of a function known to run query text
+//      it is handed: core query_to_xml, query_to_xmlschema, query_to_xml_and_xmlschema, cursor_to_xml,
+//      cursor_to_xmlschema, ts_stat and ts_rewrite; extension crosstab*, dblink*, cron.schedule* and cron.alter_job.
+//      Dynamic SQL can hide a call, a write and an identity rewrite at once, so each site is in DYNAMIC_SQL with why it
+//      cannot steer deletion and who may execute it.
 //   8. No catalog invoker: no object made after initdb runs one of the two functions, a service_role writer,
 //      set_config or a function from check 7's list without naming it in a body: an operator, a cast, an aggregate,
 //      a type, a trigger, an event trigger, an operator class, a conversion, a language, a text search parser or
@@ -53,53 +64,68 @@
 //      atomic bodies (pg_depend records no built-in function, so set_config and the core runners there are left to
 //      checks 4 and 7, which read those texts). ALLOWED_INVOKERS.
 //   9. Readable text: every text the sweeps read, and every string's content once its escapes are decoded (three
-//      levels), is printable ASCII plus tab and newline, holds no UESCAPE (in any case, anywhere), and does not name
-//      standard_conforming_strings, backslash_quote or escape_string_warning (a function SET clause, a SET or a
-//      set_config of one changes how the body is scanned). Where lex() could read a text differently from Postgres (a
-//      carriage return ends a -- comment for Postgres; a no-break space is part of an identifier for Postgres; a
-//      comment may sit before UESCAPE; a backslash escapes a quote with standard_conforming_strings off), the object
-//      fails here by name instead of being read. Develop holds none of these in any swept text.
+//      levels), is printable ASCII plus tab and newline, holds no UESCAPE (in any case, anywhere), holds no string
+//      continued on a new line, and does not name standard_conforming_strings, backslash_quote, escape_string_warning
+//      or pg_settings, in the raw text or in a decoded string or quoted or U& identifier (a function SET clause, a
+//      SET, a set_config or an update of pg_settings, run by this body or by one it calls first, changes how a body
+//      not yet compiled is scanned). Where lex() could read a text differently from Postgres (a carriage return ends a
+//      -- comment for Postgres; a no-break space is part of an identifier for Postgres; a comment may sit before
+//      UESCAPE; a second string piece after a newline keeps the first piece's E'' rules; a backslash escapes a quote
+//      with standard_conforming_strings off), the object fails here by name instead of being read. Develop holds none
+//      of these in any swept text.
 //  10. Scanner settings: no pg_db_role_setting entry (any role, any database) names those three settings, and this
 //      server reads strings with standard_conforming_strings on and backslash_quote not on.
 // Each allowlist entry fails once it is no longer found (stale), except an entry marked pending for an open PR.
-// Planted objects, made and rolled back in one transaction before the real checks, show that each detector finds
-// what it looks for, that a comment naming a function is not a call, that strings, comments and a trigger definition
-// holding EXECUTE are not dynamic SQL while an EXECUTE after each lexer trap is, that a carriage return, a no-break
-// space, UESCAPE, a SET clause turning standard_conforming_strings off and a role setting of it fail closed, that
-// argument, domain default and domain check expressions are read, and that an allowlist entry is accepted.
+// Planted objects, made and rolled back in one transaction before the real checks, show that each detector finds what
+// it looks for, that a comment naming a function is not a call, that strings, comments and a trigger definition holding
+// EXECUTE are not dynamic SQL while an EXECUTE after each lexer trap is, that CREATE FUNCTION, ALTER FUNCTION, DROP,
+// GRANT, REVOKE, RESET and SET statements in a body are dynamic SQL while an UPDATE's SET and DDL words in a string are
+// not, that a carriage return, a no-break space, UESCAPE, a SET clause turning standard_conforming_strings off, an
+// update of pg_settings, a SET LOCAL of a U& spelling of that setting, an E'' string continued on the next line and a
+// role setting of standard_conforming_strings fail closed, that argument, domain default and domain check expressions
+// are read, and that an allowlist entry is accepted.
 // Mutants this file was written to catch, each loaded as a scratch file after every real migration (PR body): X1 a
-// steerable cancel_account_deletion(p_profile uuid) in a second schema, granted and on the search_path; X1b the
-// same in a schema named authenticated (the catalog pin finds it in any schema; the resolution checks alone would
-// not, because this harness's session path is public and a role-level search_path does not apply after set role);
-// S1 public.cancel_account_deletion(p_profile uuid default null) that trusts the id; X2 and X2i a wrapper, SECURITY
+// steerable cancel_account_deletion(p_profile uuid) in a second schema, granted and on the search_path; X1b the same in
+// a schema named authenticated (the catalog pin finds it in any schema; the resolution checks alone would not, because
+// this harness's session path is public and a role-level search_path does not apply after set role); S1
+// public.cancel_account_deletion(p_profile uuid default null) that trusts the id; X2 and X2i a wrapper, SECURITY
 // DEFINER or INVOKER, that sets the claim and calls cancel_account_deletion; M3 and W2 a wrapper that sets the claim
-// and reaches it through a helper; M8 a trigger function; M2 a U& spelling of the name; M9 an INSTEAD rule on a
-// view; M10 a function that cancels any request by id without calling either function; N1, N1b, O1 and N6 an update
-// built by format() from the table name; N8b a wrapper that calls purge_due; N7 and N10 a claim rewrite and a call
-// built at run time, through EXECUTE and through query_to_xml; O3 set_config passed to format() as a value; P1, P1t
-// and E5 an EXECUTE hidden behind an apostrophe in a quoted identifier; P3 and E1c EXECUTE of a variable named
-// function; E2, E2j and E2t EXECUTE of a variable named "on"; E3 a DO block; P2, P2b and E4 ts_rewrite; E7 an
-// operator over purge_due; Q1, Q1x and Q1t a carriage return ending a -- comment before a claim rewrite and call, an
-// EXECUTE, and a trigger's update (check 9); Q2 and Q2w UESCAPE after a comment on set_config, the call and the table
-// name (check 9); Q3 and L1 a SET clause turning standard_conforming_strings off so a backslash hides an EXECUTE
-// (check 9); Q4 and L2 a no-break space before $a$ (check 9); D1 a function argument default and D2 a domain default
-// that run query_to_xml with a claim rewrite and a call (checks 3, 4 and 7).
-// What this file does not see: what a listed DYNAMIC_SQL site does at run time (an entry is keyed by signature, so a
-// later body change to it is seen only if its own text trips another sweep); a function missing from check 7's list,
-// core or extension, that runs query text it is handed; a write that reaches deletion_requests under another name
-// (an updatable view, a table that inherits from it, a foreign key's ON DELETE action); a function SET clause whose
-// value holds --, /* or a quote (the clauses are read as one text, so it hides the clauses after it); a request.jwt
-// setting made at role or database level (pg_db_role_setting is read for the scanner settings only); a change to
-// either function's own body, or to public.require_user() or auth.uid() themselves, that reads the account from
-// somewhere other than the session (Review B X3, request headers; no body is pinned); a migration run as superuser
-// that alters a built-in catalog row (an existing operator's or aggregate's function), since check 8 counts only
-// objects made after initdb; a language internal or C function made by a superuser that aliases set_config under
-// another name (Review A Q6: check 4 does not see it, though a call by name is still a caller); expressions in index
-// keys and predicates, partition keys, extended statistics and publication row filters, which are not read as text
-// (check 8 sees a function made after initdb there through pg_depend, and each needs an immutable function);
-// standard_conforming_strings changed by a client session before a body is first compiled (PostgREST sends none);
-// grants and policies on deletion_requests itself, or a writable view over it (access_matrix and grants.mjs pin
-// those).
+// and reaches it through a helper; M8 a trigger function; M2 a U& spelling of the name; M9 an INSTEAD rule on a view;
+// M10 a function that cancels any request by id without calling either function; N1, N1b, O1 and N6 an update built by
+// format() from the table name; N8b a wrapper that calls purge_due; N7 and N10 a claim rewrite and a call built at run
+// time, through EXECUTE and through query_to_xml; O3 set_config passed to format() as a value; P1, P1t and E5 an
+// EXECUTE hidden behind an apostrophe in a quoted identifier; P3 and E1c EXECUTE of a variable named function; E2, E2j
+// and E2t EXECUTE of a variable named "on"; E3 a DO block; P2, P2b and E4 ts_rewrite; E7 an operator over purge_due;
+// Q1, Q1x and Q1t a carriage return ending a -- comment before a claim rewrite and call, an EXECUTE, and a trigger's
+// update (check 9); Q2 and Q2w UESCAPE after a comment on set_config, the call and the table name (check 9); Q3 and L1
+// a SET clause turning standard_conforming_strings off so a backslash hides an EXECUTE (check 9); Q4 and L2 a no-break
+// space before $a$ (check 9); D1 a function argument default and D2 a domain default that run query_to_xml with a claim
+// rewrite and a call (checks 3, 4 and 7); round 5: R1a and Review B's S1u a SET LOCAL of
+// U&"standard\005fconforming_strings" before calling a function first compiled with it off, R1b and Review B's round 5
+// S1 and S1t2 the same through an update of pg_settings (check 9); R2 and R2t an E'' string continued on the next line
+// (check 9); R3, R3t and C1 a body that creates a function holding the EXECUTE, C2 one that replaces require_user(), C3
+// one that alters require_user()'s search_path (check 7).
+// What this file does not see: what a listed DYNAMIC_SQL site or ALLOWED_WRITERS entry does at run time (each is keyed
+// by signature, so a later body change to it is seen only if its own text trips another sweep; Review B W1 gave
+// cancel_book_deletion, which authenticated may execute, a body that cancels any account's request; md5 pins of these
+// bodies are a follow-up); a function missing from check 7's list, core or extension, that runs query text it is
+// handed; a write that reaches deletion_requests under another name (an updatable view, a table that inherits from it,
+// a foreign key's ON DELETE action); a function SET clause whose value holds --, /* or a quote (the clauses are read as
+// one text, so it hides the clauses after it); a request.jwt setting made at role or database level (pg_db_role_setting
+// is read for the scanner settings only); a change to either function's own body, or to public.require_user() or
+// auth.uid() themselves, that reads the account from somewhere other than the session (Review B X3, request headers; no
+// body is pinned); a migration run as superuser that alters a built-in catalog row (an existing operator's or
+// aggregate's function), since check 8 counts only objects made after initdb; a language internal or C function made by
+// a superuser that aliases set_config under another name (Review A Q6: check 4 does not see it, though a call by name
+// is still a caller); expressions in index keys and predicates, partition keys, extended statistics and publication row
+// filters, which are not read as text (check 8 sees a function made after initdb there through pg_depend, and each
+// needs an immutable function); standard_conforming_strings changed by a client session before a body is first compiled
+// (PostgREST sends none); grants and policies on deletion_requests itself, or a writable view over it (access_matrix
+// and grants.mjs pin those); a command inserted or updated straight in pg_cron's cron.job table rather than through
+// cron.schedule* (rows of cron.job are not read; pg_cron is not in this harness); a function or operator outside
+// pg_catalog that shadows a pg_catalog one (Review B S2, S3: harmless while every function lists pg_catalog first in
+// its search_path, which pg_temp_search_path pins at test time and check 7 holds against a run-time ALTER; a check for
+// shadows is a follow-up).
 // Fictional family "Asha" only (CLAUDE.md).
 import { createDb, users } from './harness.mjs';
 
@@ -154,8 +180,8 @@ const ALLOWED_WORKER_CALLERS = [];
 // Every dynamic SQL site: text the sweeps cannot read, because the statement, a table, a setting or a function name
 // is built at run time (EXECUTE or a DO statement in a body, or a function that runs query text). Each one hides a
 // call, a write and an identity change at once, so each is listed with why it cannot steer deletion; a new one fails
-// until it is read and listed. Every EXECUTE in a body counts, so a static GRANT EXECUTE or CREATE TRIGGER ... EXECUTE
-// FUNCTION run from a body would be listed here too; no body on develop holds one.
+// until it is read and listed. Every EXECUTE, CREATE, ALTER, DROP, GRANT, REVOKE, RESET and SET statement in a body
+// counts (check 7), so static DDL run from a body is listed here too; on develop only ops_incident_scope holds one.
 // reach as in ALLOWED_WRITERS, plus 'none': neither authenticated nor anon may execute it (a trigger function, or one
 // only another function or service_role calls).
 const DYNAMIC_SQL = [
@@ -168,7 +194,7 @@ const DYNAMIC_SQL = [
   { what: 'public.ops_deletion_residue(p_uid uuid, p_phase text)', reach: 'service_role',
     why: 'read-only select exists over schema, table and column names read from information_schema, quoted by %I, uid bound by USING' },
   { what: 'public.ops_incident_scope(p_scope jsonb)', reach: 'service_role',
-    why: 'fixed inserts into pg_temp.incident_hits; the one format() argument is a fixed created_at condition or nothing; values bound by USING' },
+    why: 'fixed inserts into pg_temp.incident_hits, a temp table it creates itself (CREATE TEMP TABLE ... ON COMMIT DROP); the one format() argument is a fixed created_at condition or nothing; values bound by USING' },
   { what: 'public.ops_replay_ledger(p_rows jsonb)', reach: 'service_role',
     why: 'fixed text: delete from public.audio_blobs by entry id, bound by USING; EXECUTE only because that table may not exist yet' },
   { what: 'public.ops_storage_owned_by(p_uid uuid, p_limit integer)', reach: 'service_role',
@@ -236,9 +262,19 @@ const NUMBER = /[0-9][0-9A-Za-z_.]*/y;
 const at = (re, src, i) => { re.lastIndex = i; return re.exec(src); };
 const lex = (src) => {
   const tokens = [];
-  const push = (type, value) => tokens.push({ type, value });
+  // Two strings with only whitespace and comments between them, and a newline in that gap: Postgres joins them into
+  // one string read by the first one's rules (scan.l quotecontinue, so a second piece after E'' keeps backslash
+  // escapes, Review A R2), where lex() reads two strings by their own rules. lex() does not follow Postgres here:
+  // it marks the list (continued) and check 9 refuses the text. Each token's end is noted when the next pass starts.
+  let start = 0;
+  const push = (type, value) => {
+    const last = tokens.at(-1);
+    if (type === 'string' && last?.type === 'string' && /[\n\r]/.test(src.slice(last.end, start))) tokens.continued = true;
+    tokens.push({ type, value });
+  };
   let i = 0;
   while (i < src.length) {
+    if (tokens.length && tokens.at(-1).end === undefined) tokens.at(-1).end = i;
     const c = src[i], d = src[i + 1];
     if (/[ \t\n\r\f\v]/.test(c)) { i++; continue; }
     if (c === '-' && d === '-') { const j = src.slice(i).search(/[\n\r]/); i = j < 0 ? src.length : i + j; continue; }
@@ -249,6 +285,7 @@ const lex = (src) => {
       }
       continue;
     }
+    start = i;
     if ((c === 'u' || c === 'U') && d === '&' && (src[i + 2] === '"' || src[i + 2] === "'")) {
       const q = src[i + 2];
       let raw;
@@ -296,18 +333,25 @@ const sqlText = (tokens, depth = 0) => [render(tokens),
 // string's content once decoded (three levels, as sqlText reads them), so an E'\r' run by query_to_xml counts too:
 // any character but printable ASCII, tab and newline (a carriage return, form feed or vertical tab; a no-break space,
 // U+2000 to U+200F, U+2028, U+2029, U+FEFF and every other non-ASCII character: develop's swept text holds none, not
-// even in a string or a comment); UESCAPE in any case anywhere (a comment may sit before it, Review A Q2); and a name
-// of a setting that changes how strings are scanned (Review A Q3, Review B L1). Fails closed, by name, with no
-// attempt to read the text as Postgres would.
+// even in a string or a comment); UESCAPE in any case anywhere (a comment may sit before it, Review A Q2); a string
+// continued on a new line (lex() marks it, Review A R2); and a name of a setting that changes how strings are scanned
+// (Review A Q3, Review B L1), or pg_settings, whose update rule sets any setting by a name built at run time (Review A
+// R1b, Review B S1). Those names are matched in the raw text and in the text rendered from the tokens, so a quoted or
+// U& identifier (SET LOCAL U&"standard\005fconforming_strings", Review A R1a, Review B S1u) counts as well as a
+// decoded string. Fails closed, by name, with no attempt to read the text as Postgres would.
 const SCANNER_SETTINGS = ['standard_conforming_strings', 'backslash_quote', 'escape_string_warning'];
-const SCANNER_SETTING = new RegExp(`\\b(?:${SCANNER_SETTINGS.join('|')})\\b`, 'gi');
+const SCANNER_SETTING = new RegExp(`\\b(?:${[...SCANNER_SETTINGS, 'pg_settings'].join('|')})\\b`, 'gi');
 const codePoint = (ch) => `U+${ch.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}`;
-const unreadable = (src, depth = 0) => [...new Set([
-  ...[...src].filter((ch) => !/[\t\n\x20-\x7e]/.test(ch)).map(codePoint),
-  ...(/uescape/i.test(src) ? ['UESCAPE'] : []),
-  ...(src.match(SCANNER_SETTING) ?? []).map((m) => m.toLowerCase()),
-  ...(depth < 3 ? lex(src).filter((t) => t.type === 'string').flatMap((t) => unreadable(t.value, depth + 1)) : []),
-])];
+const unreadable = (src, depth = 0) => {
+  const tokens = lex(src);
+  return [...new Set([
+    ...[...src].filter((ch) => !/[\t\n\x20-\x7e]/.test(ch)).map(codePoint),
+    ...(/uescape/i.test(src) ? ['UESCAPE'] : []),
+    ...(tokens.continued ? ['string continued on a new line'] : []),
+    ...[src, render(tokens)].flatMap((text) => text.match(SCANNER_SETTING) ?? []).map((m) => m.toLowerCase()),
+    ...(depth < 3 ? tokens.filter((t) => t.type === 'string').flatMap((t) => unreadable(t.value, depth + 1)) : []),
+  ])];
+};
 
 // ── Detectors ────────────────────────────────────────────────────────────
 // Every function of this name in every schema (pg_catalog and information_schema included; neither has one).
@@ -383,10 +427,19 @@ const runsQueryText = (ts, k) => isName(ts[k]) && (RUNNERS.includes(ts[k].value)
   || (CRON.includes(ts[k].value) && ((ts[k - 1]?.value === '.' && isName(ts[k - 2], 'cron')) || ts[k + 1]?.value === '(')));
 // Dynamic SQL fails closed: in a function or procedure body every EXECUTE keyword is a site, whatever follows it (a
 // variable named function, on or anything else, Review A P3 and Review B E1c, E2), and so is a DO statement (DO
-// followed by its code string or by LANGUAGE, Review B E3), since its code is a string no sweep reads. Elsewhere (a
-// trigger's EXECUTE FUNCTION, a rule, a policy) only the query-running functions above count.
+// followed by its code string or by LANGUAGE, Review B E3), since its code is a string no sweep reads. So is every
+// statement in a body that changes the catalog, a grant or a setting when it runs (Karma, 4 Dec 2026, review round
+// 5): CREATE and ALTER of anything (a CREATE FUNCTION stores a body no sweep read, Review A R3 and Review B C1; CREATE
+// OR REPLACE of require_user(), Review B C2; ALTER FUNCTION ... SET search_path, which pg_temp_search_path reads only
+// at test time, Review B C3), DROP, GRANT, REVOKE and RESET (any of these keywords anywhere in the body), and a SET
+// statement (SET at the start of a statement, or SET LOCAL or SET SESSION anywhere; an UPDATE's SET is neither).
+// Elsewhere (a trigger's EXECUTE FUNCTION, a rule, a policy) only the query-running functions above count.
+const RUN_TIME_DDL = ['create', 'alter', 'drop', 'grant', 'revoke', 'reset'];
+const STATEMENT_START = ['begin', 'then', 'else', 'loop', 'atomic'];
+const setStatement = (ts, k) => isKeyword(ts[k], 'set') && (k === 0 || (ts[k - 1].type === 'op' && [';', '>'].includes(ts[k - 1].value))
+  || STATEMENT_START.some((w) => isKeyword(ts[k - 1], w)) || isKeyword(ts[k + 1], 'local') || isKeyword(ts[k + 1], 'session'));
 const dynamicIn = (r) => r.tokens.some((t, k, ts) => runsQueryText(ts, k)
-  || (r.kind === 'function' && (isKeyword(t, 'execute')
+  || (r.kind === 'function' && (isKeyword(t, 'execute') || RUN_TIME_DDL.some((w) => isKeyword(t, w)) || setStatement(ts, k)
     || (isKeyword(t, 'do') && (ts[k + 1]?.type === 'string' || isKeyword(ts[k + 1], 'language'))))));
 // set_config is safe only as set_config('<literal name>'[::type], ...); any other use (a name passed in, built at run
 // time, or set_config named without being called, as in an aggregate's SFUNC) counts.
@@ -551,9 +604,26 @@ try {
       select ts_rewrite('a'::tsquery, 'select ''a''::tsquery, ''b''::tsquery') $f$;
     create table public.harness_lex_t (x int primary key);
     create function public.harness_lex_quiet() returns void language plpgsql as $f$
-      begin perform E'don\\'t execute', $q$ execute 'x' $q$, U&'execute \\0027 query_to_xml('; /* execute /* nested */ execute */
+      begin perform E'don\\'t execute', $q$ execute 'x' $q$, U&'execute \\0027 query_to_xml(', 'create alter drop grant revoke reset; set local x = 1';
+        /* execute /* nested */ execute */
         -- execute
-        insert into public.harness_lex_t values (1) on conflict do nothing; end $f$;
+        insert into public.harness_lex_t values (1) on conflict do nothing;
+        insert into public.harness_lex_t values (2) on conflict (x) do update set x = 2;
+        update public.harness_lex_t set x = 3 where false; end $f$;
+    create function public.harness_body_create() returns void language plpgsql as $f$
+      begin create or replace function pg_temp.harness_inner() returns void language plpgsql as 'begin execute ''select 1''; end'; end $f$;
+    create function public.harness_body_alter() returns void language plpgsql as $f$
+      begin alter function public.require_user() set search_path = public, pg_catalog; end $f$;
+    create function public.harness_body_drop() returns void language plpgsql as $f$
+      begin drop policy if exists harness_p on public.harness_lex_t; end $f$;
+    create function public.harness_body_grant() returns void language plpgsql as $f$
+      begin grant select on public.harness_lex_t to authenticated; end $f$;
+    create function public.harness_body_revoke() returns void language plpgsql as $f$
+      begin revoke select on public.harness_lex_t from authenticated; end $f$;
+    create function public.harness_body_reset() returns void language plpgsql as $f$
+      begin reset all; end $f$;
+    create function public.harness_body_set() returns void language plpgsql as $f$
+      begin if true then set search_path = public, pg_catalog; end if; end $f$;
     create operator public.#@#@# (leftarg = timestamptz, rightarg = integer, function = public.purge_due);
     create aggregate public.harness_claim(text, boolean) (sfunc = pg_catalog.set_config, stype = text,
       initcond = 'request.jwt.claim.sub');
@@ -563,6 +633,13 @@ try {
       E'begin perform 1 as \\u00a0$a$; perform 2 as \\u00a0$a$; end';
     create function public.harness_read_uescape() returns int language sql as $f$ select 1 as U&"a!0062" /* c */ UESCAPE '!' $f$;
     create function public.harness_read_scs() returns int language sql set standard_conforming_strings = off as $f$ select 1 $f$;
+    create function public.harness_read_pg_settings() returns void language plpgsql as $f$
+      begin update pg_settings set setting = 'on' where name = 'standard_conforming' || '_strings'; end $f$;
+    create function public.harness_read_unicode_setting() returns void language plpgsql as $f$
+      begin set local U&"standard\\005fconforming_strings" = on; end $f$;
+    create function public.harness_read_continued() returns void language plpgsql as $f$
+      begin perform E'a'
+'b'; end $f$;
     alter role authenticated set standard_conforming_strings = off;
     create function public.harness_arg_default(p_go xml default query_to_xml('select public.cancel_account_deletion()
         from (select set_config(''request.jwt.claim.sub'', ''x'', true)) s', true, false, '')) returns int language sql as $f$ select 1 $f$;
@@ -600,9 +677,14 @@ try {
   check(`lexer: an EXECUTE after an apostrophe in a quoted or U& identifier, an E'' string with \\', a dollar-quoted string holding ', and a nested comment holding ' is still found (found ${dynamic.join(', ')})`,
     want(dynamic, ['public.harness_lex_ident_quote()', 'public.harness_lex_unicode_quote()', 'public.harness_lex_e_string()',
       'public.harness_lex_dollar()', 'public.harness_lex_nested_comment()']));
-  check(`lexer: EXECUTE and query_to_xml inside E'', dollar-quoted and U& strings, nested and line comments, ON CONFLICT DO NOTHING, a string in a trigger function and a trigger's EXECUTE FUNCTION are not sites (found ${dynamic.join(', ')})`,
-    !dynamic.includes('public.harness_lex_quiet()') && !dynamic.includes('public.harness_not_dynamic()') && dynamic.length === 15
+  check(`lexer: EXECUTE and query_to_xml inside E'', dollar-quoted and U& strings, nested and line comments, ON CONFLICT DO NOTHING, ON CONFLICT DO UPDATE SET, an UPDATE's SET, DDL words in a string, a string in a trigger function and a trigger's EXECUTE FUNCTION are not sites (found ${dynamic.join(', ')})`,
+    !dynamic.includes('public.harness_lex_quiet()') && !dynamic.includes('public.harness_not_dynamic()') && dynamic.length === 24
     && !dynamic.some((w) => w.startsWith('trigger ')));
+  check(`detector: a body that runs CREATE FUNCTION, ALTER FUNCTION ... SET, DROP, GRANT, REVOKE, RESET or a SET statement (after THEN, SET LOCAL of a quoted or U& name) is a dynamic SQL site; an UPDATE of pg_settings is left to check 9 (Review A R3, Review B C1 to C3; found ${dynamic.join(', ')})`,
+    want(dynamic, ['public.harness_body_create()', 'public.harness_body_alter()', 'public.harness_body_drop()', 'public.harness_body_grant()',
+      'public.harness_body_revoke()', 'public.harness_body_reset()', 'public.harness_body_set()', 'public.harness_set_statement()',
+      'public.harness_read_unicode_setting()'])
+    && !dynamic.includes('public.harness_read_pg_settings()') && !dynamic.includes('public.harness_read_continued()'));
   const invokers = added(now.invokers, base.invokers);
   const invokes = (what, fn) => invokers.some((w) => w.startsWith(what) && w.includes(` runs ${fn}(`));
   check(`detector: planted catalog invokers are found: an operator over purge_due, an aggregate with SFUNC set_config, an operator over ts_rewrite, a begin atomic body and a rule that call cancel_account_deletion (found ${invokers.join('; ')})`,
@@ -615,9 +697,11 @@ try {
     want(callers, [argDefault, domainDefault]) && want(jwt, [argDefault, domainDefault])
     && want(dynamic, [argDefault, domainDefault, 'check harness_go_valid_check in public']));
   const unreadablePlants = added(now.unreadable, base.unreadable).sort();
-  check(`detector: check 9 refuses, by name, a body with a carriage return, one with a no-break space, one with UESCAPE after a comment and a SET clause turning standard_conforming_strings off, and no other planted object (found ${unreadablePlants.join('; ')})`,
+  check(`detector: check 9 refuses, by name, a body with a carriage return, one with a no-break space, one with UESCAPE after a comment, a SET clause turning standard_conforming_strings off, a body that updates pg_settings, a SET LOCAL of a U& spelling of standard_conforming_strings and an E'' string continued on the next line, and no other planted object (Review A R1a, R1b, R2; found ${unreadablePlants.join('; ')})`,
     JSON.stringify(unreadablePlants) === JSON.stringify(['SET clause of public.harness_read_scs() (standard_conforming_strings)',
-      'public.harness_read_cr() (U+000D)', 'public.harness_read_nbsp() (U+00A0)', 'public.harness_read_uescape() (UESCAPE)']));
+      'public.harness_read_continued() (string continued on a new line)', 'public.harness_read_cr() (U+000D)', 'public.harness_read_nbsp() (U+00A0)',
+      'public.harness_read_pg_settings() (pg_settings)', 'public.harness_read_uescape() (UESCAPE)',
+      'public.harness_read_unicode_setting() (standard_conforming_strings)'].sort()));
   const settingPlants = added(now.settings, base.settings);
   check(`detector: check 10 finds standard_conforming_strings set off for the authenticated role (found ${settingPlants.join('; ')})`,
     JSON.stringify(settingPlants) === JSON.stringify(['role authenticated in every database: standard_conforming_strings=off']));
@@ -712,7 +796,7 @@ check(`[BL-1162] nothing ${outside} calls a service_role writer (${WORKERS.map(w
 check(`allowlist: every ALLOWED_WORKER_CALLERS entry is still found (stale: ${workerCallers.stale.join(', ') || 'none'})`, workerCallers.stale.length === 0);
 
 const dynamic = against(found.dynamic, DYNAMIC_SQL);
-check(`[BL-1162] every dynamic SQL site ${outside} (EXECUTE or DO in a body, or a function that runs query text) is listed in DYNAMIC_SQL with why it cannot steer deletion (found ${dynamic.unlisted.join(', ') || 'none'})`,
+check(`[BL-1162] every dynamic SQL site ${outside} (EXECUTE, DO, CREATE, ALTER, DROP, GRANT, REVOKE, RESET or SET in a body, or a function that runs query text) is listed in DYNAMIC_SQL with why it cannot steer deletion (found ${dynamic.unlisted.join(', ') || 'none'})`,
   dynamic.unlisted.length === 0);
 check(`allowlist: every DYNAMIC_SQL entry is still found (stale: ${dynamic.stale.join(', ') || 'none'})`, dynamic.stale.length === 0);
 const dynamicReach = DYNAMIC_SQL.flatMap((a) => found.dynamic.filter((r) => r.what === a.what)
@@ -727,7 +811,7 @@ check(`[BL-1162] no object made after initdb (operator, cast, aggregate, type, t
 check(`allowlist: every ALLOWED_INVOKERS entry is still found (stale: ${invoked.stale.join(', ') || 'none'})`, invoked.stale.length === 0);
 
 // ── 9. Every swept text is one lex() reads as Postgres does, or the object fails by name ──
-check(`[BL-1162] every text the sweeps read ${outside} is printable ASCII, tab and newline, holds no UESCAPE and names no ${SCANNER_SETTINGS.join(', ')}, in itself or in a decoded string (found ${found.unreadable.map((r) => r.what).join('; ') || 'none'})`,
+check(`[BL-1162] every text the sweeps read ${outside} is printable ASCII, tab and newline, holds no UESCAPE or string continued on a new line, and names no ${SCANNER_SETTINGS.join(', ')} or pg_settings, in itself, a decoded string or a quoted or U& identifier (found ${found.unreadable.map((r) => r.what).join('; ') || 'none'})`,
   found.unreadable.length === 0);
 
 // ── 10. No role, database or server setting changes how strings are scanned ──
