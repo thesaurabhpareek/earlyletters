@@ -119,7 +119,7 @@ describe('[CDesO-3, CCO-10] Settings, Reminders: the switch goes straight to the
     expect(off.startsWith('A nudge in the evening, as often as you choose. Never late at night.')).toBe(true);
     expect(off).toContain(reminderCopy.priming.quietLine);
     expect(off).toContain(reminderCopy.priming.privacyLine);
-    expect(logic.switchFooter(true)).toBe('Changes save as you go.');
+    expect(logic.switchFooter(true)).toBe(`Changes save as you go. ${reminderCopy.settings.absenceHelp}`);
     const screen = code('app/settings/reminders.tsx');
     // The footer is the switch's own section footer (drawn just under the switch), and that section is the page's
     // first element with no condition around it: it shows whatever iOS has said, before any tap. Since BL-428 the

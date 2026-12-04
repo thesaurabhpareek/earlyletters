@@ -212,14 +212,14 @@ describe('[S34] Reminders', () => {
       s.nextLine.replace('{weekday}', 'Tuesday').replace('{time}', '8:30 PM'), s.saved, s.notSendingYet, s.scheduleFailed,
       s.quietDelivery, s.howOftenTitle, s.eveningsTitle, s.timeTitle, en.settings.reminders.timeLabel, s.quietHelp, s.lateNightClamp,
       s.monthNotesLabel, s.monthNotesHelp, s.birthDateNote, en.settings.privacy.lockScreenLabel, s.namesHelpOn, s.namesHelpOff,
-      s.lockNames, s.deniedTitle, s.deniedBody, s.openSettingsButton, s.onToast, s.changeButton,
+      s.lockNames, s.absenceHelp, s.deniedTitle, s.deniedBody, s.openSettingsButton, s.onToast, s.changeButton,
     ];
     const screen = code('app/settings/reminders.tsx') + code('components/settings/reminders.logic.ts');
-    for (const k of ['savesAsYouGo', 'previewTitle', 'nextLine', 'saved', 'notSendingYet', 'scheduleFailed', 'quietDelivery', 'birthDateNote', 'lockNames']) expect(screen, k).toMatch(new RegExp(`s\\.${k}\\b`));
+    for (const k of ['savesAsYouGo', 'absenceHelp', 'previewTitle', 'nextLine', 'saved', 'notSendingYet', 'scheduleFailed', 'quietDelivery', 'birthDateNote', 'lockNames']) expect(screen, k).toMatch(new RegExp(`s\\.${k}\\b`));
     expect(screen).toMatch(/en\.settings\.reminders\.help/);
     for (const l of shown) expect(l, l).not.toMatch(/\bnotes?\b/i);
     const sent = [...reminderCopy.neutral.evening.flatMap((v) => [v.title, v.body]), reminderCopy.neutral.monthOpen.title, reminderCopy.neutral.monthOpen.body, reminderCopy.together.monthTitle];
-    for (const l of [...shown, ...sent]) expect(l, l).not.toMatch(/\b\d+\s*(?:days?|evenings?|nights?|in a row|times?)\b|\bstreak|\bmissed\b/i);
+    for (const l of [...shown, ...sent]) expect(l, l).not.toMatch(/\b\d+\s*(?:days?|weeks?|evenings?|nights?|in a row|times?)\b|\bstreak|\bmissed\b/i);
     expect(code('app/settings/reminders.tsx')).not.toMatch(/eveningsHelp|eveningHelp/);
   });
 });

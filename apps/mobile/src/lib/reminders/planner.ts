@@ -41,7 +41,8 @@
  *
  * - Back-off (NS-13 section 3a; R3, R4, R18): counted from the anchor day (`anchorAt`). Evening nudges follow the
  *   cadence on days 1 to 7, then at most one in each 7-day block on days 8 to 35, then nothing. Month and birthday
- *   notes only on days 0 to 35. A parent who never opens the app gets nothing after day 35. No screen says so.
+ *   notes only on days 0 to 35. A parent who never opens the app gets nothing after day 35.
+ *   The Reminders switch footer says so, without a count (`reminderCopy.settings.absenceHelp`, BL-428).
  *
  * Not here (P1, later): `gentleReturn`, plan notices, per-book "pause celebrations".
  */
