@@ -1257,3 +1257,154 @@ test("BL-2367: every row the dispatcher could run is a row check.mjs reads as a 
   }
   assert.ok(n > 200, `${n} rows checked`);
 });
+
+
+// ---------- BL-2371: Status and Mode lines cannot hide a runnable row ----------
+
+test("BL-2371: a character outside plain ASCII on the Status line of a row that runs or counts done holds it and fails the check", () => {
+  // Each reads to a person as a held row ("Mode: human"), and each ran before: the label or the
+  // gap is a lookalike, a blank that shows as a space or a combining mark.
+  const disguised = [
+    "ready (Mo\u{1d159}de: human)",
+    "ready (Mo\u2800de: human)",
+    "ready (M\u043ede: human)",
+    "ready (Mode\u0336: human)",
+    "ready (Mod\u0435: human)",
+  ];
+  const second = "#### BL-205 A second Mode with a Cyrillic o\n- Status: ready. Mode: agent. M\u043ede: human. Owner: qa. Size: S.\n";
+  const backlog = ["## M1", ...disguised.map((s, i) => row(`BL-${200 + i}`, s)), second,
+    "#### BL-210 Done with a lookalike\n- Status: done (m\u0435rged). Mode: agent. Owner: qa. Size: S.\n",
+    "#### BL-211 Depends on it\n- Status: ready. Mode: agent. Owner: qa. Depends on: BL-210. Size: S.\n",
+    "#### BL-212 Plain\n- Status: ready. Mode: agent. Owner: qa. Size: S.\n",
+    // Rows the dispatcher never runs keep the older messages: no new error for them.
+    "#### BL-213 Deferred with a mark\n- Status: deferred (\u2717). Mode: agent. Owner: qa. Size: S.\n",
+  ].join("\n");
+  const tasks = parseBacklog(backlog);
+  const byId = new Map(tasks.map((t) => [t.id, t]));
+  for (const id of ["BL-200", "BL-201", "BL-202", "BL-203", "BL-204", "BL-205"]) {
+    const t = byId.get(id);
+    assert.equal(t.status, "ready", id);
+    assert.equal(t.mode, "agent", `${id}: the parser reads agent`);
+    assert.match(eligibility(t, byId).reason ?? "", /not plain ASCII/, id);
+  }
+  assert.match(eligibility(byId.get("BL-211"), byId).reason, /depends on BL-210/);
+  assert.deepEqual(eligibility(byId.get("BL-212"), byId), { ok: true });
+  const errs = statusErrors(checkWithBacklog(backlog));
+  for (const id of ["BL-200", "BL-201", "BL-202", "BL-203", "BL-204", "BL-205", "BL-210"]) {
+    const e = errs.filter((x) => x.startsWith(`backlog ${id} `));
+    assert.equal(e.length, 1, `${id}: ${errs.join("\n")}`);
+    assert.match(e[0], /character outside plain ASCII .*; write the Status line in plain ASCII$/);
+    assert.ok(/^[\x20-\x7e]*$/.test(e[0]), e[0]);
+  }
+  assert.ok(!errs.some((x) => /^backlog BL-21[23] /.test(x)), errs.join("\n"));
+  // Baselined or not.
+  for (const id of ["BL-348", "BL-2177"]) {
+    const res = checkWithBacklog(["## M1", row(id, "ready (Mo\u2800de: human)")].join("\n"));
+    assert.equal(statusErrors(res).filter((x) => x.startsWith(`backlog ${id} `)).length, 1, id);
+  }
+});
+
+test("BL-2371: a line a reader takes for a Status line but the parser ignores holds the row and fails the check", () => {
+  const real = "- Status: ready. Mode: agent. Owner: qa. Size: S.";
+  const fakes = [
+    "-  Status: needs-decision.",
+    "- status: needs-decision.",
+    "* Status: needs-decision.",
+    "+ Status: needs-decision.",
+    "- **Status:** needs-decision.",
+    "- __Status__: needs-decision.",
+    "-\u00a0Status: needs-decision.",
+    "- Sta\u200btus: needs-decision.",
+    "- St\u0430tus: needs-decision.",
+    "- Status\uff1a needs-decision.",
+    "Status: needs-decision.",
+    "  - Status: needs-decision.",
+    "> Status: needs-decision.",
+  ];
+  fakes.forEach((fake, i) => {
+    for (const order of [[real, fake], [fake, real]]) {
+      const id = `BL-${300 + i}`;
+      const backlog = ["## M1", `#### ${id} A row`, ...order, ""].join("\n");
+      const tasks = parseBacklog(backlog);
+      const byId = new Map(tasks.map((t) => [t.id, t]));
+      const t = byId.get(id);
+      assert.equal(t.statusLines, 1, `${JSON.stringify(fake)} is not read as a Status line`);
+      assert.equal(t.status, "ready");
+      assert.match(eligibility(t, byId).reason ?? "", /reads as a Status line/, JSON.stringify(fake));
+      const errs = statusErrors(checkWithBacklog(backlog));
+      assert.equal(errs.length, 1, `${JSON.stringify(fake)}: ${errs.join("\n")}`);
+      assert.match(errs[0], /a reader takes for a Status line but the dispatcher ignores/);
+    }
+  });
+  // Lines that only mention a status, and field lines of other labels, are not Status lines.
+  const fine = ["- Why: the status: field moves", "- Done when: Status: shows", "- Statusline: on", "- Notes: see status", "- Owner: qa", "- Size: S"];
+  const backlog = ["## M1", "#### BL-399 A row", real, ...fine, ""].join("\n");
+  const byId = new Map(parseBacklog(backlog).map((t) => [t.id, t]));
+  assert.deepEqual(eligibility(byId.get("BL-399"), byId), { ok: true });
+  assert.deepEqual(statusErrors(checkWithBacklog(backlog)), []);
+  // A row with only a lookalike line fails too, though it never runs.
+  const lone = ["## M1", "#### BL-398 A row", "- status: ready. Mode: agent. Owner: qa.", ""].join("\n");
+  assert.equal(statusErrors(checkWithBacklog(lone)).length, 1);
+});
+
+test("BL-2371: a Mode on a line of its own that is not agent holds a row, and check.mjs says why", () => {
+  const backlog = [
+    "## M1",
+    "#### BL-400 Held by its Mode line\n- Status: ready. Mode: agent. Owner: qa. Size: S.\n- Mode: human\n",
+    "#### BL-401 Mode line before the Status line\n- Mode: pair\n- Status: ready. Mode: agent. Owner: qa. Size: S.\n",
+    "#### BL-402 Agent on both\n- Status: ready. Mode: agent. Owner: qa. Size: S.\n- Mode: agent\n",
+    // As on develop: fields on lines of their own and none on the Status line never run.
+    "#### BL-403 Fields on their own lines\n- Status: ready (x)\n- Mode: agent\n- Owner: qa\n- Size: S\n",
+  ].join("\n");
+  const byId = new Map(parseBacklog(backlog).map((t) => [t.id, t]));
+  assert.match(eligibility(byId.get("BL-400"), byId).reason, /mode human/);
+  assert.match(eligibility(byId.get("BL-401"), byId).reason, /mode pair/);
+  assert.deepEqual(eligibility(byId.get("BL-402"), byId), { ok: true });
+  assert.equal(eligibility(byId.get("BL-403"), byId).ok, false);
+  const res = checkWithBacklog(backlog);
+  assert.deepEqual(statusErrors(res), []);
+  const w = statusWarnings(res);
+  assert.ok(w.some((x) => /^backlog BL-400 .*"mode: human" outside the Mode field holds this row back/.test(x)), w.join("\n"));
+  assert.ok(w.some((x) => /^backlog BL-401 .*"mode: pair"/.test(x)), w.join("\n"));
+});
+
+test("BL-2371: every backlog id in every parenthesis of a blocked Status is a blocker", () => {
+  const rows = (status) => [
+    "## M1",
+    "#### BL-100 One\n- Status: done. Mode: agent. Owner: qa. Size: S.\n",
+    "#### BL-999 Two\n- Status: ready. Mode: agent. Owner: qa. Size: S.\n",
+    row("BL-500", status),
+  ].join("\n");
+  const cases = [
+    ["blocked (BL-100) (BL-999)", ["BL-100", "BL-999"]],
+    ["blocked (BL-100), then (after BL-999)", ["BL-100", "BL-999"]],
+    ["blocked (BL-100) (see BL-999", ["BL-100", "BL-999"]],
+    ["blocked (BL-100) ((BL-999))", ["BL-100", "BL-999"]],
+    ["blocked (BL-100, BL-100) (BL-100)", ["BL-100", "BL-100"]],
+  ];
+  for (const [status, blockers] of cases) {
+    const byId = new Map(parseBacklog(rows(status)).map((t) => [t.id, t]));
+    assert.deepEqual(byId.get("BL-500").blockers.filter((v, i, a) => a.indexOf(v) === i), [...new Set(blockers)], status);
+    if (blockers.includes("BL-999")) assert.match(eligibility(byId.get("BL-500"), byId).reason, /blocked by BL-999/, status);
+  }
+  // As before: a later parenthesis with no backlog id adds nothing, and a first one that names
+  // anything else never runs.
+  const later = new Map(parseBacklog(rows("blocked (BL-100). RULED by council (batch 6)")).map((t) => [t.id, t]));
+  assert.deepEqual(later.get("BL-500").blockers, ["BL-100"]);
+  assert.deepEqual(eligibility(later.get("BL-500"), later), { ok: true });
+  const prose = new Map(parseBacklog(rows("blocked (the founder) (BL-100)")).map((t) => [t.id, t]));
+  assert.equal(prose.get("BL-500").blockers, null);
+});
+
+test("BL-2371: on the develop backlog no row reads differently, and every new check is linear", { timeout: 30000 }, () => {
+  const text = readFileSync(join(ROOT, "docs", "BACKLOG.md"), "utf8");
+  const tasks = parseBacklog(text);
+  for (const t of tasks) {
+    assert.ok(!t.statusLookalikes, `${t.id} has a line read as a lookalike Status line`);
+    if (["ready", "blocked", "done"].includes(t.status)) assert.notEqual(t.statusPlain, false, t.id);
+  }
+  const big = 2 * 1024 * 1024;
+  const start = Date.now();
+  parseBacklog(["## M1", "#### BL-100 A", `- Status: blocked (BL-1) ${"(".repeat(big)}`, `- ${"*".repeat(big)}Status: x`, `${" ".repeat(40)}${":".repeat(big)}`, ""].join("\n"));
+  assert.ok(Date.now() - start < 5000, `${Date.now() - start} ms`);
+});

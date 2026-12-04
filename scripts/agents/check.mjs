@@ -39,7 +39,9 @@ export const STATUS_BASELINE = new Map([
  * dispatcher runs it at once: that fails too. Every field copied from the backlog into a message
  * goes through echo(): printable ASCII, at most ECHO_MAX characters; a whole message, error or
  * baselined warning, is at most MESSAGE_MAX (clip). A Status with an invisible character, or one the
- * dispatcher can run that is not the listed value as written, fails baselined or not (BL-2367).
+ * dispatcher can run that is not the listed value as written, fails baselined or not (BL-2367), as
+ * do a line a reader takes for a Status line that the parser ignores, and a character outside
+ * plain ASCII on the line of a row the dispatcher runs or counts done (BL-2371).
  */
 export function checkStatuses(tasks, baseline = STATUS_BASELINE) {
   const errors = [];
@@ -47,8 +49,15 @@ export function checkStatuses(tasks, baseline = STATUS_BASELINE) {
   const ids = new Set();
   for (const t of tasks) {
     ids.add(t.id);
-    if (t.statusText === undefined) continue; // no Status line at all: not this check's concern
     const where = `backlog ${t.id} (docs/BACKLOG.md line ${t.line})`;
+    // A line a reader takes for a Status line that the parser ignores ("-  Status:", "- status:",
+    // "* Status:", "- **Status:**", a lookalike letter in the label): the reader and the dispatcher
+    // see different Status values, so it fails, baselined or not, with or without a real one (BL-2371).
+    if (t.statusLookalikes) {
+      errors.push(clip(`${where}: has ${t.statusLookalikes === 1 ? "a line" : `${t.statusLookalikes} lines`} that a reader takes for a Status line but the dispatcher ignores (another bullet, case, markup or a lookalike letter in the label); keep exactly one line that starts "- Status:"`));
+      continue;
+    }
+    if (t.statusText === undefined) continue; // no Status line at all: not this check's concern
     const fix = baseline.get(t.id);
     // A baselined row warns, with its fix after the message. The message is cut to fit first, so
     // the fix is never cut off; error or warning, a message is at most MESSAGE_MAX characters.
@@ -90,6 +99,14 @@ export function checkStatuses(tasks, baseline = STATUS_BASELINE) {
     // (lib.mjs unreadable holds the row until then).
     if (RUNS.has(t.status) && t.statusValue?.split(" ")[0] !== t.status) {
       errors.push(clip(`${where}: Status "${echo(t.statusText)}" reads as "${t.status}" to the dispatcher, which can run it, but is not that listed value as written (a lookalike letter); write "${t.status}" in plain ASCII`));
+      continue;
+    }
+    // A character outside plain ASCII on the line of a row the dispatcher runs or counts done: a
+    // lookalike letter ("Mo<U+043E>de: human"), a blank that shows as a space (U+2800) or a
+    // combining mark can make a field read to a person as something it is not (BL-2371). The
+    // dispatcher holds the row (lib.mjs unreadable), so it fails, baselined or not.
+    if (t.statusPlain === false && (RUNS.has(t.status) || COUNTS_DONE.has(t.status))) {
+      errors.push(clip(`${where}: Status "${echo(t.statusText)}" is on a line with a character outside plain ASCII (a lookalike letter, a blank that shows as a space or a combining mark), so a reader can see a field the dispatcher does not; write the Status line in plain ASCII`));
       continue;
     }
     if (t.statusValue) {

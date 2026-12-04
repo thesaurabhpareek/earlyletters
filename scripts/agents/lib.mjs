@@ -62,6 +62,7 @@ export function parseBacklog(text) {
   const flush = (end) => {
     if (cur) {
       cur.block = lines.slice(cur.start, end).join("\n").trimEnd();
+      holdOnModeLines(cur);
       tasks.push(cur);
     }
     cur = null;
@@ -85,6 +86,11 @@ export function parseBacklog(text) {
       // The last Status line wins, as before; check.mjs fails a row with more than one.
       cur.statusLines = (cur.statusLines ?? 0) + 1;
       parseStatusLine(cur, line);
+    } else if (cur) {
+      // A line a reader takes for a field the parser does not read (BL-2371).
+      const label = fieldLabel(line);
+      if (label === "status" || (label && /[^\x00-\x7f]/.test(label))) cur.statusLookalikes = (cur.statusLookalikes ?? 0) + 1;
+      else if (label === "mode") (cur.modeLines ??= []).push(line.slice(line.search(LABEL_END) + 1).trim().split(/[\s.]/)[0].toLowerCase());
     }
   }
   flush(lines.length);
@@ -163,6 +169,10 @@ function parseStatusLine(task, line) {
     /[\r\u2028\u2029]/.test(plain) ||
     INVISIBLE.test(plain.slice(fields));
   task.statusInvisible = INVISIBLE.test(plain);
+  // Anything outside tab and printable ASCII: a lookalike letter (a Cyrillic "o" in "Mode"), a
+  // blank that shows as a space (U+2800, U+1D159), a combining mark. The dispatcher holds such a
+  // row (unreadable) and check.mjs fails one it would run or count done (BL-2371).
+  task.statusPlain = /^[\t\x20-\x7e]*$/.test(plain);
   task.status = task.statusText.split(/[\s(]/)[0].toLowerCase();
   task.statusValue = statusValue(task.statusText);
   // Mode counts only as a field after the Status value: a "." and whitespace, then "Mode:". A
@@ -208,10 +218,15 @@ function parseStatusLine(task, line) {
   // the field no longer drops it. On a line with one "Depends on:" followed by a "." this is the
   // field /Depends on:\s*([^.]+)\./ read.
   task.dependsOn = dependsOnIds(body);
-  // The first "(" with a ")" after it, up to that ")": what /\(([^)]*)\)/ matched.
+  // The first "(" with a ")" after it, up to that ")": what /\(([^)]*)\)/ matched. It says whether
+  // the row waits on backlog rows at all; every backlog id in a later parenthesis, closed or not,
+  // is a blocker too, since a reader takes "blocked (BL-1) (BL-2)" to wait on both (BL-2371).
   const open = task.statusText.indexOf("(");
   const close = open < 0 ? -1 : task.statusText.indexOf(")", open + 1);
   task.blockers = task.status === "blocked" && close >= 0 ? parseBlockers(task.statusText.slice(open + 1, close)) : [];
+  if (task.blockers?.length) {
+    for (const id of laterParenIds(task.statusText, close + 1)) if (!task.blockers.includes(id)) task.blockers.push(id);
+  }
 }
 
 /**
@@ -265,6 +280,39 @@ function fieldStarts(s, label, from, anyCase = false) {
   return out;
 }
 
+// A colon, or a character a reader takes for one (fullwidth, small, ratio, modifier letter, Armenian, Hebrew).
+const LABEL_END = /[:\uff1a\ufe55\ufe13\u2236\ua789\u02d0\u0589\u05c3]/;
+// What a reader skips when reading a label: list bullets, markdown markup, whitespace of any kind
+// (NBSP included) and characters that do not show.
+const LABEL_NOISE = /[-*+_`>#\s\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
+
+/**
+ * The label a reader sees at the start of a backlog line, lower-cased, or undefined: the text
+ * before its first colon (or colon lookalike) within 40 characters, without bullets, markup,
+ * whitespace or invisible characters. "- **Status:**", "-  status:", "* Status:" and
+ * "- Sta<U+200B>tus:" all give "status"; "- St<U+0430>tus:" (a Cyrillic a) keeps its non-ASCII
+ * letter, so the caller can treat any label outside plain ASCII as a lookalike.
+ */
+function fieldLabel(line) {
+  const end = line.slice(0, 41).search(LABEL_END);
+  if (end < 0) return undefined;
+  const label = line.slice(0, end).replace(LABEL_NOISE, "");
+  return label ? label.toLowerCase() : undefined;
+}
+
+/**
+ * A "Mode:" on a line of its own is not read as the row's Mode, but a reader sees it, so one that
+ * does not say agent holds a row whose Status line says agent (BL-2371), as a stray "mode:" on
+ * the Status line does.
+ */
+function holdOnModeLines(task) {
+  if (task.mode !== "agent") return;
+  const other = (task.modeLines ?? []).find((m) => m !== "agent");
+  if (other === undefined) return;
+  task.mode = other || "unset";
+  (task.heldBy ??= []).push("mode");
+}
+
 /** s.replace(/\s*\([^)]*\)/g, ""), in linear time: the regex is quadratic on a run of "(" or whitespace. */
 // A control, format or default-ignorable character other than a tab: none of these shows, so each
 // can hide or split a word or label from a reader.
@@ -301,6 +349,19 @@ function dependsOnIds(s) {
     const dot = s.indexOf(".", q);
     end = dot < 0 ? s.length : dot;
     for (const m of s.slice(q, end).matchAll(BL_RE)) ids.push(m[0]);
+  }
+  return ids;
+}
+
+/** The backlog ids inside every parenthesis that opens at or after `from`; an unclosed one runs to the end. */
+function laterParenIds(s, from) {
+  const ids = [];
+  for (let open = s.indexOf("(", from); open >= 0; ) {
+    let depth = 1;
+    let i = open + 1;
+    for (; i < s.length && depth; i++) depth += s[i] === "(" ? 1 : s[i] === ")" ? -1 : 0;
+    for (const m of s.slice(open + 1, i).matchAll(BL_RE)) ids.push(m[0]);
+    open = s.indexOf("(", i);
   }
   return ids;
 }
@@ -344,17 +405,21 @@ export function eligibility(task, byId) {
 /**
  * Why a row's Status line cannot be trusted, or undefined. Set by parseStatusLine: more than one
  * Status line, a line that hides or moves a field (statusHidden), a character a reader cannot see
- * (statusInvisible), or a first word the dispatcher reads as a value it runs ("ready", "blocked")
- * that is not the listed value the text starts with, such as "bloc\u212aed" with a Kelvin sign,
- * which lower-cases to "blocked". A task built by hand, with no statusText, is read as it is.
+ * (statusInvisible), another line in the row a reader takes for a Status line (statusLookalikes,
+ * from parseBacklog), a first word that is not the listed value the text starts with, such as
+ * "bloc\u212aed" with a Kelvin sign, which lower-cases to "blocked", or any character outside tab
+ * and printable ASCII on the Status line (statusPlain). A task built by hand, with no statusText,
+ * is read as it is.
  */
 export function unreadable(task) {
   if (task.statusLines > 1) return `${task.statusLines} Status lines`;
   if (task.statusHidden) return "Status line hides or moves a field";
   if (task.statusInvisible) return "Status has an invisible character";
+  if (task.statusLookalikes) return "a line reads as a Status line but is not one";
   if (task.statusText !== undefined && statusValue(task.statusText)?.split(" ")[0] !== task.status) {
     return "Status is not a listed value";
   }
+  if (task.statusPlain === false) return "Status line is not plain ASCII";
   return undefined;
 }
 
