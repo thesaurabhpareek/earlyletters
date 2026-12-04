@@ -424,7 +424,7 @@ test("BL-2277: a Status that starts outside the vocabulary fails the check (\"in
   assert.deepEqual(res.errors, errs, "nothing else in the fixture repo fails");
 });
 
-test("BL-2277: every listed Status value passes, as written in the BACKLOG.md header and followed by punctuation or a parenthesis", () => {
+test("BL-2277: every listed Status value passes, as written in the BACKLOG.md header and followed by a space or a parenthesis", () => {
   // The header's "Status values:" line is the source; ADR 0011's five values are a subset of it.
   const header = readFileSync(join(ROOT, "docs", "BACKLOG.md"), "utf8").split("\n").find((l) => l.startsWith("Status values:"));
   // Each "; "-separated clause defines one value, the first backticked term in it ("`partly done (<what remains>)`").
@@ -435,7 +435,8 @@ test("BL-2277: every listed Status value passes, as written in the BACKLOG.md he
   const rows = ["## M1"];
   let n = 900;
   for (const v of listed) {
-    for (const s of [v, `${v} (BL-001)`, `${v}, and more`, `${v}; more`, `${v}: more`, v[0].toUpperCase() + v.slice(1)]) rows.push(row(`BL-${n++}`, s));
+    // Punctuation glued to the value ("ready, and more") fails instead: see the first-word test below.
+    for (const s of [v, `${v} (BL-001)`, `${v} and more`, v[0].toUpperCase() + v.slice(1)]) rows.push(row(`BL-${n++}`, s));
   }
   rows.push(row(`BL-${n++}`, "blocked (BL-1)"), row(`BL-${n++}`, "partly done (PR #1 merged; left: the website)"), row(`BL-${n++}`, "partly  done (two spaces)"));
   const good = checkWithBacklog(rows.join("\n"));
@@ -485,5 +486,78 @@ test("BL-2277: the develop backlog passes the check with exactly the two baselin
     assert.ok(mine, `a warning for ${id}`);
     if (byId.get(id)?.statusValue) assert.match(mine, /baseline entry no longer needed/);
     else assert.match(mine, new RegExp(`status "${word}" is not a listed status value`));
+  }
+});
+
+// ---------- BL-2277 follow-up: a listed value the dispatcher reads with punctuation glued on ----------
+
+// The dispatcher reads task.status, the Status text up to its first space or "(". Each case pins
+// that value as it was before this check existed, so the check changes nothing the dispatcher reads.
+const FIRST_WORD_FAIL = [
+  ["ready, once X", "ready,", "ready (once X)"],
+  ["done, merged in #1", "done,", "done (merged in #1)"],
+  ["done;", "done;", "done"],
+  ["blocked:", "blocked:", "blocked"],
+  ["done/x", "done/x", "done (x)"],
+  ["done\u200b", "done\u200b", "done"],
+];
+const FIRST_WORD_PASS = [
+  ["ready (after BL-1)", "ready"],
+  ["done", "done"],
+  ["partly done (x)", "partly"],
+  ["Partly done", "partly"],
+  ["partly done, website left", "partly"],
+  ["blocked (BL-2)", "blocked"],
+  ["needs-founder", "needs-founder"],
+  ["done(x)", "done"],
+];
+
+test("BL-2277: a listed Status value with punctuation glued on fails, naming what the dispatcher reads and what to write", () => {
+  const rows = FIRST_WORD_FAIL.map(([s], i) => row(`BL-${960 + i}`, s));
+  const tasks = parseBacklog(["## M1", ...rows].join("\n"));
+  // What the dispatcher reads is unchanged: the glued punctuation stays in task.status.
+  assert.deepEqual(tasks.map((t) => t.status), FIRST_WORD_FAIL.map(([, read]) => read));
+  // statusValue still names the listed value, which is why the vocabulary check alone let these through.
+  assert.deepEqual(tasks.map((t) => t.statusValue), ["ready", "done", "done", "blocked", "done", "done"]);
+  const byId = new Map(tasks.map((t) => [t.id, t]));
+  assert.equal(eligibility(byId.get("BL-960"), byId).ok, false, "the dispatcher skips \"ready, once X\"");
+
+  const errs = statusErrors(checkWithBacklog(["## M1", ...rows].join("\n")));
+  assert.equal(errs.length, FIRST_WORD_FAIL.length, errs.join("\n"));
+  FIRST_WORD_FAIL.forEach(([, , fix], i) => {
+    assert.match(errs[i], new RegExp(`^backlog BL-${960 + i} \\(docs/BACKLOG\\.md line \\d+\\): Status ".*" reads as ".*" to the dispatcher, `));
+    assert.ok(errs[i].endsWith(`; write "${fix}"`), errs[i]);
+    assert.ok(/^[\x20-\x7e]*$/.test(errs[i]), `printable ASCII only: ${JSON.stringify(errs[i])}`);
+  });
+  assert.equal(errs[0], `backlog BL-960 (docs/BACKLOG.md line ${byId.get("BL-960").line}): Status "ready, once X" reads as "ready," to the dispatcher, which skips it; write "ready (once X)"`);
+  assert.match(errs[1], /reads as "done," to the dispatcher, which does not count it done, so rows that depend on it stay blocked/);
+  assert.match(errs[5], /Status "done\\u200b" reads as "done\\u200b"/);
+});
+
+test("BL-2277: a listed Status value the dispatcher reads as written passes, multi-word values included", () => {
+  const rows = FIRST_WORD_PASS.map(([s], i) => row(`BL-${970 + i}`, s));
+  const tasks = parseBacklog(["## M1", ...rows].join("\n"));
+  assert.deepEqual(tasks.map((t) => t.status), FIRST_WORD_PASS.map(([, read]) => read));
+  const res = checkWithBacklog(["## M1", ...rows].join("\n"));
+  assert.deepEqual(statusErrors(res), []);
+  assert.deepEqual(statusWarnings(res).filter((x) => !/the row is not in docs\/BACKLOG\.md/.test(x)), []);
+});
+
+test("BL-2277: a baselined row the dispatcher misreads warns instead of failing, and its entry is not reported as no longer needed", () => {
+  const res = checkWithBacklog(["## M1", row("BL-348", "partly done (x)"), row("BL-2177", "blocked: BL-2216")].join("\n"));
+  assert.deepEqual(statusErrors(res), []);
+  const w = statusWarnings(res);
+  assert.match(w[0], /^backlog BL-348 .*baseline entry no longer needed/);
+  assert.match(w[1], /^backlog BL-2177 .*reads as "blocked:" to the dispatcher.*write "blocked \(BL-2216\)" \(baselined, BL-2277\)/);
+  assert.doesNotMatch(w[1], /no longer needed/);
+});
+
+test("BL-2277: on the develop backlog every row the dispatcher reads is unchanged and none misreads a listed value", () => {
+  const tasks = parseBacklog(readFileSync(join(ROOT, "docs", "BACKLOG.md"), "utf8"));
+  for (const t of tasks) {
+    if (t.statusText === undefined) continue;
+    // task.status is derived exactly as before: the first space- or "("-delimited token, lower-cased.
+    assert.equal(t.status, t.statusText.split(/[\s(]/)[0].toLowerCase(), t.id);
+    if (t.statusValue) assert.equal(t.status, t.statusValue.split(" ")[0], `${t.id}: ${JSON.stringify(t.statusText)}`);
   }
 });

@@ -31,6 +31,10 @@ export const STATUS_BASELINE = new Map([
  * Every backlog Status must start with a listed value (BL-2277). The dispatcher, brief and rank
  * check compare single words such as "ready" and "blocked"; an unlisted word ("decided", "next",
  * "in review") matches none of them, so the dispatcher silently skips the row as not ready.
+ * The dispatcher reads `task.status`, the text up to the first space or "(" (lib.mjs), so a listed
+ * value with punctuation glued to it ("ready, once X", "done;", "blocked:", "done/x", a zero-width
+ * space) reads as "ready," or "done;" and matches nothing either: that fails too, and the message
+ * says what to write. For "partly done" the dispatcher reads "partly", its first word, which is right.
  */
 export function checkStatuses(tasks, baseline = STATUS_BASELINE) {
   const errors = [];
@@ -42,7 +46,14 @@ export function checkStatuses(tasks, baseline = STATUS_BASELINE) {
     const where = `backlog ${t.id} (docs/BACKLOG.md line ${t.line})`;
     const fix = baseline.get(t.id);
     if (t.statusValue) {
-      if (fix) warnings.push(`${where}: baseline entry no longer needed, its status "${t.statusValue}" is listed; delete ${t.id} from STATUS_BASELINE in scripts/agents/check.mjs`);
+      const first = t.statusValue.split(" ")[0];
+      if (t.status === first) {
+        if (fix) warnings.push(`${where}: baseline entry no longer needed, its status "${t.statusValue}" is listed; delete ${t.id} from STATUS_BASELINE in scripts/agents/check.mjs`);
+        continue;
+      }
+      const msg = `Status "${visible(t.statusText)}" reads as "${visible(t.status)}" to the dispatcher, ${CONSEQUENCE[first] ?? `which does not read it as "${t.statusValue}"`}; write "${visible(rewrite(t.statusText, t.statusValue))}"`;
+      if (fix) warnings.push(`${where}: ${msg} (baselined, BL-2277); the backlog owner changes it to ${fix}`);
+      else errors.push(`${where}: ${msg}`);
       continue;
     }
     // Up to three words before any parenthesis or punctuation: "decided", "next", "in review".
@@ -54,6 +65,26 @@ export function checkStatuses(tasks, baseline = STATUS_BASELINE) {
     if (!ids.has(id)) warnings.push(`backlog ${id}: baseline entry no longer needed, the row is not in docs/BACKLOG.md; delete it from STATUS_BASELINE in scripts/agents/check.mjs`);
   }
   return { errors, warnings };
+}
+
+// What a listed value the dispatcher misreads costs (checkStatuses).
+const CONSEQUENCE = {
+  ready: "which skips it",
+  blocked: "which skips it even once its blockers are done",
+  done: "which does not count it done, so rows that depend on it stay blocked",
+};
+
+/** The status text with its listed value kept and the rest in a parenthesis: "ready, once X" to "ready (once X)". */
+function rewrite(statusText, value) {
+  const m = statusText.match(new RegExp(`^${value.replace(/ /g, "\\s+")}`, "i"));
+  const rest = statusText.slice(m ? m[0].length : 0).replace(/^[^A-Za-z0-9(#"'`]+/, "").trim();
+  if (!rest) return value;
+  return rest.startsWith("(") ? `${value} ${rest}` : `${value} (${rest})`;
+}
+
+/** Shows characters outside printable ASCII, such as a zero-width space, as \u escapes. */
+function visible(s) {
+  return s.replace(/[^\x20-\x7e]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
 }
 
 export function check(root = ROOT) {
