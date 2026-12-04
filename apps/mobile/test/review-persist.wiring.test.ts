@@ -32,11 +32,13 @@ describe('[F04-REQ-011] review.tsx flushes typed words at once', () => {
   });
 
   it('at Done', () => {
-    expect(review).toMatch(/if \(!editing\) writer\.flush\(\);/);
+    expect(review).toMatch(/if \(!editing && writer\.flush\(\)\) setNotSaved\(false\);/);
   });
 
   it('at Close, before going back', () => {
-    expect(review).toMatch(/onClose=\{\(\) => \{\s*writer\.flush\(\);\s*router\.back\(\);\s*\}\}/);
+    expect(review).toMatch(/onClose=\{close\}/);
+    expect(review).toMatch(/const close = \(\) => \{\s*if \(!holdUnsaved\(\)\) router\.back\(\);\s*\};/);
+    expect(review).toMatch(/const holdUnsaved = useCallback\(\(\) => \{\s*if \(writer\.flush\(\)\) return false;/);
   });
 
   it('at Keep, before the gate and the save', () => {
@@ -51,5 +53,23 @@ describe('[F04-REQ-011] review.tsx flushes typed words at once', () => {
     expect(review).toMatch(/writer\.text\(userText\);/);
     expect(review.match(/writer\.putBack\(putBacks\.current\);/g)).toHaveLength(2); // put back, undo
     expect(review).toMatch(/writer\.view\(next\);/);
+  });
+});
+
+describe('[BL-377] Close keeps the words the person changed', () => {
+  const hold = review.slice(review.indexOf('const holdUnsaved = useCallback('), review.indexOf('const close = () =>'));
+
+  it('words that could not be written keep Review open and say "Not saved yet", in Write\'s words', () => {
+    expect(hold).toMatch(/if \(writer\.flush\(\)\) return false;\s*setNotSaved\(true\);\s*announce\(copy\.write\.notSaved\);\s*return true;/);
+    expect(hold).not.toMatch(/router\./);
+    expect(review).toMatch(/\{notSaved \? \([\s\S]{0,300}testID="review\.notSaved"[\s\S]{0,300}\{copy\.write\.notSaved\}/);
+  });
+
+  it("Android's back is Close: held only while the words are not on the draft, the stack's own back otherwise", () => {
+    expect(review).toMatch(/if \(Platform\.OS !== 'android'\) return;\s*[^\n]*\n\s*const sub = BackHandler\.addEventListener\('hardwareBackPress', holdUnsaved\);/);
+  });
+
+  it('Close no longer goes back whatever the write answered', () => {
+    expect(review).not.toMatch(/onClose=\{\(\) => \{\s*writer\.flush\(\);\s*router\.back\(\);/);
   });
 });

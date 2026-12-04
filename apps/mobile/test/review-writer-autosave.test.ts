@@ -377,6 +377,53 @@ describe('[F06-REQ-036] a refusal is not a failure: it is not retried', () => {
   });
 });
 
+describe('[BL-377] flush says whether the words on screen are on the draft, so Close can hold them', () => {
+  it('nothing waiting: true, and nothing is written', () => {
+    const r = openReview();
+    expect(r.writer.flush()).toBe(true);
+    expect(r.calls).toHaveLength(0);
+  });
+
+  it('words written now, or by the timer before: true', () => {
+    const r = openReview();
+    r.edit('Asha');
+    expect(r.writer.flush()).toBe(true);
+    r.edit('Asha, the rain');
+    vi.advanceTimersByTime(TYPED_WRITE_DEBOUNCE_MS);
+    expect(r.writer.flush()).toBe(true);
+    expect(r.reopened()).toBe('Asha, the rain');
+  });
+
+  it('a write that throws: false while the disk stays full, true once the words go through', () => {
+    const r = openReview();
+    r.edit('Asha');
+    r.disk.full = true;
+    expect(r.writer.flush()).toBe(false); // Close: Review stays, "Not saved yet"
+    expect(r.writer.flush()).toBe(false); // Close again, still full
+    expect(r.reopened()).toBe(null);
+    r.disk.full = false;
+    expect(r.writer.flush()).toBe(true); // Close once more: written, Review may go
+    expect(r.reopened()).toBe('Asha');
+  });
+
+  it('a timer write that threw is still waiting at Close: false', () => {
+    const r = openReview();
+    r.disk.full = true;
+    r.edit('Asha');
+    vi.advanceTimersByTime(TYPED_WRITE_DEBOUNCE_MS);
+    expect(r.calls.map((c) => c.result)).toEqual(['threw']);
+    expect(r.writer.flush()).toBe(false);
+  });
+
+  it('a refusal (the draft is being let go or is gone) holds nothing back: true', () => {
+    const r = openReview({ keepReturn: true });
+    store.beginDiscard(r.draftId);
+    r.edit('Asha');
+    expect(r.writer.flush()).toBe(true);
+    expect(r.calls.map((c) => c.result)).toEqual([false]);
+  });
+});
+
 describe('[F06-REQ-036] nothing reaches the screen', () => {
   const review = readFileSync(join(__dirname, '..', 'src', 'app', 'review.tsx'), 'utf8');
 
