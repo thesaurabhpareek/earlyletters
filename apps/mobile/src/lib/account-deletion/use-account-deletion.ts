@@ -3,7 +3,7 @@
  * Wires the pure parts (logic.ts, api.ts) to the app's auth session, local
  * store, analytics and Plus state. Network only on the screen, never at launch.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { analyticsIdsForDeletion, forgetAnalyticsIds, forgetAnalyticsIdsSome, withdrawAnalytics } from '@/lib/analytics';
 import { authUserId } from '@/lib/auth/machine.logic';
 import { useAuth } from '@/lib/auth/session-provider';
@@ -30,6 +30,18 @@ function myLetterCount(childId: string): number {
   }
 }
 
+/** The session an answer belongs to: the signed-in user and the hook's count of user changes in this mount. */
+type Session = { of: string | null; n: number };
+/** What a read or a press is stamped with at its start: its session and its place in the hook's sequence. */
+type Stamp = Session & { seq: number };
+
+function stamp(session: Session, seq: { current: number }): Stamp {
+  seq.current += 1;
+  return { of: session.of, n: session.n, seq: seq.current };
+}
+
+const sameSession = (a: Session, b: Session): boolean => a.of === b.of && a.n === b.n;
+
 export function useAccountDeletion() {
   const auth = useAuth();
   const plan = usePlan();
@@ -54,24 +66,56 @@ export function useAccountDeletion() {
   // (review follow-up on #2166). Adjusted during render, as React does for state that follows a prop, so no frame draws
   // the old line. The pages tie their own "a cancel was pressed" to `session` for the same reason.
   const [session, setSession] = useState({ of: userId, n: 0 });
+  // The session an answer that arrives later is judged against: a read or a cancel asked in one session and answered after
+  // a sign-out (and perhaps a sign-in) belongs to the session that ended, so it changes nothing here. Without this, a late
+  // `failed` drew "Nothing has changed" under the new session's date, or a late `executing` moved the new session's page
+  // (review Shoulds on #2217).
+  // Moved in a layout effect, not in a passive effect and not in render. A passive effect runs after the commit, so an
+  // answer that landed in between was judged against the old session and still wrote the note under whoever is signed in
+  // by then (review Should 2 and Nit 1 on #2231). A layout effect runs in the same synchronous task as the commit of the
+  // render that sees the new user, and an awaited answer resumes only in a later task or microtask, so no answer can land
+  // between that render and this write. Writing the ref in render (#2258 at first) made React Compiler skip the whole hook
+  // ("Cannot access refs during render", review A Should 1 on #2258), and a render React threw away left the ref ahead of
+  // the committed session (review B Nit 2 on #2258).
+  const live = useRef<Session>(session);
+  useLayoutEffect(() => {
+    live.current = session;
+  }, [session]);
+  // The state drawn for one session goes when it ends, the read's status and books included: on a Delete account page that
+  // stays mounted through a sign-out and another account's sign-in, the other account saw the first account's deletion
+  // date, its book lines and Cancel deletion until a read of its own went through, and for as long as it was offline
+  // (review B Must 1 on #2258). The new session's read draws its own.
   if (session.of !== userId) {
     setSession({ of: userId, n: session.n + 1 });
+    setStatus(null);
+    setBooks(null);
     setError(null);
     setCancelled(false);
     setOutcomeUnknown(false);
   }
-  // The session as last committed, for an answer that arrives later: a cancel pressed in one session and answered after a
-  // sign-out (and perhaps a sign-in) belongs to the session that ended, so it changes nothing here. Without this, a late
-  // `failed` drew "Nothing has changed" under the new session's date, or a late `executing` moved the new session's page
-  // (review Shoulds on #2217).
-  const liveSession = useRef(session.n);
-  useEffect(() => {
-    liveSession.current = session.n;
-  }, [session.n]);
+  // Every read and every Cancel deletion press takes the next number at its start, so a later one always holds a larger
+  // number. `lastRead` and `lastPress` are the newest of each.
+  const seq = useRef(0);
+  const lastRead = useRef(0);
+  const lastPress = useRef(0);
 
   const refresh = useCallback(async () => {
     if (!client || !auth.signedIn) return;
+    const asked = stamp(live.current, seq);
+    lastRead.current = asked.seq;
     const [s, b] = await Promise.all([loadStatus(client), loadBooks(client)]);
+    // A forget that failed earlier (offline at request time) is finished here. It is the phone's own errand, not an answer
+    // about this session, so it runs whoever's read this was.
+    void retryForget(client, ids, flags, uuidv7());
+    // A read for a session that has ended is dropped whole, the phone's note included (review Shoulds on #2231): it would
+    // draw one account's request on another's page, or on the signed-out page, and write the note from a session that is gone.
+    if (!sameSession(asked, live.current)) return;
+    // The books do not change with a Cancel deletion press, so only a newer read replaces them.
+    if (b.ok && lastRead.current === asked.seq) setBooks(b.value);
+    // The status does: a read that started before a later read or a press says nothing about that press. Without this, a
+    // mount read that landed after a press ended `offline` cleared the "outcome unknown" mark, and an `auth` refusal then
+    // said "Nothing has changed." under a date the offline press may have made untrue (CDesO-64; review A on #2231).
+    if (seq.current !== asked.seq) return;
     if (s.ok) {
       setStatus(s.value);
       setOutcomeUnknown(false);
@@ -83,9 +127,6 @@ export function useAccountDeletion() {
       // bookVisibleNow() is false when the owner cannot be read, so an unreadable owner writes nothing either.
       if (bookVisibleNow()) recordStatus(s.value, userId);
     } else setError(s.reason);
-    if (b.ok) setBooks(b.value);
-    // A forget that failed earlier (offline at request time) is finished here.
-    void retryForget(client, ids, flags, uuidv7());
   }, [client, auth.signedIn, userId]);
 
   useEffect(() => {
@@ -123,12 +164,19 @@ export function useAccountDeletion() {
     if (!client) return false;
     setBusy(true);
     setError(null);
-    const pressedIn = liveSession.current;
+    const pressed = stamp(live.current, seq);
+    lastPress.current = pressed.seq;
     const r = await cancelDeletion(client, userId);
-    setBusy(false);
+    // Only the newest press's answer ends the wait. An older press that answers while a newer one is still out must not
+    // let go of `busy`, or Cancel deletion stops spinning (and the buttons come back) under a press nobody has heard from.
+    // The newest press ends it even when its answer is dropped below for a session that has ended: otherwise Cancel
+    // deletion spun in the new session until the page left (review A Should 2 on #2258).
+    if (lastPress.current === pressed.seq) setBusy(false);
     // An answer for a session that has ended is dropped whole, the phone's note included: the note is only the phone's
-    // memory of the request, and the new session's own read puts it right.
-    if (liveSession.current !== pressedIn) return false;
+    // memory of the request, and the new session's own read puts it right. So is the answer to a press that a newer press
+    // followed: the page shows the newer press's answer, and an older success must not turn its line into a cancel that
+    // went through (review Shoulds on #2231).
+    if (!sameSession(pressed, live.current) || lastPress.current !== pressed.seq) return false;
     if (!r.ok && r.reason === 'executing') {
       // Nothing was open to cancel because the deletion is being carried out (CDesO-59 case 3): no failure line, the page
       // moves to its executing state, as its next read would. The note is written as refresh writes it, so the deletion

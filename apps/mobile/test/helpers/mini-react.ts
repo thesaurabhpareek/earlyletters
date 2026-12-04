@@ -5,8 +5,11 @@
  *  - state, reducer, ref and memo keep their slot between renders; a setter that changes the value renders again;
  *  - an effect runs after the render in which its dependencies changed (always, with no list), every cleanup of the
  *    effects that re-run first, then the effects, in order; the cleanups run again on unmount;
+ *  - a layout effect follows the same rules, but every layout effect of a render runs before any effect of it, in the same
+ *    synchronous step as the render, as React runs them in the commit;
  *  - useSyncExternalStore reads the snapshot each render and renders again when the store tells it to and the snapshot
  *    changed;
+ *  - a setter called during a render renders again before any effect of that render runs, as React discards it;
  *  - a render caused by a setter called outside a render (a timer, a promise) happens at once, synchronously.
  *
  * Use it with `vi.mock('react', () => reactStandIn)` before importing the hook, and `renderHook(() => useThing())`.
@@ -27,6 +30,7 @@ interface Runner {
   slots: Slot[];
   idx: number;
   effects: Array<{ slot: Slot; fn: () => Cleanup; deps?: readonly unknown[] }>;
+  layout: Array<{ slot: Slot; fn: () => Cleanup; deps?: readonly unknown[] }>;
   schedule(): void;
 }
 
@@ -90,6 +94,10 @@ export const reactStandIn = {
     const { r, slot } = take();
     r.effects.push({ slot, fn, deps });
   },
+  useLayoutEffect(fn: () => Cleanup, deps?: readonly unknown[]): void {
+    const { r, slot } = take();
+    r.layout.push({ slot, fn, deps });
+  },
   useSyncExternalStore<T>(subscribe: (onChange: () => void) => () => void, getSnapshot: () => T): T {
     const { r, slot } = take();
     const value = getSnapshot();
@@ -125,6 +133,7 @@ export function renderHook<T>(hook: () => T): HookRun<T> {
     slots,
     idx: 0,
     effects: [],
+    layout: [],
     schedule() {
       if (unmounted) return;
       if (rendering) dirty = true;
@@ -140,6 +149,7 @@ export function renderHook<T>(hook: () => T): HookRun<T> {
       rendering = true;
       runner.idx = 0;
       runner.effects = [];
+      runner.layout = [];
       active = runner;
       try {
         result.current = hook();
@@ -147,11 +157,16 @@ export function renderHook<T>(hook: () => T): HookRun<T> {
         active = null;
       }
       renders += 1;
-      const due = runner.effects.filter((e) => e.deps === undefined || !same(e.slot.deps, e.deps) || e.slot.deps === undefined);
-      for (const e of due) if (typeof e.slot.cleanup === 'function') e.slot.cleanup();
-      for (const e of due) {
-        e.slot.deps = e.deps;
-        e.slot.cleanup = e.fn();
+      // A setter called during the render (state that follows a prop) throws that render away: React renders again at once
+      // and runs no effect of the discarded render, so an effect never sees the state from before the adjustment.
+      if (dirty) continue;
+      for (const list of [runner.layout, runner.effects]) {
+        const due = list.filter((e) => e.deps === undefined || !same(e.slot.deps, e.deps) || e.slot.deps === undefined);
+        for (const e of due) if (typeof e.slot.cleanup === 'function') e.slot.cleanup();
+        for (const e of due) {
+          e.slot.deps = e.deps;
+          e.slot.cleanup = e.fn();
+        }
       }
       rendering = false;
     } while (dirty);
