@@ -1764,3 +1764,11 @@ Way back: revert the commit.
 - Door: two-way.
 - Way back: revert the PR.
 - Revisit when: a web build ships to users. Karma
+
+### CR-247 BL-1993: Terms 8.1 held-letter sentence without the word "draft" (4 Dec 2026, Karma)
+- Verdict: RULED. Founder-only: no. Signed: Karma.
+- Question: CLO-29 and CR-192 approved "A letter you cannot keep yet stays as a draft, unchanged, until you keep it or delete it." That sentence fails `packages/content/test/legal-docs.test.ts` (LEGAL-REQ-064), which bans the word "draft" in published legal text. What goes in Terms 8.1?
+- Ruling: the sentence is replaced by "A letter you cannot keep yet stays as it is, unchanged, until you keep it or delete it." The CLO-29 meaning is unchanged. The CR-190 sentence "Erasing everything on this phone starts the count again." stays as written, ahead of it. The test stays as it is (fix the copy, not the test). Both `docs/legal/terms-of-service.md` and `docs/legal/drafts/store-1.0/terms-1.0.0.md` carry it. The reading is the exec team's under D-172; no lawyer has reviewed it.
+- Why: the letter is not altered, and the sentence says nothing about where it is held, so it stays true if a held letter reaches the server (CLO-29's reason for dropping "on your phone"). The wording is Karma's and goes to the CLO and CCO seats at review.
+- Not verified: the mobile agreements tests under their own runner; the CLO-29 cite of `strings.en.ts` line 315, which is stale on current develop.
+- Door: two-way before publication; one-way once published through CR-191.

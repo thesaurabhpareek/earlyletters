@@ -95,7 +95,7 @@ This is a summary. The full terms below are what count.
 
 ## 8. Plus
 
-8.1 **Your first 2 letters are free.** After that, keeping a new letter needs Plus. A letter counts when you keep it, spoken or typed, in the book or private. A recording kept without words counts once its words are there and you keep it. Drafts, takes you do not keep, quiet-day marks, edits, undo and restore do not count. A letter you delete still counts. Only your own letters count toward the 2; your co-parent's never do. The 2 free letters are one allowance across all your books, not 2 per book, and the count is kept on your phone so that reinstalling the app does not reset it. A letter you cannot keep yet waits on your phone, unchanged, for as long as you like.
+8.1 **Your first 2 letters are free.** After that, keeping a new letter needs Plus. A letter counts when you keep it, spoken or typed, in the book or private. A recording kept without words counts once its words are there and you keep it. Drafts, takes you do not keep, quiet-day marks, edits, undo and restore do not count. A letter you delete still counts. Only your own letters count toward the 2; your co-parent's never do. The 2 free letters are one allowance across all your books, not 2 per book, and the count is kept on your phone so that reinstalling the app does not reset it. Erasing everything on this phone starts the count again. A letter you cannot keep yet stays as it is, unchanged, until you keep it or delete it.
 
 8.2 **Free, for as long as we operate the Service.** These parts of Early Letters are free:
 - keeping your first 2 letters, spoken or typed (section 8.1 explains how letters are counted);
