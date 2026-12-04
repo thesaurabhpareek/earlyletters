@@ -2,7 +2,8 @@
 // seconds, or until VoiceOver has finished the undo line plus those seconds, whichever is later; with Switch Control on,
 // until the parent moves on; a window with no stated seconds closes only when the parent moves on. The toast and the
 // action read the same window, so they expire together. Runs on the app's real toast store (ui/toast.logic.ts) and a
-// hand-driven clock; the vectors are docs/design/e2e/C-keeping-and-trust/MOTION.md section 3. Fictional family Asha.
+// hand-driven clock; the vectors are docs/design/e2e/C-keeping-and-trust/MOTION.md section 3, counted from the end of the
+// toast's materialising (A CG-3), so each close lands 0.25 s later than C counts it from the show. Fictional family Asha.
 import { describe, expect, it } from 'vitest';
 import { createToastStore } from '../src/components/ui/toast.logic';
 import * as photosPath from '../src/lib/photos/undo-window';
@@ -173,6 +174,44 @@ describe('the undo window, offered on the app toast', () => {
     expect(inTime.store.get()).not.toBeNull();
     inTime.at(12_400);
     expect(inTime.store.get()).toBeNull();
+  });
+
+  it('[NS-33-R15] a read that finishes while the app is in the background waits for the return (A CG-3)', () => {
+    // Going to the Home Screen cuts the toast's sentence short, and iOS reports a cut sentence as finished.
+    const r = rig();
+    r.offer(10, false, true);
+    r.at(2_000);
+    r.background(true);
+    r.at(30_000);
+    r.speak(SPOKEN); // read at 2 s on the window's own clock
+    r.at(62_000);
+    expect(r.store.get()?.options.message).toBe(LINE);
+    r.background(false);
+    r.at(71_999); // 2 s in front, then 9.999 s after the return: 10 s after the read
+    expect(r.store.get()).not.toBeNull();
+    r.at(72_000);
+    expect(r.store.get()).toBeNull();
+  });
+
+  it('[NS-01-R38a] a read after time in the background is placed on the window\'s own clock (A MA-44, CG-3)', () => {
+    const r = rig();
+    r.offer(10, false, true);
+    r.at(1_000);
+    r.background(true);
+    r.at(61_000);
+    r.background(false);
+    r.at(65_000);
+    r.speak(SPOKEN); // 5 s in front of the parent: inside the 8 s, so it counts
+    r.at(74_999);
+    expect(r.store.get()).not.toBeNull();
+    r.at(75_000);
+    expect(r.store.get()).toBeNull();
+  });
+
+  it('a window held open does not listen to the app going to the background', () => {
+    const r = rig();
+    r.offer(10, true);
+    expect(r.appState.size).toBe(0);
   });
 
   it('[NS-01-R38c] Switch Control keeps Undo until the parent moves on', () => {

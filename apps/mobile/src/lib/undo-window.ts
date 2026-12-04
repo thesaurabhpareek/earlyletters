@@ -53,12 +53,15 @@ export function createUndoTimer(
 ) {
   let handle: unknown = null;
   let stopped = false;
+  // Paused (the app is in the background): a read that lands now is kept, and the timer waits for `arm()`.
+  let paused = false;
   const stop = () => {
     stopped = true;
     if (handle !== null) ports.clearTimer(handle);
     handle = null;
   };
   const arm = () => {
+    paused = false;
     if (handle !== null) ports.clearTimer(handle);
     handle = null;
     if (stopped) return;
@@ -73,10 +76,11 @@ export function createUndoTimer(
   /** The undo line finished being spoken at `at`: the window now runs from there. */
   const speechDone = (at: number) => {
     w.speechDoneAt = at;
-    arm();
+    if (!paused) arm();
   };
   /** Holds the close timer without ending the window; `arm()` starts it again. */
   const pause = () => {
+    paused = true;
     if (handle !== null) ports.clearTimer(handle);
     handle = null;
   };
@@ -126,7 +130,8 @@ export function createUndoWindow(
           unlisten?.();
           onExpire();
         });
-  if (timer && ports.onBackground) {
+  // A window held open (Switch Control) never runs its timer, so it has nothing to pause.
+  if (timer && ports.onBackground && !o.holdOpen) {
     unlisten = ports.onBackground((inBackground) => {
       if (closed) return;
       if (inBackground && awaySince === null) {
