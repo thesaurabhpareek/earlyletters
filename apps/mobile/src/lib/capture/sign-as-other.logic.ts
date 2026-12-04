@@ -79,6 +79,13 @@ export function signatureForKeep(input: { typed: string; parentSignsAs: string; 
   return c.name === null ? { ok: true, authorSignsAs: input.parentSignsAs, other: null } : { ok: true, authorSignsAs: c.name, other: c.name };
 }
 
+/**
+ * Paused, the refusal line shows under the plain From line only while Keep has been refused and the typed name is
+ * still over 30 (BL-2350): a name put right before a pause landed never draws it, whatever refusals came before.
+ */
+export const pausedRefusalShown = (input: { paused: boolean; refusals: number; typed: string }): boolean =>
+  input.paused && input.refusals > 0 && !checkFromName(input.typed).ok;
+
 /** The list after `name` was kept: it moves to the front, appears once, and the list stops at 20. */
 export function rememberName(list: readonly string[], name: string): string[] {
   return [name, ...list.filter((n) => n !== name)].slice(0, SIGN_AS_RECENT_MAX);

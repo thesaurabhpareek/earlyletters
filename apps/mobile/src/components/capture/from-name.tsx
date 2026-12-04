@@ -19,7 +19,7 @@ import { Sheet } from '@/components/ui/sheet';
 import { Text } from '@/components/ui/text';
 import { TextField } from '@/components/ui/text-field';
 import { announce } from '@/lib/a11y';
-import { checkFromName } from '@/lib/capture/sign-as-other.logic';
+import { checkFromName, pausedRefusalShown } from '@/lib/capture/sign-as-other.logic';
 import type { FromName } from '@/lib/capture/sign-as-other';
 import { copy } from '@/lib/copy';
 
@@ -84,14 +84,15 @@ export function FromNameControl({ from, label }: { from: FromName; label: string
 
 /**
  * Paused (G-18), Keep refused a typed name over 30 (NS-16-R6, CR-268): the sheet that would say why is hidden, so the
- * same line shows under the plain From line and is announced once per refused Keep. Nothing here can change the name;
- * the draft waits until the pause lifts.
+ * same line shows under the plain From line and is announced once per refused Keep, only while the name is still over
+ * 30 (`pausedRefusalShown`). Nothing here can change the name; the draft waits until the pause lifts.
  */
 export function PausedFromRefusal({ from }: { from: FromName }) {
+  const shown = pausedRefusalShown(from);
   React.useEffect(() => {
-    if (from.paused && from.refusals > 0) announce(w.tooLong);
-  }, [from.paused, from.refusals]);
-  if (!from.paused || from.refusals === 0) return null;
+    if (shown) announce(w.tooLong);
+  }, [shown, from.refusals]);
+  if (!shown) return null;
   return (
     <View className="w-full" accessibilityLiveRegion="polite" testID="review.sheet.from.refused">
       <Text variant="footnote" tone="caution">

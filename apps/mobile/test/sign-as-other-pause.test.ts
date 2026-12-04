@@ -2,7 +2,7 @@
 /**
  * NS-16 remote pause (BL-980, GAP-LOG A G-18; review B finding 5 on #2093, review A finding 1 on #2179):
  * `killSwitches.signAsOther` in the signed config already on the phone hides the From control even with the build
- * flag on. It only hides: a draft that already carries a typed name keeps that name as its signature at Keep, shown
+ * flag on. It hides: a draft that already carries a typed name keeps that name as its signature at Keep, shown
  * as plain text and not editable (as a kept letter's name is, NS-16-R17); a draft with no typed name signs as the
  * parent, as before. It stops Keep only for a typed name over 30, which NS-16-R6 refuses with the control shown too
  * (CR-268, BL-2350). It never turns the control on, a config that cannot be read is not paused
@@ -34,7 +34,7 @@ vi.mock('../src/lib/db/repos/open-native', () => ({
 
 const store = await import('../src/lib/store');
 const { setSignAsOtherForTest, setSignAsOtherRemoteForTest, signAsOtherOffered, useFromName } = await import('../src/lib/capture/sign-as-other');
-const { parseRecent, serializeDraftName, signAsOtherPaused, SIGN_AS_DRAFT_SETTING, SIGN_AS_RECENT_SETTING, SIGN_AS_TOO_LONG } = await import(
+const { parseRecent, pausedRefusalShown, serializeDraftName, signAsOtherPaused, SIGN_AS_DRAFT_SETTING, SIGN_AS_RECENT_SETTING, SIGN_AS_TOO_LONG } = await import(
   '../src/lib/capture/sign-as-other.logic'
 );
 
@@ -189,8 +189,19 @@ describe('[NS-16][G-18] killSwitches.signAsOther hides the From control and neve
     const sheet = readFileSync(join(__dirname, '..', 'src', 'components', 'capture', 'letter-sheet.tsx'), 'utf8');
     expect(sheet).toContain('{from ? <PausedFromRefusal from={from} /> : null}');
     const control = readFileSync(join(__dirname, '..', 'src', 'components', 'capture', 'from-name.tsx'), 'utf8');
-    expect(control).toContain('if (!from.paused || from.refusals === 0) return null;');
+    expect(control).toContain('const shown = pausedRefusalShown(from);');
+    expect(control).toContain('if (!shown) return null;');
     expect(control).toContain('{w.tooLong}');
+  });
+
+  it('[NS-16][G-18][NS-16-R6] the refusal line shows only paused, after a refused Keep, while the name is still over 30', () => {
+    const long = 'N'.repeat(31);
+    expect(pausedRefusalShown({ paused: true, refusals: 1, typed: long })).toBe(true);
+    expect(pausedRefusalShown({ paused: true, refusals: 0, typed: long })).toBe(false); // no Keep tried yet
+    expect(pausedRefusalShown({ paused: false, refusals: 1, typed: long })).toBe(false); // the control's sheet says it
+    // Refused with the control shown, put right to 30, then a pause landed: nothing to say about a name that fits.
+    expect(pausedRefusalShown({ paused: true, refusals: 1, typed: 'N'.repeat(30) })).toBe(false);
+    expect(pausedRefusalShown({ paused: true, refusals: 1, typed: '' })).toBe(false);
   });
 
   it('[NS-16][G-18] the pause never turns the control on: flag off stays off, a typed name is not used, and the config is not read', () => {

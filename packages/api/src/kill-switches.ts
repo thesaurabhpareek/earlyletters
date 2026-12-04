@@ -3,7 +3,9 @@
  * means the feature is hidden or stopped. A switch can hide a feature, whether it
  * needs the server or lives only on the phone (`photoMoments`, `videos`,
  * `libraryDays`); it never turns one on, and none can stop recording, typing,
- * saving, reading, playback, sweep, Erase or export (LEGAL-REQ-040). A config
+ * saving, reading, playback, sweep, Erase or export (LEGAL-REQ-040). The one hold:
+ * under `signAsOther`, Keep of a draft whose typed From name is over 30 waits until
+ * the pause lifts; the draft itself stays saved (CR-268, BL-2350). A config
  * signed before a key existed lacks it and reads as not paused (E21, CR-69 A5).
  *
  * A leaf module (no imports), so Edge Functions import it directly for the
@@ -54,11 +56,11 @@ export const KILL_SWITCH_KEYS = [
    */
   'bookSearch',
   /**
-   * Signing a letter as someone else (NS-16, BL-980; GAP-LOG A G-18). It only hides the From control on Review: a
+   * Signing a letter as someone else (NS-16, BL-980; GAP-LOG A G-18). It hides the From control on Review: a
    * draft with no typed name signs as the parent, as before; a draft that already carries a typed name keeps it as
    * its signature at Keep, shown and not editable (as a kept letter's name is, NS-16-R17). It never stops reading or
-   * export, and Keep only where NS-16-R6 already refuses it: a typed name over 30 is refused, and that draft waits
-   * until the pause lifts (CR-268, BL-2350). A letter already signed keeps its stored name, and the build flag
+   * export. It holds Keep in one case: a typed name over 30, which NS-16-R6 refuses, cannot be put right while the
+   * control is hidden, so that draft waits, saved, until the pause lifts (CR-268, BL-2350). A letter already signed keeps its stored name, and the build flag
    * `EXPO_PUBLIC_SIGN_AS_OTHER` is the only thing that turns the control on. Phone only, no server part.
    */
   'signAsOther',
