@@ -28,8 +28,10 @@
  *   copy taken when the module loaded. That is pinned statically: outside tests, the app (apps/mobile/src) and the
  *   shipped code of every shared package name console only to call a method on it, on any object and however the
  *   object is written (cast, asserted, wrapped or aliased), read with the TypeScript parser (so a "//" inside a
- *   string or a URL cannot hide a handle). A name built at run time (`globalThis[key]`, `Reflect.get(g, k)` where
- *   `k` is not the literal 'console') cannot be read and is a known limit.
+ *   string or a URL cannot hide a handle). An import of the 'console' or 'node:console' module counts too. Known
+ *   limits: a name built at run time (`globalThis[key]`, `Reflect.get(g, k)` where `k` is not the literal
+ *   'console'), and a handle on a stream's write (`const w = process.stdout.write`), which the stream hooks miss in
+ *   the same way and this scan does not look for.
  * - The words check looks for runs of 16 characters or more. A shorter run is not a leak by this test, on purpose:
  *   15 characters or fewer of a letter ("on the window", "every time") are ordinary phrases the app's own copy and
  *   labels can hold, so a shorter floor would fail on text that is not a letter. The child's name, however short,
@@ -277,9 +279,9 @@ describe('[BL-2378] readRoom logs no child name and no letter words (unit-level 
   });
 });
 
-/** The app's source and every shared package's shipped code (each package root, not only src), outside tests. */
+/** The app's source, its native modules' JS and every shared package's shipped code (each package root), outside tests. */
 const ROOT = resolve(__dirname, '..', '..', '..');
-const SCANNED = [join(ROOT, 'apps', 'mobile', 'src'), ...readdirSync(join(ROOT, 'packages')).map((p) => join(ROOT, 'packages', p))];
+const SCANNED = [join(ROOT, 'apps', 'mobile', 'src'), join(ROOT, 'apps', 'mobile', 'modules'), ...readdirSync(join(ROOT, 'packages')).map((p) => join(ROOT, 'packages', p))];
 /** Not shipped in the app: tests, build tools, generated output and dependencies. */
 const NOT_SHIPPED = new Set(['node_modules', 'test', 'tests', 'scripts', 'dist', '__tests__', '__mocks__']);
 function sourcesIn(dir: string): { file: string; code: string }[] {
@@ -291,15 +293,26 @@ function sourcesIn(dir: string): { file: string; code: string }[] {
     return [{ file: relative(ROOT, path), code: readFileSync(path, 'utf8') }];
   });
 }
-/** `console` declared as a key of our own (`{ console: [] }`, a type member, a class field), not a read of anything. */
+/** True when `n` sits inside the left side of `=` or a for-of/for-in head, where `{ console: x }` reads console. */
+const inAssignmentTarget = (n: ts.Node): boolean => {
+  let c = n;
+  while (
+    ts.isObjectLiteralExpression(c.parent) || ts.isArrayLiteralExpression(c.parent) || ts.isPropertyAssignment(c.parent) ||
+    ts.isShorthandPropertyAssignment(c.parent) || ts.isSpreadAssignment(c.parent) || ts.isSpreadElement(c.parent) || ts.isParenthesizedExpression(c.parent)
+  )
+    c = c.parent;
+  const p = c.parent;
+  return (ts.isBinaryExpression(p) && p.operatorToken.kind === ts.SyntaxKind.EqualsToken && p.left === c) || ((ts.isForOfStatement(p) || ts.isForInStatement(p)) && p.initializer === c);
+};
+/**
+ * `console` declared as a key of our own (`{ console: [] }`, a type member, a class field), not a read of anything.
+ * The same key in a destructuring assignment (`({ console: c } = globalThis)`) is a read, so it is not a declaration.
+ */
 const isKeyDeclaration = (n: ts.Identifier) => {
   const p = n.parent;
-  return (
-    (ts.isPropertyAssignment(p) || ts.isPropertyDeclaration(p) || ts.isPropertySignature(p) || ts.isMethodDeclaration(p) || ts.isMethodSignature(p) || ts.isEnumMember(p)) &&
-    p.name === n
-  );
+  if (ts.isPropertyAssignment(p) && p.name === n) return !inAssignmentTarget(p);
+  return (ts.isPropertyDeclaration(p) || ts.isPropertySignature(p) || ts.isMethodDeclaration(p) || ts.isMethodSignature(p) || ts.isEnumMember(p)) && p.name === n;
 };
-const isModuleSpecifier = (n: ts.Node) => (ts.isImportDeclaration(n.parent) || ts.isExportDeclaration(n.parent)) && n.parent.moduleSpecifier === n;
 /**
  * Each mention of console that is not a direct call of one of its methods, as file:line. The file is parsed with
  * TypeScript, so comments, strings, templates and regexes are read as what they are. Every `console` counts, on any
@@ -315,7 +328,8 @@ function consoleHandles(sources: readonly { file: string; code: string }[]): str
     const found: string[] = [];
     const visit = (n: ts.Node) => {
       const named = ts.isIdentifier(n) || ts.isPrivateIdentifier(n) ? n.text === 'console' && !(ts.isIdentifier(n) && isKeyDeclaration(n)) : false;
-      const quoted = (ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n)) && n.text === 'console' && !isModuleSpecifier(n);
+      // The string 'console' anywhere, the module specifiers 'console' and 'node:console' included (an import of it is a handle).
+      const quoted = (ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n)) && (n.text === 'console' || n.text === 'node:console');
       if (named || quoted) {
         // The console itself: the bare name, or the `x.console` / `x['console']` it is the key of.
         const it = (ts.isPropertyAccessExpression(n.parent) && n.parent.name === n) || (ts.isElementAccessExpression(n.parent) && n.parent.argumentExpression === n) ? n.parent : n;
@@ -355,6 +369,14 @@ describe('[BL-2385] no module keeps its own handle on console, so the canary hoo
       'const { log: say } = globalThis.console;',
       'const { console: c } = globalThis;',
       'const n = settings.console;',
+      // A destructuring assignment reads console, though its key looks like a declaration.
+      '({ console: { log: say } } = globalThis);',
+      'for ({ console: c } of [globalThis]);',
+      // A key whose value is console: the key is ours, the value is a read.
+      'const o = { k: console };',
+      // The console module, imported.
+      "import { log } from 'console';",
+      "import * as c from 'node:console';",
     ].map((code, i) => ({ file: `planted${i}.ts`, code }));
     expect(consoleHandles(planted)).toEqual(['planted0.ts:1', 'planted1.ts:1', 'planted2.ts:1', 'planted2.ts:1', ...planted.slice(3).map((p) => `${p.file}:1`)]);
     // A .tsx file is parsed as TSX, so JSX around a handle does not hide it.
@@ -369,6 +391,8 @@ describe('[BL-2385] no module keeps its own handle on console, so the canary hoo
       "const s = 'console.log';",
       'const o = { console: [] as never[] };',
       'interface Options { console: never[] }',
+      'x = { console: [] };',
+      'class C { console = []; }',
     ].join('\n');
     expect(consoleHandles([{ file: 'calls.ts', code: calls }])).toEqual([]);
   });
@@ -377,7 +401,7 @@ describe('[BL-2385] no module keeps its own handle on console, so the canary hoo
     const sources = SCANNED.flatMap((dir) => sourcesIn(dir));
     const files = new Set(sources.map((x) => x.file));
     // The files readRoom loads are among those read, .tsx included.
-    for (const f of [join('apps', 'mobile', 'src', 'lib', 'tonight', 'room.ts'), join('packages', 'brand', 'index.ts'), join('packages', 'core', 'src', 'index.ts')]) expect(files.has(f), f).toBe(true);
+    for (const f of [join('apps', 'mobile', 'src', 'lib', 'tonight', 'room.ts'), join('apps', 'mobile', 'modules', 'scribe-store', 'index.ts'), join('packages', 'brand', 'index.ts'), join('packages', 'core', 'src', 'index.ts')]) expect(files.has(f), f).toBe(true);
     expect([...files].some((f) => f.endsWith('.tsx'))).toBe(true);
     expect(consoleHandles(sources)).toEqual([]);
   });
