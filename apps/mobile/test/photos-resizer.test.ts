@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { derivativeSize, makeDerivatives } from '../src/lib/photos/derivatives';
 import { createPhotoResizer } from '../src/lib/photos/resizer';
 import type { StoredPhoto } from '../src/lib/photos/types';
-import { makeJpeg, memoryFiles } from './photos-helpers';
+import { makeJpeg, memoryFiles, memoryStore } from './photos-helpers';
 
 const ID = '0199a5b0-0000-7000-8000-0000000a0001';
 const STORED = (id: string) => (/^[\w-]{1,64}$/.test(id) ? `file:///a/photos/${id}.jpg` : null);
@@ -79,7 +79,9 @@ describe('[BL-932] the resizer adapter over resizeStored', () => {
     const tmp = baked();
     const files = Object.assign(memoryFiles(), { excludeFromBackup: async () => true });
     const photo = { entryId: 'e1', mediaId: ID, width: 4032, height: 3024 } as StoredPhoto;
-    await makeDerivatives({ files, resizer: createPhotoResizer(native(tmp), tmp, STORED) }, photo);
+    const store = memoryStore();
+    store.put(photo);
+    await makeDerivatives({ files, store, resizer: createPhotoResizer(native(tmp), tmp, STORED) }, photo);
     expect([...files.disk.keys()]).toEqual([`${ID}-512.jpg`, `${ID}-1280.jpg`]);
     for (const b of files.disk.values()) expect(new TextDecoder('latin1').decode(b)).not.toContain('Exif');
     expect(tmp.disk.size).toBe(0);

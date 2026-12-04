@@ -668,12 +668,33 @@ describe('[ADR 0028 D1][D5] the sweep keeps files and rows in step and is safe t
     migrate(db, ctx);
     letter(db, 'live');
     entryMediaStore(db).put(row('live', 'mLive'));
-    const files = memoryFiles();
+    const files = Object.assign(memoryFiles(), { copyIsSound: async () => true });
     for (const n of ['mLive.jpg', 'mLive-512.jpg', 'mLive-1280.jpg', 'mStray-512.jpg', 'mStray-1280.jpg']) await files.write(n, Uint8Array.of(1));
     const counts = await sweepPhotos(db, files, pickedMemory({}));
     expect([...files.disk.keys()].sort()).toEqual(['mLive-1280.jpg', 'mLive-512.jpg', 'mLive.jpg']);
     expect(counts).toEqual({ orphanFiles: 2, orphanRows: 0, missingFileRows: 0 });
     expect(await sweepPhotos(db, files, pickedMemory({}))).toEqual({ orphanFiles: 0, orphanRows: 0, missingFileRows: 0 }); // repeat
+  });
+  it('[BL-932][NS-37-R4] gate b: the sweep removes a live picture\'s copy that is short or still in the backup, keeps a sound one, and never the stored copy', async () => {
+    const { db } = nodeDb();
+    migrate(db, ctx);
+    for (const id of ['a', 'b', 'c']) {
+      letter(db, id);
+      entryMediaStore(db).put(row(id, `m${id}`));
+    }
+    const sound = new Set(['ma-512.jpg', 'ma-1280.jpg', 'mb-512.jpg']); // mb-1280 was cut short; mc's copies never read back excluded
+    const asked: string[] = [];
+    const files = Object.assign(memoryFiles(), { copyIsSound: async (n: string) => (asked.push(n), sound.has(n)) });
+    for (const id of ['a', 'b', 'c']) for (const n of [`m${id}.jpg`, `m${id}-512.jpg`, `m${id}-1280.jpg`]) await files.write(n, Uint8Array.of(1));
+    const counts = await sweepPhotos(db, files, pickedMemory({}));
+    expect([...files.disk.keys()].sort()).toEqual(['ma-1280.jpg', 'ma-512.jpg', 'ma.jpg', 'mb-512.jpg', 'mb.jpg', 'mc.jpg']);
+    expect(asked.filter((n) => !n.includes('-'))).toEqual([]); // the stored copy is never judged as a copy
+    expect(counts).toEqual({ orphanFiles: 0, orphanRows: 0, missingFileRows: 0 });
+    // A phone with no backup flag cannot trust any copy: they all go, and the stored copies stay.
+    const bare = memoryFiles();
+    for (const n of ['ma.jpg', 'ma-512.jpg', 'ma-1280.jpg']) await bare.write(n, Uint8Array.of(1));
+    await sweepPhotos(db, bare, pickedMemory({}));
+    expect([...bare.disk.keys()]).toEqual(['ma.jpg']);
   });
   it('[NS-37-R5] a purged letter\'s picture loses all three files, then its row; a copy that will not go keeps the row for the next launch', async () => {
     const { db } = nodeDb();

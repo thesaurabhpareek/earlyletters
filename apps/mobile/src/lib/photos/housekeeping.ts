@@ -7,7 +7,8 @@
  * - a row whose letter is gone (purged) loses its files first (the stored copy and its smaller copies), then the row;
  * - a row whose file is missing is removed, so the letter reads whole with no picture and no message (OQ-2), and its
  *   smaller copies then have no row and go as strays (NS-37-R5);
- * - a smaller copy (`<id>-512.jpg`, `<id>-1280.jpg`) stays while its picture's row does.
+ * - a smaller copy (`<id>-512.jpg`, `<id>-1280.jpg`) stays while its picture's row does, if it is whole and excluded from
+ *   the iPhone backup; otherwise it goes, and the Book makes it again (NS-37 section 14, R3).
  * It never reads the photos switch: the data rights work with the switch off (NS-01-R19). It never touches words.
  */
 import type { SqlDb } from '../db/sql';
@@ -56,7 +57,14 @@ export async function sweepPhotos(db: SqlDb, files: PhotoFiles, picked: PickedFi
     } else if (!have.has(name)) {
       db.run('DELETE FROM entry_media WHERE id = ?', r.id);
       counts.missingFileRows++;
-    } else for (const n of all) wanted.add(n);
+    } else {
+      for (const n of all) {
+        if (n !== name && have.has(n) && !(await files.copyIsSound?.(n).catch(() => false))) {
+          await files.remove(n).catch(() => {}); // retried at the next launch
+          have.delete(n);
+        } else wanted.add(n);
+      }
+    }
   }
   for (const name of have) {
     if (wanted.has(name) || !isPhotoFileName(name)) continue;

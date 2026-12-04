@@ -1,5 +1,5 @@
-// BL-932 slice 1: names and sizes of a picture's smaller copies (NS-37), and the resizer port in commitPhoto. No
-// producer is wired, so on a phone nothing changes; these pin what slice 2's native resizer must meet. Family: Asha.
+// BL-932: names and sizes of a picture's smaller copies (NS-37), and the resizer port in commitPhoto. The copies are made
+// on a later turn, after Keep returns (slice 2b), so each test lets them settle before it looks. Family: Asha.
 import { describe, expect, it, vi } from 'vitest';
 import { addPhotoToLetter, settlePhotoChange, undoPhotoChange } from '../src/lib/photos/attach';
 import { derivativeSize } from '../src/lib/photos/derivatives';
@@ -78,11 +78,14 @@ function deps(over: Partial<PhotoDeps> = {}, excluded = true) {
 }
 const input = { entryId: 'e1', finalText: 'Asha in the rain boots.', bytes: makeJpeg({ width: 2000, height: 1500, exif: true }), text: null };
 const media = `${ID.slice(0, -1)}1`;
+/** The copies are made after Keep returns, on a later turn: let them finish. */
+const copiesMade = () => new Promise<void>((r) => setTimeout(r, 20));
 
 describe('[BL-932] the resizer port in commitPhoto', () => {
   it('[BL-932] with no resizer (every build today) only the stored copy is written, as before', async () => {
     const { d, files, excludedPaths } = deps();
     expect((await commitPhoto(d, input)).status).toBe('stored');
+    await copiesMade();
     expect([...files.disk.keys()]).toEqual([`${media}.jpg`]);
     expect(excludedPaths).toEqual([]);
   });
@@ -92,6 +95,7 @@ describe('[BL-932] the resizer port in commitPhoto', () => {
     const { d, files, excludedPaths } = deps({ resizer });
     const r = await commitPhoto(d, input);
     expect(r.status).toBe('stored');
+    await copiesMade();
     expect(resizer.asked).toEqual([{ width: 512, height: 384 }, { width: 1280, height: 960 }]);
     expect(resizer.from).toEqual([media, media]); // made from the stored copy of this picture, by its id (BL-932 slice 2a)
     expect([...files.disk.keys()].sort()).toEqual([`${media}-1280.jpg`, `${media}-512.jpg`, `${media}.jpg`]);
@@ -102,6 +106,7 @@ describe('[BL-932] the resizer port in commitPhoto', () => {
   it('[NS-37-R4] a copy whose exclusion does not read back is removed; the stored copy and its row stay', async () => {
     const { d, files } = deps({ resizer: resizerOf((s) => makeJpeg(s)) }, false);
     expect((await commitPhoto(d, input)).status).toBe('stored');
+    await copiesMade();
     expect([...files.disk.keys()]).toEqual([`${media}.jpg`]);
     expect(d.store.get('e1')?.mediaId).toBe(media);
   });
@@ -110,6 +115,7 @@ describe('[BL-932] the resizer port in commitPhoto', () => {
     for (const make of [(s: { width: number; height: number }) => makeJpeg({ width: s.width + 1, height: s.height }), (s: { width: number; height: number }) => makeJpeg({ ...s, exif: true, orientation: 6 }), () => null, () => { throw new Error('decode'); }]) {
       const { d, files } = deps({ resizer: resizerOf(make) });
       expect((await commitPhoto(d, input)).status).toBe('stored');
+      await copiesMade();
       expect([...files.disk.keys()]).toEqual([`${media}.jpg`]);
     }
   });
@@ -119,6 +125,7 @@ describe('[BL-932] the resizer port in commitPhoto', () => {
     const kept = async (dw: number, dh: number) => {
       const { d, files } = deps({ resizer: resizerOf((s) => makeJpeg({ width: s.width + dw, height: s.height === 0 ? 0 : s.height + dh })) });
       await commitPhoto(d, odd);
+      await copiesMade();
       return files.disk.has(`${media}-512.jpg`) && files.disk.has(`${media}-1280.jpg`);
     };
     expect([await kept(0, 1), await kept(0, -1), await kept(1, 0), await kept(0, 2), await kept(0, -341)]).toEqual([true, true, false, false, false]);
@@ -129,6 +136,7 @@ describe('[BL-932] the resizer port in commitPhoto', () => {
     const files = memoryFiles();
     const d: PhotoDeps = { store: memoryStore(), files, newId: () => media, now: () => new Date(), sha256: async () => 'ab', resizer: { resize } };
     expect((await commitPhoto(d, input)).status).toBe('stored');
+    await copiesMade();
     expect(resize).not.toHaveBeenCalled();
     expect([...files.disk.keys()]).toEqual([`${media}.jpg`]);
   });
@@ -140,8 +148,10 @@ describe('[NS-37-R5] Undo and settle after a replace remove a picture\'s copies 
   const replaced = async () => {
     const { d, files } = deps({ resizer: resizerOf((s) => makeJpeg(s)) });
     await commitPhoto(d, input);
+    await copiesMade();
     const done = await addPhotoToLetter(d, input, true);
     if (done.status !== 'replaced' || !done.ticket) throw new Error('no ticket');
+    await copiesMade();
     expect([...files.disk.keys()].sort()).toEqual([...three(media), ...three(second)].sort()); // both pictures have all three files
     return { d, files, ticket: done.ticket };
   };

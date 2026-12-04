@@ -3,13 +3,16 @@
 // stand-in: the deps every picture write runs against, the one eraser every letter purge calls, the launch sweep, and
 // the switch that decides whether anything registers. Fictional family Asha.
 import { createHash } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { migrate, MIGRATIONS } from '../src/lib/db/migrations';
 import type { SqlDb } from '../src/lib/db/sql';
 import { erasePictureOf, photoDeps, photoUri, registerPhotoDevice, sweepPhotosAtLaunch } from '../src/lib/photos/device';
 import { resetPhotoDeviceForTest } from './helpers/photo-device-reset';
+import { deviceState } from '../src/lib/photos/device-state';
 import { entryMediaStore } from '../src/lib/photos/entry-media';
-import { expoPhotoFiles, photosDirectory, storedPhotoFile } from '../src/lib/photos/files';
+import { expoPhotoFiles, photosDirectory, storedPhotoFile, type BackupFlag } from '../src/lib/photos/files';
 import { setPhotosForTest } from '../src/lib/photos/flag';
 import { getPending, getPhotoPicker, registerPending, registerPhotoPicker } from '../src/lib/photos/registry';
 import type { StoredPhoto } from '../src/lib/photos/types';
@@ -143,15 +146,84 @@ describe('[NS-01-R16a][NS-01-R16b][NS-01-R16c] delete, restore and purge treat l
 
   it('[NS-37-R4] the phone\'s port excludes only a smaller copy from the backup, and says false when the exclusion does not read back', async () => {
     phone('0015');
-    const asked: string[] = [];
-    const files = expoPhotoFiles((uri) => (asked.push(uri), !uri.endsWith('-1280.jpg')));
+    const { flag, asked } = backupFlag((uri) => !uri.endsWith('-1280.jpg'));
+    const files = expoPhotoFiles(flag);
     expect(await files.excludeFromBackup?.('m1-512.jpg')).toBe(true);
     expect(await files.excludeFromBackup?.('m1-1280.jpg')).toBe(false);
     expect(await files.excludeFromBackup?.('m1.jpg')).toBe(false); // the stored copy stays in the backup (ADR 0028 D1)
     expect(asked).toEqual([`${photosDirectory().uri}m1-512.jpg`, `${photosDirectory().uri}m1-1280.jpg`]);
     expect(await expoPhotoFiles().excludeFromBackup?.('m1-512.jpg')).toBe(false); // no ScribeFiles: no copy is kept
+    expect(await expoPhotoFiles(null).excludeFromBackup?.('m1-512.jpg')).toBe(false);
+    const throws: BackupFlag = { setExcludedFromBackup: () => { throw new Error('io'); }, isExcludedFromBackup: () => true };
+    expect(await expoPhotoFiles(throws).excludeFromBackup?.('m1-512.jpg')).toBe(false);
+  });
+
+  it('[BL-932][NS-37-R4] gate b: the phone calls a copy sound only when it is excluded and ends at its end-of-image marker', async () => {
+    phone('0016');
+    const { flag } = backupFlag((uri) => !uri.includes('m3-'));
+    const files = expoPhotoFiles(flag);
+    const whole = Uint8Array.of(0xff, 0xd8, 0xff, 0xe0, 1, 2, 0xff, 0xd9);
+    await files.write('m1-512.jpg', whole);
+    await files.write('m2-512.jpg', whole.slice(0, 6)); // cut short by a kill
+    await files.write('m3-512.jpg', whole); // whole, but the backup still holds it
+    await files.write('m4-512.jpg', Uint8Array.of(0xff, 0xd9));
+    await files.write('m5.jpg', whole);
+    for (const n of ['m1-512.jpg', 'm2-512.jpg', 'm3-512.jpg', 'm4-512.jpg']) await files.excludeFromBackup?.(n);
+    const sound = async (n: string) => files.copyIsSound?.(n);
+    expect([await sound('m1-512.jpg'), await sound('m2-512.jpg'), await sound('m3-512.jpg'), await sound('m4-512.jpg')]).toEqual([true, false, false, false]);
+    expect(await sound('m5.jpg')).toBe(false); // the stored copy is never a copy
+    expect(await sound('m6-512.jpg')).toBe(false); // not there
+    expect(await expoPhotoFiles().copyIsSound?.('m1-512.jpg')).toBe(false); // no ScribeFiles: the sweep removes it
+  });
+
+  it('[BL-932] gate d: device.ts loads the backup flag from modules/scribe-files, and that module has both calls', () => {
+    const src = readFileSync(join(__dirname, '../src/lib/photos/device.ts'), 'utf8');
+    const required = [...src.matchAll(/require\('([^']+)'\)/g)].map((m) => m[1]);
+    const typed = [...src.matchAll(/typeof import\('([^']+)'\)/g)].map((m) => m[1]);
+    const files = required.filter((r) => r.endsWith('/scribe-files'));
+    expect(files).toEqual(['../../../modules/scribe-files']);
+    expect(typed).toContain(files[0]); // the type checked is the module loaded
+    const index = join(__dirname, '../src/lib/photos', `${files[0]}/index.ts`);
+    expect(existsSync(index)).toBe(true);
+    const mod = readFileSync(index, 'utf8');
+    expect(mod).toMatch(/export const ScribeFiles = requireOptionalNativeModule<ScribeFilesNative>\('ScribeFiles'\)/);
+    expect(mod).toMatch(/isExcludedFromBackup\(uri: string\): boolean;/);
+    expect(mod).toMatch(/setExcludedFromBackup\(uri: string, excluded: boolean\): void;/);
+  });
+
+  it('[BL-932] gate d: the phone deps and the launch sweep use the backup flag the device loads', async () => {
+    const db = phone('0017');
+    const { flag } = backupFlag(() => true);
+    deviceState.files = flag;
+    try {
+      entryMediaStore(db).put(row('e1', 'm1'));
+      const files = expoPhotoFiles(flag);
+      await files.write('m1.jpg', Uint8Array.of(1));
+      await files.write('m1-512.jpg', Uint8Array.of(0xff, 0xd8, 0xff, 0xd9));
+      await files.write('m1-1280.jpg', Uint8Array.of(0xff, 0xd8, 0xff)); // cut short
+      await files.excludeFromBackup?.('m1-512.jpg');
+      await files.excludeFromBackup?.('m1-1280.jpg');
+      await sweepPhotosAtLaunch();
+      expect((await files.list()).sort()).toEqual(['m1-512.jpg', 'm1.jpg']);
+    } finally {
+      deviceState.files = undefined;
+    }
   });
 });
+
+/** A stand-in for ScribeFiles' backup flag: `takes` says which files the set sticks on. */
+function backupFlag(takes: (uri: string) => boolean): { flag: BackupFlag; asked: string[] } {
+  const asked: string[] = [];
+  const on = new Set<string>();
+  const flag: BackupFlag = {
+    setExcludedFromBackup: (uri, excluded) => {
+      asked.push(uri);
+      if (excluded && takes(uri)) on.add(uri);
+    },
+    isExcludedFromBackup: (uri) => on.has(uri),
+  };
+  return { flag, asked };
+}
 
 describe('[NS-01-R19][NX-39-R37] the switch decides what registers, never the data rights', () => {
   // A stand-in for the scribe-photo module: Node never has the native one, so without it every case looks the same.
