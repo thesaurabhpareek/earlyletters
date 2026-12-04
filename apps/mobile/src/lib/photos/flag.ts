@@ -3,6 +3,9 @@
  * nothing, is off. The remote pause can hide the surface and never turn it on. The switch removes the screens, not the
  * data rights: Export and Erase everything do not read it (see lifecycle.ts, export.ts).
  */
+import { photoCapability } from '../capabilities';
+import { nativePhoto } from './native-photo';
+
 export const parsePhotosFlag = (raw: string | undefined | null): boolean => (raw ?? '').trim().toLowerCase() === 'on';
 
 const BUILD_VALUE: boolean = parsePhotosFlag(process.env.EXPO_PUBLIC_PHOTOS);
@@ -18,7 +21,8 @@ export function setPhotosForTest(value: boolean | null): void {
   testOverride = value;
 }
 
-export const photosBuildEnabled = (): boolean => testOverride ?? BUILD_VALUE;
+/** The switch on a binary that can make a picture's smaller copies (CR-273 ruling 3, capabilities.ts photoCapability). */
+export const photosBuildEnabled = (): boolean => testOverride ?? photoCapability(BUILD_VALUE, nativePhoto);
 
 /** What the remote config says (`killSwitches.photos`): true pauses. Absent config means not paused. */
 export const photosPaused = (config: { killSwitches?: { photos?: boolean } } | null | undefined): boolean =>

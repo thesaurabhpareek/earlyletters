@@ -131,6 +131,20 @@ describe('[BL-932] the resizer port in commitPhoto', () => {
     expect([await kept(0, 1), await kept(0, -1), await kept(1, 0), await kept(0, 2), await kept(0, -341)]).toEqual([true, true, false, false, false]);
   });
 
+  it('[BL-932] a portrait picture keeps both copies; a copy that comes back with no short side is never kept (review B on #2405)', async () => {
+    const copies = async (width: number, height: number, make: (s: { width: number; height: number }) => Uint8Array) => {
+      const resizer = resizerOf(make);
+      const { d, files } = deps({ resizer });
+      await commitPhoto(d, { ...input, bytes: makeJpeg({ width, height }) });
+      await copiesMade();
+      return { asked: resizer.asked, kept: [...files.disk.keys()].filter((k) => k !== `${media}.jpg`).sort() };
+    };
+    const portrait = await copies(1500, 2000, (s) => makeJpeg(s));
+    expect(portrait).toEqual({ asked: [{ width: 384, height: 512 }, { width: 960, height: 1280 }], kept: [`${media}-1280.jpg`, `${media}-512.jpg`] });
+    // 4032 x 7: the list copy is 512 x 1, so a pixel off would be 0; a copy with no short side is not a picture.
+    expect((await copies(4032, 7, (s) => makeJpeg({ width: s.width, height: s.height === 1 ? 0 : s.height }))).kept).toEqual([`${media}-1280.jpg`]);
+  });
+
   it('[BL-932] without the exclusion port no copy is made at all, so none can reach the backup', async () => {
     const resize = vi.fn(async () => makeJpeg());
     const files = memoryFiles();

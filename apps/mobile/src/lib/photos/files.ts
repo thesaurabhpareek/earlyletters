@@ -12,7 +12,7 @@
  * Both temporary files get a name built here, so the file JavaScript reads is the one the native side wrote.
  * Pure parts (`withinFolder`) are tested in Node; the rest runs against the expo-file-system stand-in.
  */
-import { Directory, File, FileMode, Paths } from 'expo-file-system';
+import { Directory, File, FileMode, Paths, type FileHandle } from 'expo-file-system';
 import type { BakedFiles } from './baker';
 import { derivativePath, isDerivativeName, isPhotoFileName, photoFileNames, photoPath, type DerivativeEdge, type PhotoFiles, type PickedFiles } from './types';
 
@@ -100,6 +100,21 @@ export interface BackupFlag {
   isExcludedFromBackup(uri: string): boolean;
 }
 
+/**
+ * The frame size in a copy's header, read a segment at a time (strip.ts's start-of-frame rule): a copy is stripJpeg's
+ * output, so its few segments come before the frame. Sides it cannot read are null, and the keep rule refuses them.
+ */
+function frameSize(handle: FileHandle, size: number): { width: number | null; height: number | null } {
+  for (let at = 2; at + 9 <= size; ) {
+    handle.offset = at;
+    const h = handle.readBytes(9);
+    if (h[0] !== 0xff || h[1] === 0xda) break;
+    if (h[1] >= 0xc0 && h[1] <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(h[1])) return { height: (h[5] << 8) | h[6], width: (h[7] << 8) | h[8] };
+    at += 2 + ((h[2] << 8) | h[3]);
+  }
+  return { width: null, height: null };
+}
+
 export function expoPhotoFiles(flag?: BackupFlag | null): PhotoFiles {
   return {
     async write(path, bytes) {
@@ -134,20 +149,23 @@ export function expoPhotoFiles(flag?: BackupFlag | null): PhotoFiles {
         return false;
       }
     },
-    async copyIsSound(path) {
+    async copyIsSound(path, keep) {
       if (!flag || !isDerivativeName(path)) return false;
       try {
         const file = new File(photosDir(), path);
         if (flag.isExcludedFromBackup(file.uri) !== true) return false;
-        // Whole: a copy is stripJpeg's output, which ends at its one end-of-image marker, so a file cut short by a kill
-        // does not end with FF D9. Only the last two bytes are read, so the launch sweep stays cheap.
+        // Whole: a copy is stripJpeg's output, which starts with its start-of-image marker (FF D8) and ends at its one
+        // end-of-image marker (FF D9), so a file cut short by a kill, or whose start was never written, fails one end
+        // (CR-273 ruling 5). Only both ends and the header's segment heads are read: the sweep stays cheap.
         const handle = file.open(FileMode.ReadOnly);
         try {
           const size = handle.size ?? 0;
           if (size < 4) return false;
+          handle.offset = 0;
+          const start = handle.readBytes(2);
           handle.offset = size - 2;
           const end = handle.readBytes(2);
-          return end[0] === 0xff && end[1] === 0xd9;
+          return start[0] === 0xff && start[1] === 0xd8 && end[0] === 0xff && end[1] === 0xd9 && keep(frameSize(handle, size));
         } finally {
           handle.close();
         }

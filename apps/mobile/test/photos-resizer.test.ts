@@ -75,6 +75,28 @@ describe('[BL-932] the resizer adapter over resizeStored', () => {
     expect(files.disk.size).toBe(0);
   });
 
+  it('[NS-37-R2] no native call starts while one is still running, even one past its timeout (review A on #2407)', async () => {
+    const files = baked();
+    const answers: (() => void)[] = [];
+    let calls = 0;
+    const slow = { resizeStored: (_s: string, d: string) => (calls++, new Promise<string>((ok) => answers.push(() => (files.disk.set(d, makeJpeg()), ok(d))))) };
+    const resizer = createPhotoResizer(slow, files, STORED, 20)!;
+    expect(await resizer.resize({ mediaId: ID }, { width: 4, height: 4 })).toBeNull(); // timed out; the native call runs on
+    expect(await resizer.resize({ mediaId: ID }, { width: 4, height: 4 })).toBeNull(); // left unmade, not queued behind it
+    expect(calls).toBe(1);
+    answers.shift()!();
+    await new Promise((r) => setTimeout(r, 0));
+    const next = resizer.resize({ mediaId: ID }, { width: 4, height: 4 });
+    expect(calls).toBe(2); // the first has answered: the next one starts, in the same turn
+    answers.shift()!();
+    expect(await next).not.toBeNull();
+    // A native step that throws at once is not left running.
+    let first = true;
+    const thrower = createPhotoResizer({ resizeStored: (_s: string, d: string) => { if (first) { first = false; throw new Error('x'); } files.disk.set(d, makeJpeg()); return Promise.resolve(d); } }, files, STORED)!;
+    expect(await thrower.resize({ mediaId: ID }, { width: 4, height: 4 })).toBeNull();
+    expect(await thrower.resize({ mediaId: ID }, { width: 4, height: 4 })).not.toBeNull();
+  });
+
   it('[NS-37-R4] through makeDerivatives, the adapter\'s JPEGs become both copies, stripped of the Exif the native writer adds', async () => {
     const tmp = baked();
     const files = Object.assign(memoryFiles(), { excludeFromBackup: async () => true });

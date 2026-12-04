@@ -22,8 +22,11 @@ export function derivativeSize(width: number, height: number, longEdge: number):
   return width >= height ? { width: longEdge, height: short } : { width: short, height: longEdge };
 }
 
-/** The long side exactly as asked; the short side within a pixel, since ImageIO rounds it its own way. */
-function fits(s: { width: number | null; height: number | null }, size: { width: number; height: number }): boolean {
+/**
+ * The keep rule for a copy: the long side exactly as asked, the short side within a pixel (ImageIO rounds it its own way).
+ * The producer and the launch sweep both call it, so the sweep never removes a copy the producer would keep.
+ */
+export function fits(s: { width: number | null; height: number | null }, size: { width: number; height: number }): boolean {
   const wide = size.width >= size.height;
   const [long, short] = wide ? [s.width, s.height] : [s.height, s.width];
   return long === Math.max(size.width, size.height) && !!short && Math.abs(short - Math.min(size.width, size.height)) <= 1;
@@ -65,6 +68,13 @@ export async function makeDerivatives(deps: Pick<PhotoDeps, 'files' | 'resizer' 
   }
 }
 
-/** The copies of a picture, made on a later turn so Keep never waits for them (NS-37 section 3). Never rejects. */
+/** The copy jobs in the order they were asked for. Each job never rejects, so one that fails never stops the next. */
+let jobs: Promise<void> = Promise.resolve();
+
+/**
+ * The copies of a picture, made on a later turn so Keep never waits for them (NS-37 section 3), one picture after
+ * another: a second picture's copies start only once the first's are done, so at most one resize is ever in flight and a
+ * take that opens overlaps at most that one decode (NS-37-R2, CR-273 ruling 6; review A on #2407). Never rejects.
+ */
 export const makeDerivativesLater = (deps: Pick<PhotoDeps, 'files' | 'resizer' | 'store' | 'busy'>, photo: StoredPhoto): Promise<void> =>
-  pause(0).then(() => makeDerivatives(deps, photo)).catch(() => {});
+  (jobs = jobs.then(() => pause(0)).then(() => makeDerivatives(deps, photo)).catch(() => {}));

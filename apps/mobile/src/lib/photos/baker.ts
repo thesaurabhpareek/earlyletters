@@ -5,12 +5,13 @@
  * (review N4), and the native call is bounded in time (N9). A missing native module, a uri outside that folder, a
  * timeout or any failure is `null`, which `commitPhoto` reports as `needs_rotation`, `not_jpeg` or `too_large` and stores
  * nothing for. Native error text is dropped (NX-39-R50). Pure (the native call and the files are parameters), so it is tested
- * in Node with stand-ins.
+ * in Node with stand-ins. Loaded only by device.ts's `import()` when Keep bakes, never by a static import from anything
+ * the capture path imports (NS-37-R2; CR-273, the baker pin in test/photos-copies-later.test.ts).
  */
+import { BAKE_TIMEOUT_MS, within } from './timeout';
 import type { OrientationBaker } from './types';
 
-/** How long the native step may take for one picture before it counts as a failure. */
-export const BAKE_TIMEOUT_MS = 20_000;
+export { BAKE_TIMEOUT_MS } from './timeout';
 
 export interface BakeNative {
   reencodeUpright(source: string, destination: string): Promise<string>;
@@ -22,14 +23,6 @@ export interface BakedFiles {
   destination(): string;
   read(uri: string): Promise<Uint8Array>;
   remove(uri: string): Promise<void>;
-}
-
-export function within<T>(work: Promise<T>, ms: number): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error('photo_bake_timeout')), ms);
-  });
-  return Promise.race([work, late]).finally(() => clearTimeout(timer));
 }
 
 export function createOrientationBaker(native: BakeNative | null | undefined, files: BakedFiles, timeoutMs = BAKE_TIMEOUT_MS): OrientationBaker | undefined {
