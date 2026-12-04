@@ -472,3 +472,46 @@ Deno.test('[F08-REQ-040] a whole person in a book reaches entry-audio by prefix 
   await run(w, testConfig());
   assert.deepEqual(w.names('entry-audio'), []);
 });
+
+Deno.test('[BL-581] daily: never-confirmed accounts are only counted while UNCONFIRMED_SWEEP is not "delete" (dry run)', async () => {
+  const w = new FakeWorld(new Date('2026-12-05T03:17:00Z'));
+  const ids = ['aaaaaaaa-0000-4000-8000-000000000001', 'aaaaaaaa-0000-4000-8000-000000000002'];
+  for (const id of ids) w.users.set(id, { email: `${CANARY.parentEmail}`, providers: ['email'] });
+  w.unconfirmedDueIds = ids;
+  w.unconfirmedHeld = 3;
+  const { log } = await run(w, testConfig(), 'daily');
+  assert.ok(ids.every((id) => w.users.has(id)), 'nothing is deleted in a dry run');
+  assert.deepEqual(w.unconfirmedRecords, [[2, 0, 3, 0, true]]);
+  assert.ok(log.lines.some((l) => l.event === 'retention.done' && l.task === 'accounts' && l.counts?.ids === 2 && l.counts?.held === 3));
+  assert.deepEqual(findCanaries(log.raw.join('\n')), [], 'no address or id reaches a log line');
+});
+
+Deno.test('[BL-581] daily: with UNCONFIRMED_SWEEP=delete the due accounts are deleted through the Auth admin API, counts and an audit row only', async () => {
+  const w = new FakeWorld(new Date('2026-12-05T03:17:00Z'));
+  const ids = ['aaaaaaaa-0000-4000-8000-000000000001', 'aaaaaaaa-0000-4000-8000-000000000002'];
+  for (const id of ids) w.users.set(id, { email: CANARY.parentEmail, providers: ['email'] });
+  w.unconfirmedDueIds = ids;
+  const { log } = await run(w, testConfig({ unconfirmedSweep: 'delete' }), 'daily');
+  assert.ok(ids.every((id) => !w.users.has(id)));
+  assert.deepEqual(w.unconfirmedRecords, [[2, 2, 0, 0, false]]);
+  assert.deepEqual(findCanaries(log.raw.join('\n')), []);
+});
+
+Deno.test('[BL-581] daily: an account that confirmed between the list and its delete is left alone', async () => {
+  const w = new FakeWorld(new Date('2026-12-05T03:17:00Z'));
+  const id = 'aaaaaaaa-0000-4000-8000-000000000001';
+  w.users.set(id, { email: CANARY.parentEmail, providers: ['email'] });
+  w.unconfirmedDueIds = [id];
+  w.beforeRecheck = () => { w.unconfirmedDueIds = []; };
+  await run(w, testConfig({ unconfirmedSweep: 'delete' }), 'daily');
+  assert.ok(w.users.has(id));
+  assert.deepEqual(w.unconfirmedRecords, [[1, 0, 0, 0, false]]);
+});
+
+Deno.test('[BL-581] daily: a project that has not applied the migration yet skips the sweep quietly', async () => {
+  const w = new FakeWorld(new Date('2026-12-05T03:17:00Z'));
+  w.unconfirmedMissing = true;
+  const { log } = await run(w, testConfig({ unconfirmedSweep: 'delete' }), 'daily');
+  assert.ok(!log.lines.some((l) => l.event === 'retention.failed'));
+  assert.equal(w.unconfirmedRecords.length, 0);
+});

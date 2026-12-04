@@ -69,6 +69,9 @@ Deno.test('config: required secrets, Apple only when complete, budget bounds', (
   assert.equal(c.mailFrom, 'Early Letters <hello@earlyletters.com>');
   assert.equal(c.budgetMs, 110_000);
   assert.equal(c.resendContacts, false);
+  assert.equal(c.unconfirmedSweep, 'dry', '[BL-581] a missing secret stays in dry run');
+  assert.equal(readConfig(env({ ...base, UNCONFIRMED_SWEEP: 'yes' })).config!.unconfirmedSweep, 'dry');
+  assert.equal(readConfig(env({ ...base, UNCONFIRMED_SWEEP: 'delete' })).config!.unconfirmedSweep, 'delete');
   assert.equal(readConfig(env({ ...base, RESEND_CONTACTS: 'on' })).config!.resendContacts, true);
   const full = readConfig(env({ ...base, APPLE_TEAM_ID: 'TEAM123456', APPLE_SIGNIN_KEY_ID: 'KEY1234567', APPLE_SIGNIN_PRIVATE_KEY: 'pem', APPLE_SERVICES_ID: 'com.earlyletters.web', TOKEN_KEK_V1: 'a', TOKEN_KEK_V2: 'b', PURGE_WORKER_BUDGET_MS: '999999999' })).config!;
   assert.deepEqual(full.apple!.clientIds, ['com.earlyletters.scribe', 'com.earlyletters.web']);

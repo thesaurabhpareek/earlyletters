@@ -22,6 +22,7 @@
  */
 import { LEDGER_BUCKET } from './lib/buckets.ts';
 import type { Ctx } from './context.ts';
+import { sweepUnconfirmed } from './unconfirmed.ts';
 
 export const LEDGER_KEEP_DAYS = 60;
 const DAY = 86_400_000;
@@ -119,5 +120,13 @@ export async function runDaily(ctx: Ctx): Promise<void> {
   } catch (e) {
     if ((e as { status?: unknown })?.status === 404) ctx.log.info('retention.done', { task: 'retention', outcome: 'skipped' });
     else ctx.log.exception('retention.failed', e, { task: 'retention' });
+  }
+  // BL-581 (CR-189): never-confirmed email accounts after 24 hours. Dry run unless UNCONFIRMED_SWEEP=delete.
+  // Skipped quietly until its migration is applied (PostgREST 404).
+  try {
+    await sweepUnconfirmed(ctx);
+  } catch (e) {
+    if ((e as { status?: unknown })?.status === 404) ctx.log.info('retention.done', { task: 'accounts', outcome: 'skipped' });
+    else ctx.log.exception('retention.failed', e, { task: 'accounts' });
   }
 }

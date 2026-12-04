@@ -37,6 +37,11 @@ export interface WorkerConfig {
   tokenKeks: Record<number, string>;
   /** Stop starting new work after this many ms (Edge Function wall clock is 150 s on Free, 400 s on paid; Unverified). */
   budgetMs: number;
+  /**
+   * Never-confirmed email accounts (BL-581, CR-189). 'dry' counts and audits and deletes nothing; only the exact
+   * value UNCONFIRMED_SWEEP=delete turns deleting on, so a typo or a missing secret stays in dry run.
+   */
+  unconfirmedSweep: 'dry' | 'delete';
   version: string;
 }
 
@@ -82,6 +87,7 @@ export function readConfig(get: EnvGetter): { config: WorkerConfig | null; missi
       apple,
       tokenKeks,
       budgetMs: Number.isFinite(budget) && budget >= 5_000 && budget <= 380_000 ? budget : 110_000,
+      unconfirmedSweep: v('UNCONFIRMED_SWEEP') === 'delete' ? 'delete' : 'dry',
       version: /^[0-9][0-9A-Za-z.]{0,15}$/.test(v('WORKER_VERSION')) ? v('WORKER_VERSION') : '1',
     },
   };

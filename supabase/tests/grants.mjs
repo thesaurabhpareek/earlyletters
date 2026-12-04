@@ -39,6 +39,8 @@ export const SERVICE_ROLE_FUNCTIONS = ['accept_child_invite_by_code(uuid,bytea)'
   'ops_compliance_report(date,date)', 'ops_compliance_retention(timestamp with time zone)', 'ops_count_check(text,text,text)',
   'ops_regwatch_record(jsonb)', 'ops_regwatch_triage(bigint,text,text)',
   // 20261124120000 (BL-584, CR-209)
-  'ops_cron_health(integer)'];
+  'ops_cron_health(integer)',
+  // 20261204120000 (BL-581, CR-189)
+  'ops_unconfirmed_accounts_due(timestamp with time zone,integer,uuid)', 'ops_unconfirmed_accounts_record(integer,integer,integer,integer,boolean)'];
 // "role relation letters" rows, sorted, for an exact comparison.
 export const grantRows = () => Object.entries(GRANTS).flatMap(([role, m]) => Object.entries(m).map(([rel, l]) => `${role} ${rel} ${l}`)).sort();
