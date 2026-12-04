@@ -1344,6 +1344,32 @@ test("BL-2371: a line a reader takes for a Status or Mode line but the parser ig
     "- \u0405\u0442\u0430\u0442\u03c5\u0455: needs-decision.",
     "- \u041c\u043e\u0501\u0435: human.",
     "<p>- Status: needs-decision.",
+    // Shapes a second pair of reviews found: entities, links, long tags, non-ASCII bullets.
+    "&nbsp;Status: needs-decision.",
+    "&#32;Status: needs-decision.",
+    "&Tab;Status: needs-decision.",
+    "&ensp;Status: needs-decision.",
+    "&ZeroWidthSpace;Status: needs-decision.",
+    "&#45; Status: needs-decision.",
+    "&#x2D; Status: needs-decision.",
+    "[Status](#x): needs-decision.",
+    "- **[Status](#x)**: needs-decision.",
+    "![Status](x): needs-decision.",
+    "<span style=\"color:red;font-weight:bold\">Status</span>: needs-decision.",
+    `<!-- ${"x".repeat(60)} -->- Status: needs-decision.`,
+    "<!-- a > b -->Status: needs-decision.",
+    "\u2022 Status: needs-decision.",
+    "\u2013 Status: needs-decision.",
+    "\u2014 Status: needs-decision.",
+    "\u2212 Status: needs-decision.",
+    "\u00b7 Status: needs-decision.",
+    "\u25aa Status: needs-decision.",
+    "\uff0d Status: needs-decision.",
+    "\ud83d\udccc Status: needs-decision.",
+    "\u2800Status: needs-decision.",
+    "a. Status: needs-decision.",
+    "- Sta**tus**: needs-decision.",
+    "- M\u03bfde: human.",
   ];
   fakes.forEach((fake, i) => {
     for (const order of [[real, fake], [fake, real]]) {
@@ -1386,6 +1412,14 @@ test("BL-2371: a Mode on a line of its own that is not agent holds a row, and ch
     "#### BL-405 Tags\n- Status: ready. Mode: agent. Owner: qa. Size: S.\n- <b>Mode</b>: human\n",
     "#### BL-406 Entity colon\n- Status: ready. Mode: agent. Owner: qa. Size: S.\n- Mode&#58; pair\n",
     "#### BL-407 Markup that keeps agent\n- Status: ready. Mode: agent. Owner: qa. Size: S.\n- **Mode:** agent\n",
+    "#### BL-408 More\n- Status: ready. Mode: agent. Owner: qa. Size: S.\n- Mode: ~~agent~~ human\n",
+    "#### BL-409 More\n- Status: ready. Mode: agent. Owner: qa. Size: S.\n- Mode: <s>agent</s> human\n",
+    "#### BL-410 More\n- Status: ready. Mode: agent. Owner: qa. Size: S.\n\u2013 Mode: human\n",
+    "#### BL-411 More\n- Status: ready. Mode: agent. Owner: qa. Size: S.\n&#45; Mode: human\n",
+    "#### BL-412 More\n- Status: ready. Mode: agent. Owner: qa. Size: S.\n[Mode](#m): human\n",
+    "#### BL-413 More\n- Status: ready. Mode: agent. Owner: qa. Size: S.\n- Mode: agent, then human\n",
+    "#### BL-414 More\n- Status: ready. Mode: agent. Owner: qa. Size: S.\n- Mode: agent (see the notes).\n",
+    "#### BL-415 More\n- Status: ready. Mode: agent. Owner: qa. Size: S.\n- Mode: agent.\n",
   ].join("\n");
   const byId = new Map(parseBacklog(backlog).map((t) => [t.id, t]));
   assert.match(eligibility(byId.get("BL-400"), byId).reason, /mode human/);
@@ -1396,6 +1430,12 @@ test("BL-2371: a Mode on a line of its own that is not agent holds a row, and ch
   assert.match(eligibility(byId.get("BL-405"), byId).reason, /mode human/);
   assert.match(eligibility(byId.get("BL-406"), byId).reason, /mode pair/);
   assert.deepEqual(eligibility(byId.get("BL-407"), byId), { ok: true });
+  assert.match(eligibility(byId.get("BL-408"), byId).reason, /mode agent human/);
+  assert.match(eligibility(byId.get("BL-409"), byId).reason, /mode agent human/);
+  for (const id of ["BL-410", "BL-411", "BL-412"]) assert.match(eligibility(byId.get(id), byId).reason, /mode human/, id);
+  assert.match(eligibility(byId.get("BL-413"), byId).reason, /mode agent then human/);
+  assert.deepEqual(eligibility(byId.get("BL-414"), byId), { ok: true });
+  assert.deepEqual(eligibility(byId.get("BL-415"), byId), { ok: true });
   const res = checkWithBacklog(backlog);
   assert.deepEqual(statusErrors(res), []);
   const w = statusWarnings(res);
@@ -1440,7 +1480,9 @@ test("BL-2371: on the develop backlog no row reads differently, and every new ch
   }
   const big = 2 * 1024 * 1024;
   const start = Date.now();
-  const huge = parseBacklog(["## M1", "#### BL-100 A", `- Status: blocked (BL-101) ${"(".repeat(big)}`, `- ${"*".repeat(big)}Status: x`, `${" ".repeat(40)}${":".repeat(big)}`, `${"- ".repeat(big)}Mode: human`, `- ${"&#".repeat(big)}`, `- St${"&#97;".repeat(big)}`, ""].join("\n"));
+  const huge = parseBacklog(["## M1", "#### BL-100 A", `- Status: blocked (BL-101) ${"(".repeat(big)}`, `- ${"*".repeat(big)}Status: x`, `${" ".repeat(40)}${":".repeat(big)}`, `${"- ".repeat(big)}Mode: human`, `- ${"&#".repeat(big)}`, `- St${"&#97;".repeat(big)}`, `${"<!--".repeat(big / 4)}`, `${"](".repeat(big / 2)}`, `${"< a".repeat(big / 3)}`, `${"\u2022".repeat(big)}Status: x`, `- Mode${"\u2022".repeat(big)}human`, `<!--${"x".repeat(big)}`, `<a${"x".repeat(big)}>Status`, `[x](${"y".repeat(big)}`, `${"\u200b".repeat(big)}Status`, `${"1.".repeat(big / 2)} Status`, ""].join("\n"));
   assert.deepEqual(huge[0].blockers, ["BL-101"]);
+  assert.ok(huge[0].modeLines.includes("human"), String(huge[0].modeLines));
+  assert.ok(huge[0].statusLookalikes >= 3, String(huge[0].statusLookalikes));
   assert.ok(Date.now() - start < 5000, `${Date.now() - start} ms`);
 });

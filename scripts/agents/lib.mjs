@@ -280,32 +280,67 @@ function fieldStarts(s, label, from, anyCase = false) {
   return out;
 }
 
-// What a reader skips before the first word of a line: list bullets (ordered ones and task boxes
-// too), markdown and table markup, whitespace of any kind (NBSP included), characters that do not
-// show, and short HTML tags. Each alternative consumes at least one character, so this is linear.
-const LEAD_NOISE = /^(?:[-*+>|#`_~\\\s\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]|\d{1,9}[.)]|\[[ xX]?\]|<[^<>]{0,30}>)+/u;
-const HIDDEN = /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]|<[^<>]{0,30}>/gu;
-const ENTITY = /&#(\d{1,7});?|&#x([0-9a-f]{1,6});?|&(colon|amp|nbsp|lt|gt);/gi;
-const NAMED = { colon: ":", amp: "&", nbsp: "\u00a0", lt: "<", gt: ">" };
+// What a reader skips before the first word of a line (BL-2371): anything that is not a letter or
+// a digit (bullets of any script, symbols, emoji, markup, blank-looking characters) and list
+// numbers such as "1." or "a)". It searches for the next letter or digit rather than matching a
+// run of noise: a run such as [^...]* or (?:x|y)+ overflows the regex stack on a 2 MB line.
+const WORD_CHAR = /[\p{L}\p{N}]/gu;
+const LIST_MARK = /\p{N}{1,9}[.)]|\p{L}[.)](?=\s)/uy;
+function firstWordAt(s) {
+  for (let from = 0; ; ) {
+    WORD_CHAR.lastIndex = from;
+    const m = WORD_CHAR.exec(s);
+    if (!m) return s.length;
+    LIST_MARK.lastIndex = m.index;
+    if (!LIST_MARK.exec(s)) return m.index;
+    from = LIST_MARK.lastIndex;
+  }
+}
+const ENTITY = /&#(\d{1,7});?|&#x([0-9a-f]{1,6});?|&([a-z][a-z0-9]{1,31});/gi;
+const NAMED = { colon: ":", amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+// HTML comments (closed or running to the end of the line) and tags of any length.
+const MARKUP = /<!--.*?-->|<!--.*$|<[^<>]*>/g;
 
 /**
- * The first word a reader sees on a backlog line, as { word, value } (BL-2371). Bullets, markup,
- * tags and invisible characters before it are skipped, and HTML entities in it are decoded, so
- * "-  Status:", "1. Status:", "- **Status:**", "- <b>Status</b>:", "| Status |", "St&#97;tus" and
- * "Sta<U+200B>tus" all give word "status", whatever follows ("Status\\:", a colon lookalike, a
- * qualifier such as "Status (founder):"). "Mode" gives word "mode" with the next word as value.
- * A first word a reader takes for either (looksLike: "St<U+0430>tus", "M0de") gives word
- * "lookalike". Anything else gives {}.
+ * The line as a reader sees it rendered (BL-2371): HTML entities decoded (a named entity other
+ * than the few above shows as blank space or as a symbol, so it becomes a space), comments and
+ * tags dropped, a link or image target dropped so only its text is left, emphasis and code
+ * markers dropped, characters that do not show removed and controls turned into spaces. Each
+ * step is one linear pass.
+ */
+function rendered(line) {
+  return line
+    .replace(ENTITY, (m, dec, hex, name) => {
+      if (name) return NAMED[name.toLowerCase()] ?? " ";
+      const cp = Number.parseInt(dec ?? hex, dec ? 10 : 16);
+      return cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : "\ufffd";
+    })
+    .replace(MARKUP, "")
+    .replace(/\]\([^()]*\)/g, "")
+    .replace(/[*_~`]|[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, "")
+    .replace(/\p{Cc}/gu, " ");
+}
+
+/**
+ * The first word a reader sees on a backlog line, as { word, value } (BL-2371). The line is
+ * read as rendered, then everything before its first word that is not a letter or a digit is
+ * skipped, so "-  Status:", "1. Status:", "a) Status:", "<U+2022> Status:", "- **Status:**",
+ * "- <span ...>Status</span>:", "[Status](#s):", "&nbsp;Status", "| Status |", "St&#97;tus",
+ * "Sta**tus**" and "Sta<U+200B>tus" all give word "status", whatever follows ("Status\\:", a
+ * colon lookalike, a qualifier such as "Status (founder):"). "Mode" gives word "mode" and, as
+ * value, the words after it up to the first ".", ";" or "(": "agent" only when every one of them
+ * is agent ("~~agent~~ human" gives "agent human"). A first word a reader takes for either
+ * (looksLike: "St<U+0430>tus", "M0de") gives word "lookalike". Anything else gives {}.
  */
 function readerLabel(line) {
-  const lead = line.match(LEAD_NOISE)?.[0].length ?? 0;
-  const rest = line
-    .slice(lead, lead + 200)
-    .replace(ENTITY, (m, dec, hex, name) => (name ? NAMED[name.toLowerCase()] : String.fromCodePoint(Math.min(Number.parseInt(dec ?? hex, dec ? 10 : 16), 0x10ffff))))
-    .replace(HIDDEN, "");
+  const seen = rendered(line);
+  const rest = seen.slice(firstWordAt(seen));
   const word = rest.match(/^(status|mode)(?![a-z0-9])/i)?.[1].toLowerCase();
   if (word === "status") return { word };
-  if (word === "mode") return { word, value: rest.slice(4).replace(/^[^a-z]*/i, "").match(/^[a-z]*/i)[0].toLowerCase() };
+  if (word === "mode") {
+    const words = (rest.slice(4).replace(/^[^\p{L}\p{N}]*/u, "").split(/[.;(]/)[0].match(/[\p{L}\p{N}]+/gu) ?? []).map((w) => w.toLowerCase());
+    return { word, value: words.length && words.every((w) => w === "agent") ? "agent" : words.join(" ") };
+  }
   const first = rest.match(/^[\p{L}\p{M}\p{N}]{1,12}/u)?.[0];
   return first && looksLike(first) ? { word: "lookalike" } : {};
 }
