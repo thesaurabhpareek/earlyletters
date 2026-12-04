@@ -19,7 +19,11 @@
  * a ratio stated in tokens.ts before it measures anything).
  *
  * Not measurable from computed styles, and so reported, never passed: an ancestor painted with a background-image
- * (a gradient or a picture) before an opaque colour is found. The atmosphere wash (the lamp, components/ui/lamp.tsx) is a
+ * (a gradient or a picture) before an opaque colour is found, an ancestor background colour this file cannot parse, and a
+ * small SVG that holds a picture or a gradient. Only ancestors are read: a layer drawn beside the content and over it (a
+ * sibling, such as the lamp or ExcerptFade's gradient, components/ui/excerpt-fade.tsx) is not seen, and the text under it
+ * is measured on the paint below the layer. A slider, switch, checkbox, radio or text field that draws nothing visible is a
+ * miss at 1:1, never skipped, so a listed control that goes invisible still fails. The atmosphere wash (the lamp, components/ui/lamp.tsx) is a
  * decorative SVG layer beside the content, not an ancestor, so text on Tonight is measured against the paper under the lamp.
  * The lamp's peak opacity is capped by tokens.atmosphere.peak so every reading colour keeps 4.5:1 at the core of the pool;
  * packages/design-tokens/test/atmosphere.test.ts and apps/mobile/test/lamp.test.ts prove that part, not this file.
@@ -70,7 +74,8 @@ export function auditInPage(probe: [string, string] | null = null): Audit {
       const cs = getComputedStyle(e);
       if (cs.backgroundImage && cs.backgroundImage !== 'none') return { image: cs.backgroundImage.startsWith('url(') ? 'picture' : 'gradient' };
       const c = parse(cs.backgroundColor);
-      if (c && c[3] > 0) {
+      if (!c) return { image: `colour it cannot read (${cs.backgroundColor})` }; // reported, never walked past
+      if (c[3] > 0) {
         layers.push(c);
         if (c[3] >= 1) {
           at = e;
@@ -156,8 +161,12 @@ export function auditInPage(probe: [string, string] | null = null): Audit {
   for (const svg of Array.from(document.querySelectorAll('svg'))) {
     if (svg.parentElement?.closest('svg')) continue;
     const r = svg.getBoundingClientRect();
-    if (r.width > 64 || r.height > 64 || svg.querySelector('image, pattern, radialGradient, linearGradient')) continue;
+    if (r.width > 64 || r.height > 64) continue;
     if (!shown(svg) || disabled(svg)) continue;
+    if (svg.querySelector('image, pattern, radialGradient, linearGradient')) {
+      unmeasured.push(`icon svg in "${svg.parentElement ? name(svg.parentElement) : ''}" (a picture or a gradient)`);
+      continue;
+    }
     const paints: RGBA[] = [];
     for (const s of Array.from(svg.querySelectorAll('path, circle, rect, line, polyline, polygon, ellipse'))) {
       const cs = getComputedStyle(s);
@@ -222,8 +231,14 @@ export function auditInPage(probe: [string, string] | null = null): Audit {
       unmeasured.push(`${key} (on a ${b.image})`);
       continue;
     }
-    const paints = paintsOf(el, opacityTo(el, b.at), stateful).filter((p) => ratio(over(p, b.c), b.c) >= 1.01);
-    if (!paints.length) continue; // draws no shape of its own
+    const drawn = paintsOf(el, opacityTo(el, b.at), stateful);
+    const paints = drawn.filter((p) => ratio(over(p, b.c), b.c) >= 1.01);
+    if (!paints.length) {
+      // A slider, switch, checkbox, radio or text field that shows nothing (its track gone, or painted the colour under it)
+      // is the worst case, not a pass: judged on what it draws, at most 1.01:1, or 1:1 when it draws nothing at all.
+      if (stateful) judge('control', key, drawn.length ? drawn : [b.c], b.c, 3);
+      continue; // any other control that draws no shape of its own
+    }
     if (!stateful && ownWords(el)) {
       let best = 0;
       for (const p of paints) best = Math.max(best, ratio(over(p, b.c), b.c));

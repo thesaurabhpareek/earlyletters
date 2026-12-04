@@ -78,7 +78,7 @@ const appearanceBg = (page: Page) => page.getByText('Reading size', { exact: tru
 
 test('[J18] dark mode: the same screens at night', async ({ app, record }) => {
   // The known list is shrink-only, and every entry names its row and the app line that paints it.
-  expect(KNOWN_MISSES.length).toBeLessThanOrEqual(MAX_KNOWN_MISSES);
+  expect(KNOWN_MISSES.length, 'lower MAX_KNOWN_MISSES when an entry leaves').toBe(MAX_KNOWN_MISSES);
   for (const k of KNOWN_MISSES) {
     expect(k.row).toBe('BL-394');
     expect(k.app).toMatch(/^src\/.+\.tsx?:\d+$/);
