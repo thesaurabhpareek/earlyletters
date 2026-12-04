@@ -15,7 +15,24 @@
  *    plus any 16-character run of a letter's or draft's words with the name taken out.
  *
  * Only Date is faked, on a fixed local noon, so the day never turns over mid-test in any time zone.
+ *
+ * [BL-2385] What the canary also covers, and what it cannot see:
+ * - A log readRoom defers is still seen: the hooks stay on through a microtask and a setImmediate turn (so
+ *   queueMicrotask, process.nextTick, a resolved promise and process.emitWarning are caught), and they and the clock
+ *   come off in a finally, so a failing read cannot leave them on for the next test. A log deferred further (a timer
+ *   with a delay, a callback from native code) is outside it.
+ * - Each stream hook proves itself: a name written to stdout alone and to stderr alone is found.
+ * - A module that keeps its own handle on console (`const say = console.log`, `const { log } = console`,
+ *   `console.log.bind(console)`) would log past the hooks, because the hooks replace console's properties and not a
+ *   copy taken when the module loaded. That is pinned statically: outside tests, the app names console only to call
+ *   a method on it. Access through a computed name (`globalThis[key]`) cannot be read and is a known limit.
+ * - The words check looks for runs of 16 characters or more. A shorter run is not a leak by this test, on purpose:
+ *   15 characters or fewer of a letter ("on the window", "every time") are ordinary phrases the app's own copy and
+ *   labels can hold, so a shorter floor would fail on text that is not a letter. The child's name, however short,
+ *   is matched by the name rule above.
  */
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, relative, resolve } from 'node:path';
 import { inspect } from 'node:util';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
@@ -75,6 +92,24 @@ class LogSinks {
   }
 }
 
+/**
+ * Runs `read` with every sink hooked and keeps the hooks on through a microtask and a setImmediate turn, so a log
+ * that the read defers is still caught. The hooks come off and the clock goes back to MARK_DAY in a finally, so a
+ * read that throws leaves neither behind.
+ */
+async function captured<T>(sinks: LogSinks, read: () => T): Promise<T> {
+  sinks.install();
+  try {
+    const out = read();
+    await Promise.resolve();
+    await new Promise<void>((done) => setImmediate(done));
+    return out;
+  } finally {
+    sinks.restore();
+    vi.setSystemTime(MARK_DAY);
+  }
+}
+
 function seed() {
   insertBook(f.db, { id: ASHA, name: CHILD_NAME, birthday: '2025-08-01' });
   settings.setSetting(f.ctx, 'activeChildId', ASHA);
@@ -131,6 +166,7 @@ describe('[BL-2378] readRoom logs no child name and no letter words (unit-level 
   afterEach(() => {
     sinks.restore();
     sinks = new LogSinks();
+    vi.setSystemTime(MARK_DAY);
   });
 
   const words = [...LETTER_TEXTS, DRAFT_TEXT];
@@ -176,16 +212,52 @@ describe('[BL-2378] readRoom logs no child name and no letter words (unit-level 
     }
   });
 
-  it('[BL-2378] a room read with the name, letters, a draft and a quiet-day mark writes none of them to any log', () => {
+  it('[BL-2385] stdout and stderr are each hooked: a name written to either one alone is found', () => {
+    for (const stream of [process.stdout, process.stderr]) {
+      sinks.install();
+      stream.write(`room for ${CHILD_NAME}\n`);
+      sinks.restore();
+      expect(leaksIn(sinks.logs), stream === process.stdout ? 'stdout' : 'stderr').toEqual(['child-name@line0']);
+      sinks = new LogSinks();
+    }
+  });
+
+  it('[BL-2385] a log deferred to a microtask, the next tick, a warning or setImmediate is still found', async () => {
+    await captured(sinks, () => {
+      // eslint-disable-next-line no-console
+      queueMicrotask(() => console.log(`room for ${CHILD_NAME}`));
+      process.nextTick(() => process.stdout.write(`${LETTER_TEXTS[0].slice(20, 44)}\n`));
+      process.emitWarning(LETTER_TEXTS[1].slice(10, 40));
+      setImmediate(() => process.stderr.write(`${DRAFT_TEXT.slice(5, 30)}\n`));
+    });
+    expect(leaksIn(sinks.logs)).toEqual(expect.arrayContaining(['child-name@line0', 'words:0', 'words:1', 'words:2']));
+  });
+
+  it('[BL-2385] a read that throws leaves no hook on and puts the clock back', async () => {
+    const log = console.log;
+    const write = process.stdout.write;
+    await expect(
+      captured(sinks, () => {
+        vi.setSystemTime(CANARY_NEXT);
+        throw new Error('planted');
+      }),
+    ).rejects.toThrow('planted');
+    expect(Date.now()).toBe(MARK_DAY.getTime());
+    expect(console.log).toBe(log);
+    expect(process.stdout.write).toBe(write);
+    expect(CONSOLE_METHODS.filter((m) => vi.isMockFunction(console[m]))).toEqual([]);
+    expect(vi.isMockFunction(process.stderr.write)).toBe(false);
+  });
+
+  it('[BL-2378] a room read with the name, letters, a draft and a quiet-day mark writes none of them to any log', async () => {
     // Its own quiet-day mark on its own day, so this test leans on no other test and no other test on it.
     vi.setSystemTime(CANARY_DAY);
     expect(tapNotMuchToday().kind).toBe('quietDay');
-    sinks.install();
-    const room = readRoom();
-    vi.setSystemTime(CANARY_NEXT);
-    const next = readRoom();
-    vi.setSystemTime(MARK_DAY);
-    sinks.restore();
+    const [room, next] = await captured(sinks, () => {
+      const today = readRoom();
+      vi.setSystemTime(CANARY_NEXT);
+      return [today, readRoom()] as const;
+    });
 
     expect(room.markToday).toBe(true);
 
@@ -196,5 +268,45 @@ describe('[BL-2378] readRoom logs no child name and no letter words (unit-level 
     expect(next.window.length).toBeGreaterThan(0);
 
     expect(leaksIn(sinks.logs)).toEqual([]);
+  });
+});
+
+/** Every app source file outside tests, as text. */
+const MOBILE_SRC = resolve(__dirname, '..', 'src');
+function appSources(dir = MOBILE_SRC): { file: string; code: string }[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((d) => {
+    const path = join(dir, d.name);
+    if (d.isDirectory()) return appSources(path);
+    if (!/\.(ts|tsx)$/.test(d.name) || /\.test\.(ts|tsx)$/.test(d.name)) return [];
+    return [{ file: relative(MOBILE_SRC, path), code: readFileSync(path, 'utf8') }];
+  });
+}
+/** Each mention of console, outside comments, that is not a direct call of one of its methods, as file:line. */
+function consoleHandles(sources: readonly { file: string; code: string }[]): string[] {
+  return sources.flatMap(({ file, code: text }) => {
+    // Comments become spaces, so line numbers hold; a `//` after a colon (a URL) is not taken for a comment.
+    const code = text.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, ' ')).replace(/(^|[^:])\/\/.*$/gm, '$1');
+    return [...code.matchAll(/\bconsole\b/g)]
+      .filter((m) => !/^\s*\??\.\s*[A-Za-z_$][\w$]*\s*\(/.test(code.slice(m.index + 'console'.length)))
+      .map((m) => `${file}:${code.slice(0, m.index).split('\n').length}`);
+  });
+}
+
+describe('[BL-2385] no app module keeps its own handle on console, so the canary hooks reach every log', () => {
+  it('[BL-2385] the scan finds a handle taken at load, by destructuring, by bind or by name', () => {
+    const planted = [
+      'const say = console.log;',
+      'const { log } = console;',
+      'export const warn = console.warn.bind(console);',
+      "const c = globalThis['console'];",
+    ].map((code, i) => ({ file: `planted${i}.ts`, code }));
+    expect(consoleHandles(planted)).toEqual(['planted0.ts:1', 'planted1.ts:1', 'planted2.ts:1', 'planted2.ts:1', 'planted3.ts:1']);
+    expect(consoleHandles([{ file: 'calls.ts', code: "console.error('x');\nconsole?.warn(y);\n// const say = console.log" }])).toEqual([]);
+  });
+
+  it('[BL-2385] outside tests, the app names console only to call a method on it', () => {
+    const sources = appSources();
+    expect(sources.some((s) => s.file === join('lib', 'tonight', 'room.ts'))).toBe(true);
+    expect(consoleHandles(sources)).toEqual([]);
   });
 });
