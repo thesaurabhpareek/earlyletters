@@ -275,25 +275,36 @@ const shippedOf = (packs: Pack[], heard: string[]): Set<string> =>
   new Set(packs.filter((p) => p.signed && heard.includes(p.code)).map((p) => p.code));
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const UNSPACED_SCRIPT = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u;
+const UNSPACED_CLASS = '[\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Thai}]';
+const UNSPACED_SCRIPT = new RegExp(UNSPACED_CLASS, 'u');
+// A letter or mark of a script written with spaces between words. Han, kana and Thai letters are not in it, because
+// those scripts put no space before or after a word from another script.
+const SPACED_LETTER = `(?:(?!${UNSPACED_CLASS})[\\p{L}\\p{M}])`;
 /**
  * A name in a script written without spaces between words (Han, kana, Thai) has no word edge to look for, so it matches
- * wherever it appears. Every other name must stand as a whole word in any script: letters or marks on either side make
- * it part of another word.
+ * wherever it appears. Every other name must stand as a whole word: letters or marks of a spaced script on either side
+ * make it part of another word. A Han, kana or Thai letter beside it is a word edge, so "french" written against
+ * Chinese text is still read as a name.
  */
 const nameRe = (name: string) =>
   UNSPACED_SCRIPT.test(name)
     ? new RegExp(escapeRe(name), 'iu')
-    : new RegExp(`(?<![\\p{L}\\p{M}])${escapeRe(name)}(?![\\p{L}\\p{M}])`, 'iu');
+    : new RegExp(`(?<!${SPACED_LETTER})${escapeRe(name)}(?!${SPACED_LETTER})`, 'iu');
+// Characters a reader does not see: format characters (zero-width space and joiners, word joiner, byte order mark, soft
+// hyphen) and variation selectors. They are taken out before the names are looked for, so one between two Han letters
+// does not hide that the letters touch, and one inside a name does not break it.
+const INVISIBLE = /[\p{Cf}\p{Variation_Selector}]/gu;
 
 /**
  * Unspaced words that contain a language name or alias but name no language. Such a word is blanked out before the
  * names are looked for, so the alias inside it does not count. Han has no spaces, so the same characters can also be
  * the end of one word and the start of another (another word ending in the first character, then the alias): the word
  * is blanked only at the start of the text, after a character that is not Han, or after one of a closed set of
- * characters that end no word with its first character. Anywhere else the alias still counts. Add a word or a
- * character only when it names no language: anything not listed is refused, which is the safe side for a store
- * listing. Escapes keep this file ASCII.
+ * characters that end no word with its first character. Anywhere else the alias still counts. Add a word only when
+ * it names no language. Add a character to SAFE_BEFORE only when no word ends with it followed by the first character
+ * of every listed word (U+5916, "outside"): yiwai (U+4EE5 U+5916, "besides") and guowai (U+56FD U+5916, "abroad") are two
+ * such words, so neither U+4EE5 nor U+56FD may be added. ENDS_BEFORE_WAI lists the known ones and a test keeps them out.
+ * Anything not listed is refused, which is the safe side for a store listing. Escapes keep this file ASCII.
  */
 const NOT_LANGUAGE_NAMES = [
   '\u5916\u56fd\u8bed', // "foreign language", simplified; holds the zh alias guoyu
@@ -309,19 +320,36 @@ const SAFE_BEFORE = [
   '\u548c', '\u4e0e', '\u8207', '\u53ca', // "and"
   '\u7528', // "use"
 ];
+// Characters that end a word whose next character is U+5916, so they may never be in SAFE_BEFORE. Not a complete list.
+const ENDS_BEFORE_WAI = [
+  '\u4ee5', // yiwai, "besides"
+  '\u56fd', '\u570b', // guowai, "abroad", simplified and traditional
+  '\u53e6', // lingwai, "in addition"
+  '\u6b64', // ciwai, "besides"
+  '\u6d77', // haiwai, "overseas"
+  '\u4e2d', // zhongwai, "China and abroad"
+  '\u5185', '\u5167', // neiwai, "inside and out", simplified and traditional
+  '\u610f', // yiwai, "accident"
+  '\u4f8b', // liwai, "exception"
+  '\u989d', '\u984d', // ewai, "extra", simplified and traditional
+  '\u6237', // huwai, "outdoors"
+  '\u5ba4', // shiwai, "outdoors"
+  '\u6821', // xiaowai, "off campus"
+  '\u5883', // jingwai, "outside the border"
+];
 const notLanguageNameRe = new RegExp(
   `(?:(?<!\\p{Script=Han})|(?<=[${SAFE_BEFORE.join('')}]))(?:${NOT_LANGUAGE_NAMES.map(escapeRe).join('|')})`,
   'gu',
 );
 // The blank is a Han letter that is in no language name today (U+4E00, "one"), so a Latin name written against the word
-// is read as it was before: part of the text around it, not a whole word. A space would make it a whole word.
+// is read as it would be against any Han text: as a whole word.
 const BLANK = '\u4e00';
 
 /** Each sentence that names a language that does not ship, with the language code. */
 function namesUnshipped(sentences: string[], packs: Pack[], shipped: Set<string>): string[] {
   const out: string[] = [];
   for (const sentence of sentences) {
-    const read = sentence.replace(notLanguageNameRe, BLANK);
+    const read = sentence.replace(INVISIBLE, '').replace(notLanguageNameRe, BLANK);
     for (const pack of packs) {
       if (!shipped.has(pack.code) && pack.names.some((n) => nameRe(n).test(read))) out.push(`${pack.code}: ${sentence}`);
     }
@@ -407,8 +435,52 @@ describe('[NS-17-R4] the listing names only shipped languages', () => {
       '\u6d77\u5916\u56fd\u8bed',
     ];
     for (const line of refused) expect(namesUnshipped([line], packs, en)).toEqual([`zh: ${line}`]);
-    // The blank is not a word edge: a Latin name written against the word is read as before.
-    expect(namesUnshipped(['french\u5916\u56fd\u8bed'], packs, en)).toEqual([]);
+    // The blank is Han, so a Latin name written against the word is read as against any Han text.
+    expect(namesUnshipped(['french\u5916\u56fd\u8bed'], packs, en)).toEqual(['fr: french\u5916\u56fd\u8bed']);
+  });
+
+  it('[NS-17-R4] [mutant] a Latin language name written against Han text is read as a name', () => {
+    const en = new Set(['en']);
+    for (const line of [
+      '\u652f\u6301french', // "supports french"
+      'french\u4fe1', // "french letter"
+      '\u652f\u6301French\u548c\u4e2d\u6587', // a Latin name and the native name in one line
+    ]) {
+      expect(namesUnshipped([line], packs, en)).toContain(`fr: ${line}`);
+    }
+    // A Latin letter or mark beside it still makes it part of another word.
+    expect(namesUnshipped(['\u652f\u6301frenchy'], packs, en)).toEqual([]);
+    expect(namesUnshipped(['\u652f\u6301french\u0301'], packs, en)).toEqual([]);
+  });
+
+  it('[NS-17-R4] [mutant] an invisible character does not hide a language name or alias', () => {
+    const en = new Set(['en']);
+    const refused = [
+      '\u53e6\u200b\u5916\u56fd\u8bed', // zero-width space between "in addition" and the word
+      '\u6d77\u2060\u5916\u570b\u8a9e', // word joiner, traditional
+      '\u6b64\ufeff\u5916\u56fd\u8bed', // byte order mark
+      '\u6d77\ufe00\u5916\u56fd\u8bed', // variation selector
+      '\u652f\u6301\u56fd\u200d\u8bed', // zero-width joiner inside the alias
+      '\u4e2d\u200c\u6587', // zero-width non-joiner inside the native name
+    ];
+    for (const line of refused) expect(namesUnshipped([line], packs, en)).toEqual([`zh: ${line}`]);
+    expect(namesUnshipped(['Now in fr\u00adench.'], packs, en)).toEqual(['fr: Now in fr\u00adench.']); // soft hyphen
+    // Taken out, the invisible character leaves the word where it was: these still pass.
+    for (const line of ['\u652f\u6301\u200b\u5916\u56fd\u8bed', '\u200b\u5916\u56fd\u8bed']) {
+      expect(namesUnshipped([line], packs, en)).toEqual([]);
+    }
+  });
+
+  it('[NS-17-R4] [mutant] SAFE_BEFORE holds no character that ends a word before U+5916 (yiwai, guowai)', () => {
+    expect(SAFE_BEFORE.filter((c) => ENDS_BEFORE_WAI.includes(c))).toEqual([]);
+    const en = new Set(['en']);
+    for (const line of [
+      '\u4ee5\u5916\u56fd\u8bed', // yiwai, then the alias
+      '\u56fd\u5916\u56fd\u8bed', // guowai, then the alias
+      '\u570b\u5916\u570b\u8a9e', // the same, traditional
+    ]) {
+      expect(namesUnshipped([line], packs, en)).toEqual([`zh: ${line}`]);
+    }
   });
 
   it('[NS-17-R4] [mutant] the same line passes once Spanish ships, so the rule reads the shipped list', () => {
