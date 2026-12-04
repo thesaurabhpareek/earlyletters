@@ -2,6 +2,7 @@
 
 What this is: the steps one person runs on an iPhone to see every change a parent can see that reached `develop` after the build now on TestFlight, plus the open pull requests in the queue that change what a parent sees.
 Date: Fri 4 Dec 2026. Owner: stream 3 (QA). Status: proposed. Asked for by Karma (CTO), 4 Dec 2026.
+Open-PR list read at 18:31 UTC on Fri 4 Dec 2026. Merged scope read at `develop` `b08af487` (11:27 UTC 4 Dec). Before the run, list what merged after the cutoff (section 3).
 
 ## 1. The build this plan starts from
 
@@ -48,7 +49,8 @@ Merged after `db97d13b` (Wed 11 Nov, 07:03 UTC) up to `develop` at `b08af487` (1
 - The 16 from the gap: on both builds #699, #720, #738 (the three tabs and the Me tab), #801 (capture reliability), #828 (one capture entry), #832 (a let-go draft leaves no recording), #901 (Reminders skip a quieted book). PV only: #737 (new account to the child step), #764 (Opening your book on a new phone), #803 (export during an open deletion request), #825 (the birthday control when the name is optional). Behind the photos flag: #834, #841, #842. Nothing on screen: #824 (a failure path, section 7), #869 (an account reader).
 - These were sorted by title and touched files, with the PR body read for each item in the first pass and for each of the 16. The other merged items were not each read line by line.
 
-Queued (open PRs on 4 Dec, any base): 152. 89 touch no phone path. 63 do; the visible ones are in this plan, marked "queued". A queued item is tested only if its PR merged before the build's commit. Fill in the last column before the run (`gh api repos/thesaurabhpareek/earlyletters/pulls/<n> --jq .merged_at`).
+Queued (open PRs at 18:31 UTC on Fri 4 Dec 2026, any base): 160. 93 touch no phone path. 67 do; the visible ones are in this plan, marked "queued". A queued item is tested only if its PR merged before the build's commit. Fill in the last column before the run (`gh api repos/thesaurabhpareek/earlyletters/pulls/<n> --jq .merged_at`).
+Before the run, on the build day, list every PR merged into `develop` after the cutoff: `gh api -X GET search/issues -f q='repo:thesaurabhpareek/earlyletters is:pr is:merged base:develop merged:>=2026-12-04T18:31:52Z' --jq '.items[] | [.number, .title] | @tsv'` (or `git log --first-parent --since=2026-12-04T18:31:52Z origin/develop`). Any of them that changes a phone path and is not named here is not in this plan; note it before you start.
 
 | Queued item | PRs | Build | Merged before the cut? |
 |---|---|---|---|
@@ -60,6 +62,9 @@ Queued (open PRs on 4 Dec, any base): 152. 89 touch no phone path. 63 do; the vi
 | Reminder title over 40 characters uses its names-off title | #2363 | TF or PV | |
 | Reminders page says reminders ease off | #2391 | TF or PV | |
 | Home shows one slip, no count; Settings keeps its counts | #2371, #2373 (tests); CR-269 via #2384 (doc) | TF or PV | |
+| The three promises as one even group (5.3 step 1) | #2395 | TF or PV | |
+| A tap on the red disc on Listen pauses the take; pausing moves nothing (6.3) | #2400 | TF or PV | |
+| Export everything gives VoiceOver its reason while there is no letter (6.7) | #2394 | TF or PV | |
 | Photos off | `eas.json` (no PR) | TF and PV | n/a |
 | Refusal when signing as someone else | #2361, #2379, #2358 | none (flag off, section 7) | |
 
@@ -72,12 +77,13 @@ Queued (open PRs on 4 Dec, any base): 152. 89 touch no phone path. 63 do; the vi
 
 ## 5. First pass, about 30 minutes
 
-One phone, PV build, fresh install, signed in with account 1 (section 2), in this order: 5.2, 5.3, 5.1, then 5.4 to 5.8. The minutes add up to 29, plus the speech download and the one-minute resend wait. On TF, skip 5.2; in 5.3 there is no "Signed in as" line, the name field reads "Name", and the birthday shows only once a letter is typed (#825 changes PV only).
+One phone, PV build, fresh install, signed in with account 1 (section 2), in this order: 5.2, 5.3, 5.1, then 5.4 to 5.8. The minutes add up to 30, plus the speech download and the one-minute resend wait. On TF, skip 5.2; in 5.3 there is no "Signed in as" line, the name field reads "Name", and the birthday shows only once a letter is typed (#825 changes PV only).
 
 ### 5.1 The version and the Me tab (1 min, right after 5.3)
-Steps: when first run ends, tap Me. Read the Account row. Scroll to the end.
-Expected: the Account row reads "Signed in with email". The last row is "Version", reading "1.0.0 (N)" with N above 14.
-Proves: the build is newer than the lower bound; the Me tab signed in, #738. Words: `packages/content/src/features/auth.en.ts:301` ("Signed in with email"), `packages/content/src/strings.en.ts:1500` ("Version") and `:1503` ("{version} ({build})").
+Steps: when first run ends, tap Me. Read the top card (there is no row named "Account"). Scroll to the end.
+Expected on PV: the top card is titled with the name the letters are signed as ("Mama" after 5.3), with "Signed in with email" under it. The last row is "Version", reading "1.0.0 (N)" with N above 14.
+Expected on TF: the top card reads "Mama" with "On this phone" under it; the signed-in part (#738) is N/A. The Version row is the same.
+Proves: the build is newer than the lower bound; the Me tab signed in, #738 (PV only). Words: the card, `apps/mobile/src/components/settings/settings-home.logic.ts:65-76`; `packages/content/src/features/auth.en.ts:301` ("Signed in with email"), `packages/content/src/strings.en.ts:1448` ("On this phone"), `:1500` ("Version") and `:1503` ("{version} ({build})").
 
 ### 5.2 Sign in with an email code (PV only, 8 min)
 Steps:
@@ -110,10 +116,10 @@ Steps:
 3. Force-quit the app (swipe it away in the app switcher). Open it again.
 
 Expected:
-- Step 1: the promise reads "It stays in your words." then "Every word we change is marked, and your original recording is kept unchanged. We never rewrite your words, shorten them or write for you." The button reads "Continue".
+- Step 1: the promise reads "It stays in your words." then "Every word we change is marked, and your original recording is kept unchanged. We never rewrite your words, shorten them or write for you." The button reads "Continue". Queued #2395: with it merged, the three promises sit together straight under the title, each with an icon, all in the same size and colour of text, and the sample comes after them. Without it, the first promise is plain text under the title and the other two (recording, private) are below the sample in smaller, lighter text. Mark which you saw.
 - Step 2: the field reads "Name, if you like" with "You can add a name later." The birthday control is there before any letter is typed. Under the date block: "Signed in as" with account 1's masked address, and "Use another account".
 - Step 3: the app opens on the child step with "Asha" and the birthday still filled in.
-Proves: #1499 (BL-424), #1431 (D-133), #1743 (BL-1816); a new account goes to the child step, #737; the date control with an optional name, #825. Words: `strings.en.ts:82`, `:86`, `:95`, `:106` and `:107` (the name field), `:132` ("Signed in as {email}."), `:138` ("Use another account").
+Proves: #1499 (BL-424), queued #2395 (BL-424), #1431 (D-133), #1743 (BL-1816); a new account goes to the child step, #737; the date control with an optional name, #825. Words: `strings.en.ts:82`, `:86`, `:95`, `:106` and `:107` (the name field), `:132` ("Signed in as {email}."), `:138` ("Use another account").
 Then finish first run: Continue, choose "Mama", tap "Sign my letters". Tap "Not now" on the speech download card only if you will type; to record, download on Wi-Fi. Then run 5.1.
 
 ### 5.4 Photos are off, and three tabs (2 min)
@@ -121,10 +127,11 @@ Steps: look at Home, then the Book, then (in 5.5) Review.
 Expected: no "Start from a photo" button on Home. No "Show letters by" row with "Months" and "Photos" on the Book. Nothing on Review offers a picture. The tab bar shows exactly Home, Book, Me: no Moments tab and no Family tab.
 Proves: `EXPO_PUBLIC_PHOTOS=off` (`apps/mobile/eas.json:53` and `:97`); `MOMENTS_TAB` is set in no profile; three tabs in every build and Family never a tab, #699, #720, #737. Words that must not appear: `packages/content/src/features/photos.en.ts:10`, `:37`, `:41`. Tabs: `strings.en.ts:61-63`.
 
-### 5.5 Record a letter, Review, the day it is about (6 min)
+### 5.5 Record a letter, Review, the day it is about (7 min)
 Steps:
 1. On Home, start a recording, say nothing, and tap "Finish" within a second.
 2. On the screen that follows, tap "Let it go" and confirm.
+2a. Force-quit the app (swipe it away in the app switcher). Open it again and look at Home.
 3. On Home, record about 20 seconds with a filler word or two ("um", a repeated word). Tap "Finish".
 4. While the words are written, read the waiting card.
 5. On Review, look under the header. If small fixes were made, a row says how many; tap it to open and close it.
@@ -135,11 +142,12 @@ Steps:
 Expected:
 - Step 1: "That was very short" with "Keep it, or let it go?", and Let it go offered first, not the failed heading.
 - Step 2: a confirm comes before anything is removed. After it, nothing waits on Home for that take.
+- Step 2a: after the relaunch, Home shows no waiting card. A card reading "Recorded before the app closed." (with "Read it back") or "The recording ended before any sound came in." is a FAIL for #832: the launch sweep found the let-go take's file still on the phone and, with a book open, made it a draft again (`apps/mobile/src/lib/capture/sweep.logic.ts:189`; the card words from `apps/mobile/src/components/tonight/draft-card.logic.ts:59-60`, `strings.en.ts:285` and `:425`). The sweep runs only at launch, so the relaunch is what makes this visible.
 - Waiting card: "Listening back to what you said. Your voice is kept. You can close this and come back to it from Tonight." (The tab is named Home; note it if it reads oddly, it is not a fail here.)
 - Review opens folded: one row "N small fixes, marked in your words." (or "1 small fix, ..."), the fix rows hidden until tapped. With VoiceOver on, it opens unfolded.
 - Under the add button: "It goes in the book, and Read together can play it." Under "Keep private": "It stays in your book, marked Private, and Read together skips it."
 - The letter is in the month you chose in step 6, not this month.
-Proves: the very short take and the confirmed Let it go, #801 (BL-379); Speak starts through the one capture entry, #828; #1509 (BL-399), #1833 (BL-1984), #2136 (BL-945). Words: `strings.en.ts:408` and `:409` (short take), `:321` ("Let it go"), `:322` ("Let this recording go?"), `:383` ("A month"), `:42` ("Save"), `:397`, `:445`, `:446`, `:524`, `:527`, `:530`, `:531`. The sheet saves only on "Save": `apps/mobile/src/components/book/date-sheet.tsx:73-79`.
+Proves: the very short take and the confirmed Let it go, #801 (BL-379); a let-go take leaves no recording, #832 (step 2a); Speak starts through the one capture entry, #828; #1509 (BL-399), #1833 (BL-1984), #2136 (BL-945). Words: `strings.en.ts:408` and `:409` (short take), `:321` ("Let it go"), `:322` ("Let this recording go?"), `:383` ("A month"), `:42` ("Save"), `:397`, `:445`, `:446`, `:524`, `:527`, `:530`, `:531`. The sheet saves only on "Save": `apps/mobile/src/components/book/date-sheet.tsx:73-79`.
 
 ### 5.6 Change words, and Undo on the Book (5 min)
 Steps:
@@ -160,8 +168,8 @@ Proves: #2096 (BL-413); Not much today through the one capture entry, #828; queu
 
 ### 5.7 Home has one slip; Settings keeps its counts (2 min)
 Steps: on Home, look at what sits under the capture controls. Then Me, "Where your letters live".
-Expected: Home shows at most one card or line (a waiting letter, a past letter, or nothing), never two, and no number of things waiting. Counts in Settings are allowed (CR-269), for example "2 recordings on this phone are not part of a letter yet. They stay on this phone." On this phone there should be no such row: the 5.5 letter is in the book and the short take was let go. If a row shows, write down its count; a recording left by the let-go take is a FAIL for #832.
-Proves: NS-50-R11 as ruled by CR-269 (#2384 erratum E102; tests #2371, #2373); a let-go take leaves no recording, #832. Words: `strings.en.ts:916` and `:917`.
+Expected: Home shows at most one card or line (a waiting letter, a past letter, or nothing), never two, and no number of things waiting. Counts in Settings are allowed (CR-269), for example "2 recordings on this phone are not part of a letter yet. They stay on this phone." Expect no such row on this phone: the row counts only recordings found at launch while no book was open (`sweep.logic.ts:190`, read at `apps/mobile/src/app/settings/where-letters-live.tsx:36` and `:78-80`). With a book open, a stray recording becomes a waiting card on Home instead, which 5.5 step 2a checks. This row cannot show #832.
+Proves: NS-50-R11 as ruled by CR-269 (#2384 erratum E102; tests #2371, #2373). Words: `strings.en.ts:916` and `:917`.
 
 ### 5.8 The app switcher hides a letter (1 min)
 Steps: with App lock off (Me, Privacy), open a letter. Swipe up and hold to show the app switcher.
@@ -191,11 +199,12 @@ Shorter. Same phone unless it says two phones. Each line: what to do, what you s
 - The sign-in sheet reads as a sheet with a title (PV). #1713.
 - First run: a tap on the waiting Continue moves focus to the name. #2200.
 - Queued: "Asha is here?" on a child's settings while expecting reads "Opens a step to set Asha's birthday." #2314 (BL-1661).
-- TF, or a phone that has never signed in (the row shows only there): Me, "Erase everything on this phone", confirm. A Face ID or passcode sheet asks first, with the reason "Confirm it is you to erase this phone" (proposed words, `apps/mobile/src/lib/security/copy.ts:4`). Cancel it: nothing is erased and no message shows. Run it again and pass the check: the erase runs. With no passcode set on the phone, the confirm runs alone. #1124 (FR-SEC-06). Destructive: run last, on the drill phone only.
-- Queued: after Erase everything, VoiceOver says "Your books, letters, recordings and settings are erased from this phone." #2060 (destructive: run last, on the drill phone only).
+- TF only; N/A on PV. The row shows only on a phone that has never signed in (`localDeletionAllowed()`, `apps/mobile/src/app/settings/index.tsx:190`). PV opens on the account-first Welcome, and its only unsigned way into the app is "Start on this phone" on the outage or offline screen (`apps/mobile/src/lib/first-run/gate.logic.ts:120-122` and `:151-159`, `auth.en.ts:142`); a phone signed in during this run fails the check. Steps on TF: Me, tap "Erase everything on this phone" (`strings.en.ts:1002`), then "Erase everything" (`:1025`), then "Erase" in the confirm (`:1029`). After that confirm, a Face ID or passcode sheet asks, with the reason "Confirm it is you to erase this phone" (proposed words, `apps/mobile/src/lib/security/copy.ts:4`; `apps/mobile/src/app/settings/erase.tsx:85`). Cancel it: nothing is erased and no message shows. Run it again and pass the check: the erase runs. With no passcode set on the phone, the confirm runs alone. #1124 (FR-SEC-06). Destructive: run last, on the drill phone only.
+- Queued, TF only (as above): after Erase everything, VoiceOver says "Your books, letters, recordings and settings are erased from this phone." #2060 (destructive: run last, on the drill phone only).
 
 ### 6.3 Recording
 - Pause a take: under "Paused." reads "If the phone locks while paused, the recording ends." (`strings.en.ts:257`). #1718 (BL-1787).
+- Queued: during a take, tap the red disc itself (not the Pause button). With #2400 merged, the take pauses, and a second tap on the disc keeps talking, as the Pause and Keep talking button does. Pausing moves nothing: "Say it however it comes." (`strings.en.ts:251`) and the lock note keep their places and only fade. Without #2400, a tap on the disc does nothing during a take, and pausing shifts the lines. #2400 (BL-417).
 - One take past 30 minutes: "This is a long one. Finish whenever you like, or keep talking." (`strings.en.ts:254`). #1510 (BL-432). 31 minutes; run only if time allows.
 - Review uses the letter page's player, and its position can be moved. #1711 (BL-1825).
 - Without the speech download, Listen offers Type instead. #1956 (BL-1999).
@@ -215,9 +224,9 @@ Shorter. Same phone unless it says two phones. Each line: what to do, what you s
 - An account with consent still to give sees "Finish setting up to open your book here." (`auth.en.ts`, `newPhone.consentBody`). #1126.
 - A second account on the same phone sees a held screen, never the first account's book. #871, #879.
 - Keep the book is offered once more after the third letter while signed out; its sheet has Close in the header. #1331, #1465, #1466.
-- The early-end line shows on the next Account visit. #2239.
+- The early-end line shows on the next Account visit. #2239. Queued #2256 changes that line's words (`authCopy.account.signOutEarly`); with it merged, read "Your newest letters are kept on this phone. They're sent once you sign in to this account and Sync is on." as the line, not a fail.
 - Erase this phone only on a signed-in phone, and a book in Recently deleted at first sign-in. #2222, #2116.
-- Sign out from Me, Account: Me shows "Not signed in" with "Sign in" (`auth.en.ts:294`, `:297`), and the book stays on the phone. #738.
+- Sign out from Me (tap the top card to open Account): Me shows "Not signed in" with "Sign in" (`auth.en.ts:294`, `:297`), and the book stays on the phone. #738.
 - Sign-out clears the first-run draft (second phone, fresh install). Sign in with account 2. On the child step, type "Asha" and choose a birthday. Tap "Use another account". Back on the Welcome, sign in with account 2 again. Expected: the child step opens empty, with no name and no date from before. #1879 (BL-2002). The sign-outs #1879 mainly fixes (Settings, forced, under 18, "Try another way") are not reachable from the child step, so this path passed before #1879 too when sign-out finished; it still checks that the draft goes.
 - Then, on the same phone, tap "Use another account" again and sign in with account 1, which holds Asha's book from the first pass. Expected: "Opening your book.", then Home with Asha's book, not the child step. #764 (S17 tier 0). Words: `auth.en.ts:159`.
 - Delete account flows only if the row shows (section 2): #1333, #1514, #1758, #1761, #2120, #2144, #2166, #2191, #2217, #2231. Queued: the row also shows while new Terms are owed, #2329.
@@ -233,6 +242,7 @@ Shorter. Same phone unless it says two phones. Each line: what to do, what you s
 ### 6.7 Export
 - Export on a phone with a recording that has no letter: the file holds a `not-in-the-book/` folder (`packages/content/src/features/export.en.ts:185`). #2243, #2251 (BL-388).
 - PV: the export carries the phone's copy of the consent record, and its README says usage only. #2094, #2008.
+- Queued: Export everything says why it waits. Needs a book with no letter: on TF, after the Erase everything item in 6.2 (run last), make the drill book again (first run: "Asha", a birthday, "Mama"). Me, "Export your book" (`strings.en.ts:1481`). The line "You can export once the book has a letter." shows above the disabled button (`packages/content/src/features/export.en.ts:22`). With VoiceOver on the button, with #2394 merged it reads that line as its hint; without #2394 it gives no reason. #2394 (BL-425).
 - PV, only if the Delete account row shows (section 2): with a deletion request open, Export still holds the letters the request moved to Recently deleted. Cancel the request after. #803 (BL-446).
 
 ### 6.8 Words and motion (spot check while doing the above)
@@ -284,7 +294,7 @@ Behind a flag no `eas.json` profile turns on (79 merged PRs and these queued one
 - Moments: #1414, #1417, #1421, #1435, #1446, #1447, #1477, #1479, #1481, #1482, #1528, #1532, #1561, #2084, #2113, #2230.
 - Library and typed days: #1175, #1226, #1239, #1529, #1557, #1559, #1560, #1613, #1620, #1652, #2101, #2165, #2168, #2178, #2201, #2246; queued #2061, #2321.
 - Read the year and "Read from here": #1565, #1569, #2097.
-- Signing as someone else on Review: #2093, #2179, #2216; queued #2361, #2379, #2358 (the refusal when a typed From name is over 30 under the pause). `EXPO_PUBLIC_SIGN_AS_OTHER` is in no profile (`apps/mobile/src/lib/capture/sign-as-other.ts:22`).
+- Signing as someone else on Review: #2093, #2179, #2216; queued #2361, #2379, #2358 (the refusal when a typed From name is over 30 under the pause), and #2396 (Review reads a kept letter's own signature once, never the parent's after a failed read; stacked on #2379). `EXPO_PUBLIC_SIGN_AS_OTHER` is in no profile (`apps/mobile/src/lib/capture/sign-as-other.ts:22`).
 - Others: #1672 (backup line), #1230 (new-device email), #1728 and #1795 (Erase now while signed in, held), #1874 (right-to-left, English only), #866, #1554, #1804 (words not drawn).
 
 Cannot be reached on a phone in this run:
@@ -302,6 +312,7 @@ Cannot be reached on a phone in this run:
 - "That letter wasn't restored." (queued #2299): the phone cannot be made to refuse on demand.
 - Change words on a letter in a deleted book (queued #2386): reachable only by restoring one letter of a deleted book.
 - A forced sign-out saying why (queued #2332): needs the sign-everyone-out switch on staging.
+- Withdraw sensitive-data consent in Me, Privacy (queued #2278, BL-1040): stacked on the database PR #2271, so it cannot reach `develop` before that merges.
 - Signed-in Erase this phone only words (queued #2331): no screen draws them yet.
 - Analytics (queued #1086, #2366, #2367, #2381; merged wire-name PRs): analytics is off in both profiles.
 
