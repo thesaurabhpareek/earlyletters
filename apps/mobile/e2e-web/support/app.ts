@@ -123,19 +123,34 @@ export async function typeLetter(page: Page, text: string, to: 'book' | 'private
 }
 
 /**
- * The reminder card after the phone's first letter (C-REQ-001 Rev, DR-12 B; components/asks/reminder-prime-ask.tsx):
- * answers "No reminders" so a journey about something else can go on over the Book. Asserts the card was there.
- * Callable right after Keep or once the Book is on. It waits for each step the app takes before the card, each with
- * its own budget: the saved moment shows; it holds 3 s from the save on the web, which reports a screen reader
- * (SCREEN_READER_HOLD_MS, review-view.logic.ts), then Review leaves for the Book; only then does review.tsx land()
- * start the card's 880 ms timer (signInAfterLandingMs). One 8 s wait from the Keep tap missed the card in 23 of 50 runs
- * at 8 workers on 4 cores, though it always came: the hold took up to 12.3 s there, the card up to 5.3 s after it.
+ * After Keep on a typed letter (Add to the book, from Write): waits until the person is on the Book, with the new letter.
+ * The app takes these steps before the Book, and each wait has its own bound. The saved moment shows (review.saved,
+ * "Added to"). On the web it holds 3 s from the save, because the web reports a screen reader (SCREEN_READER_HOLD_MS,
+ * components/capture/review-view.logic.ts, used in saved-moment.tsx). Then land() in app/review.tsx goes to the Book.
+ * Callable right after the Keep tap or once the Book is on: under load the Keep click can return after the moment has
+ * gone, so the first wait also takes the Book.
+ * Measured in J07d at 8 workers on 4 cores: the old 6 s wait for the Book missed in 8 of 45 runs. From the tap, the Book
+ * came after 3.8 to 13.2 s (48 landings), always in the same frame that the saved moment left; 1 of 45 missed "Added to".
+ * The 15 s bound is for the hold alone: it took up to 6.6 s there and up to 12.3 s in PR #2245's runs (BL-2268).
  */
-export async function noRemindersAfterFirstLetter(page: Page) {
+export async function landOnBookAfterKeep(page: Page) {
   const saved = page.getByTestId('review.saved');
-  const card = page.getByRole('heading', { name: 'A gentle nudge, now and then?' });
   await expect(saved.or(selectedTab(page, 'Book')).first(), 'the letter was saved').toBeVisible();
   await expect(saved, 'the saved moment handed over to the Book').toHaveCount(0, { timeout: 15_000 });
+  await expect(selectedTab(page, 'Book')).toBeVisible();
+}
+
+/**
+ * The reminder card after the phone's first letter (C-REQ-001 Rev, DR-12 B; components/asks/reminder-prime-ask.tsx):
+ * answers "No reminders" so a journey about something else can go on over the Book. Asserts the card was there.
+ * Callable right after Keep or once the Book is on. It waits for the landing (landOnBookAfterKeep) and then for the
+ * card: only once Review has left for the Book does review.tsx land() start the card's 880 ms timer
+ * (signInAfterLandingMs). One 8 s wait from the Keep tap missed the card in 23 of 50 runs at 8 workers on 4 cores,
+ * though it always came: the hold took up to 12.3 s there, the card up to 5.3 s after it.
+ */
+export async function noRemindersAfterFirstLetter(page: Page) {
+  const card = page.getByRole('heading', { name: 'A gentle nudge, now and then?' });
+  await landOnBookAfterKeep(page);
   await expect(card).toBeVisible();
   await btn(page, 'No reminders').click();
   await expect(card).toHaveCount(0);
