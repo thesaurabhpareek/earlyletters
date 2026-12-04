@@ -490,7 +490,7 @@ describe('[NS-01-R20a][NS-01-R20b] new controls', () => {
     // Every Image goes through PhotoFrame, which draws the opaque box when covered, at once.
     const frame = readFileSync(join(SRC, 'components', 'photos', 'photo-frame.tsx'), 'utf8');
     expect(frame).toMatch(/const covered = usePictureCovered\(\);/);
-    expect(frame).toMatch(/if \(covered \|\| failed\) return <View [^>]*accessibilityLabel=\{label\} \/>;/);
+    expect(frame).toMatch(/if \(covered \|\| failed \|\| waiting\) return <View [^>]*accessibilityLabel=\{label\} \/>;/);
     for (const f of walk(join(SRC, 'components', 'photos')).filter((x) => /\.tsx$/.test(x) && !/photo-frame\.tsx$/.test(x))) {
       expect(readFileSync(f, 'utf8'), rel(f)).not.toMatch(/<Image\b/);
     }

@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { migrate, MIGRATIONS } from '../src/lib/db/migrations';
 import type { SqlDb } from '../src/lib/db/sql';
-import { erasePictureOf, photoDeps, photoUri, registerPhotoDevice, sweepPhotosAtLaunch } from '../src/lib/photos/device';
+import { copyUri, erasePictureOf, photoDeps, registerPhotoDevice, remakeCopies, sweepPhotosAtLaunch } from '../src/lib/photos/device';
 import { resetPhotoDeviceForTest } from './helpers/photo-device-reset';
 import { deviceState } from '../src/lib/photos/device-state';
 import { entryMediaStore } from '../src/lib/photos/entry-media';
@@ -127,9 +127,65 @@ describe('[NS-01-R16a][NS-01-R16b][NS-01-R16c] delete, restore and purge treat l
     expect(rows(db)).toEqual([]);
     expect(storedPhotoFile('../../../Documents/notes')).toBeNull();
     expect(storedPhotoFile('m1')?.uri).toBe(`${photosDirectory().uri}m1.jpg`);
-    // The letter page and the Book lens draw a picture through the same guard.
-    expect(photoUri({ mediaId: 'm1' })).toBe(`${photosDirectory().uri}m1.jpg`);
-    expect(photoUri({ mediaId: '../../../Documents/notes' })).toBe('');
+    // The letter page and the Book lens draw a picture's smaller copy through the same guard (NS-37-R8).
+    expect(copyUri({ mediaId: 'm1' }, 512)).toBe(`${photosDirectory().uri}m1-512.jpg`);
+    expect(copyUri({ mediaId: 'm1' }, 1280)).toBe(`${photosDirectory().uri}m1-1280.jpg`);
+    expect(copyUri({ mediaId: '../../../Documents/notes' }, 512)).toBe('');
+  });
+
+  it('[BL-932][NS-37-R3] a copy that is missing is made again only while the stored copy is there; otherwise the frame says so', async () => {
+    phone('0018');
+    await expoPhotoFiles().write('m1.jpg', Uint8Array.of(1));
+    expect([remakeCopies(row('e1', 'm1')) instanceof Promise, remakeCopies(row('e1', 'm2')), remakeCopies(row('e1', '../../../Documents/notes'))]).toEqual([true, null, null]);
+  });
+
+  it('[BL-932][NS-37-R2][NS-37-R3] asks to remake copies reach the resizer through one queue: one picture asked for five times is made once, one resize at a time, none during a take (reviews A and B on #2408)', async () => {
+    const db = phone('0022');
+    vi.resetModules(); // a fresh photoDeps() and copy queue, with the stand-ins in place first
+    vi.useFakeTimers();
+    try {
+      const { deviceState: state } = await import('../src/lib/photos/device-state');
+      const gate = await import('../src/lib/speech-gate');
+      const held: (() => void)[] = [];
+      const asked: string[] = [];
+      const resizeStored = (s: string, d: string, edge: number) =>
+        new Promise<string>((ok) => (asked.push(`${s.split('/').pop()}@${edge}`), held.push(() => (put(h.disk, d, makeJpeg(edge === 512 ? { width: 512, height: 384 } : { width: 1280, height: 960 })), ok(d)))));
+      state.native = { pickOne: async () => null, reencodeUpright: async (_s: string, d: string) => d, resizeStored };
+      state.files = backupFlag(() => true).flag;
+      const device = await import('../src/lib/photos/device');
+      await import('../src/lib/photos/derivatives'); // loaded once here, so the queue's own import() resolves at once
+      const store = entryMediaStore(db);
+      letter(db, 'e2');
+      letter(db, 'e3');
+      const pics = [row('e1', 'm1'), row('e2', 'm2'), row('e3', 'm3')].map((p) => ({ ...p, width: 2000, height: 1500 }));
+      for (const p of pics) {
+        store.put(p);
+        await expoPhotoFiles().write(`${p.mediaId}.jpg`, makeJpeg());
+      }
+      const flush = () => vi.advanceTimersByTimeAsync(10);
+      // Five lens cards and the letter page of one picture, and two more pictures' cards, all in the same frame.
+      const jobs = [...pics.slice(0, 1).flatMap((p) => [1, 2, 3, 4, 5].map(() => device.remakeCopies(p))), device.remakeCopies(pics[1]), device.remakeCopies(pics[2])];
+      await vi.waitFor(() => expect(asked).not.toEqual([]));
+      await flush();
+      expect(asked).toEqual(['m1.jpg@512']); // one resize in flight for the whole app
+      held.shift()!();
+      await flush();
+      expect(asked).toEqual(['m1.jpg@512', 'm1.jpg@1280']);
+      const take = gate.openTake();
+      held.shift()!();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(asked).toHaveLength(2); // a take is open: the next picture's copies wait
+      gate.closeTake(take);
+      for (let i = 0; i < 4; i++) {
+        await vi.advanceTimersByTimeAsync(1_000);
+        held.shift()?.();
+      }
+      await Promise.all(jobs);
+      expect(asked).toEqual(['m1.jpg@512', 'm1.jpg@1280', 'm2.jpg@512', 'm2.jpg@1280', 'm3.jpg@512', 'm3.jpg@1280']);
+      expect(pics.map((p) => [device.copyOnPhone(p, 512), device.copyOnPhone(p, 1280)])).toEqual([[true, true], [true, true], [true, true]]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('[NS-37-R5] the eraser removes all three files of a picture, then its row; another letter keeps its own copies', async () => {

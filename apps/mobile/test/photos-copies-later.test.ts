@@ -176,6 +176,16 @@ describe('[NS-37-R2] a take that opens while copies are made starts no new resiz
 });
 
 describe('[BL-932] the deferred copies never reject (review A on #2407)', () => {
+  it('[BL-932] a copy job that fails never stops the next picture\'s copies (review A on #2407 at 6208094)', async () => {
+    const resizer: PhotoResizer = { resize: async (_s, size) => makeJpeg(size) };
+    const a = deps(resizer, { busy: () => { throw new Error('gate'); } });
+    const b = deps(resizer, { newId: () => ID2 });
+    await commitPhoto(a.d, input);
+    await commitPhoto(b.d, { ...input, entryId: 'e2' });
+    await settle();
+    expect([...a.files.disk.keys()]).toEqual([`${ID}.jpg`]);
+    expect([...b.files.disk.keys()].sort()).toEqual([`${ID2}-1280.jpg`, `${ID2}-512.jpg`, `${ID2}.jpg`]);
+  });
   it('[BL-932] derivatives.ts failing to load after Keep: Keep still stored, and no unhandled rejection', async () => {
     const unhandled: unknown[] = [];
     const count = (e: unknown) => void unhandled.push(e);

@@ -24,15 +24,17 @@ export interface PhotoFrameProps {
   fit?: 'cover' | 'contain';
   /** The file is gone: the caller draws its own "not on this phone any more" box. */
   onMissing?: () => void;
+  /** The file is being made (a picture's smaller copy, NS-37-R3): the blank box shows until the caller draws the frame again. */
+  waiting?: boolean;
   testID?: string;
 }
 
-export function PhotoFrame({ uri, label, width, height, maxHeight, aspectRatio, radius = 'md', fit = 'cover', onMissing, testID }: PhotoFrameProps) {
+export function PhotoFrame({ uri, label, width, height, maxHeight, aspectRatio, radius = 'md', fit = 'cover', onMissing, waiting = false, testID }: PhotoFrameProps) {
   const { c } = useTheme();
   const covered = usePictureCovered();
   const [failed, setFailed] = useState(false);
   const box = { width, height, maxHeight, aspectRatio, borderRadius: tokens.radius[radius], borderWidth: tokens.stroke.control, borderColor: c.mediaFrame, backgroundColor: c.surface, overflow: 'hidden' as const };
-  if (covered || failed) return <View style={box} testID={testID ? `${testID}.blank` : undefined} accessible accessibilityIgnoresInvertColors accessibilityRole="image" accessibilityLabel={label} />;
+  if (covered || failed || waiting) return <View style={box} testID={testID ? `${testID}.blank` : undefined} accessible accessibilityIgnoresInvertColors accessibilityRole="image" accessibilityLabel={label} />;
   return (
     <View style={box} testID={testID}>
       <Image

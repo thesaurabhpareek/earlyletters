@@ -19,7 +19,7 @@ import { clearPhotoNotSaved } from '@/lib/photos/failures';
 import { usePhotoNotSaved } from '@/lib/photos/hooks';
 import { addPhotoToLetter, editPhotoWords, removePhotoFromLetter, settlePhotoChange, undoPhotoChange, type UndoTicket } from '@/lib/photos/attach';
 import { photos } from '@/lib/photos/copy';
-import { photoDeps, photoUri, pickedFilesPort } from '@/lib/photos/device';
+import { copyOnPhone, copyUri, photoDeps, pickedFilesPort, remakeCopies } from '@/lib/photos/device';
 import { photoSurfaces, photosBuildEnabled } from '@/lib/photos/flag';
 import { photosPausedNow } from '@/lib/photos/pause';
 import { useLetterPhoto } from '@/lib/photos/hooks';
@@ -191,10 +191,30 @@ export function LetterPicture({ entryId, own, columnWidth }: { entryId: string; 
   );
 }
 
-function PictureFrame({ photo, own, width, height }: { photo: StoredPhoto; own: boolean; width: number; height: number }) {
-  const [missing, setMissing] = useState(false);
+export function PictureFrame({ photo, own, width, height }: { photo: StoredPhoto; own: boolean; width: number; height: number }) {
   const { c } = useTheme();
-  if (missing) {
+  // The page copy only, never the stored copy (NS-37-R8; Karma's ruling on #2408). A copy not on the phone at first view
+  // is asked for at once, the frame's own blank box shows meanwhile, and the copy is drawn as soon as it is made
+  // (NS-37-R3). The "not on this phone" box is only for a picture whose stored copy is gone.
+  const [shown, setShown] = useState<'copy' | 'waiting' | 'missing'>(() => (copyOnPhone(photo, 1280) ? 'copy' : 'waiting'));
+  const [round, setRound] = useState(0); // a new frame for each copy made, so a draw that failed is tried again
+  const asked = useRef(false);
+  const ask = () => {
+    // Once per visit: a copy that is made and still will not draw keeps the blank box rather than asking in a loop.
+    if (asked.current) return setShown('waiting');
+    asked.current = true;
+    const made = remakeCopies(photo);
+    if (!made) return setShown('missing');
+    setShown('waiting');
+    void made.then(() => {
+      if (!copyOnPhone(photo, 1280)) return;
+      setRound((r) => r + 1);
+      setShown('copy');
+    });
+  };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- first view only; the frame is keyed by the picture's id
+  useEffect(() => void (shown === 'waiting' && !asked.current && ask()), []);
+  if (shown === 'missing') {
     return (
       <View
         className="items-start gap-1 px-4 py-3"
@@ -207,7 +227,7 @@ function PictureFrame({ photo, own, width, height }: { photo: StoredPhoto; own: 
       </View>
     );
   }
-  return <PhotoFrame uri={photoUri(photo)} label={photoA11yLabel(photo.text)} width={width} height={height} onMissing={() => setMissing(true)} testID="letter.photo.frame" />;
+  return <PhotoFrame uri={copyUri(photo, 1280)} key={round} label={photoA11yLabel(photo.text)} width={width} height={height} waiting={shown === 'waiting'} onMissing={ask} testID="letter.photo.frame" />;
 }
 
 /**

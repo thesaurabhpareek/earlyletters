@@ -7,7 +7,7 @@ import * as Crypto from 'expo-crypto';
 import { captureState } from '../speech-gate';
 import { localSqlDb, notifyStoreChanged, uuidv7 } from '../store';
 import { entryMediaStore } from './entry-media';
-import { expoBakedFiles, expoPhotoFiles, expoPickedFiles, photoFilesOf, pickerDestination, storedPhotoFile, type BackupFlag } from './files';
+import { copyFile, expoBakedFiles, expoPhotoFiles, expoPickedFiles, photoFilesOf, pickerDestination, storedPhotoFile, type BackupFlag } from './files';
 import { photosBuildEnabled } from './flag';
 import { nativePhoto } from './native-photo';
 import { sweepPhotos } from './housekeeping';
@@ -15,7 +15,7 @@ import { PendingPhoto } from './pending';
 import { createPhotoPicker } from './picker';
 import { registerPending, registerPhotoPicker } from './registry';
 import { createPhotoResizer } from './resizer';
-import type { OrientationBaker, PhotoDeps, PickedFiles, StoredPhoto } from './types';
+import type { DerivativeEdge, OrientationBaker, PhotoDeps, PickedFiles, StoredPhoto } from './types';
 
 const hex = (b: ArrayBuffer): string => Array.from(new Uint8Array(b), (x) => x.toString(16).padStart(2, '0')).join('');
 
@@ -75,10 +75,23 @@ export function photoDeps(): PhotoDeps {
 }
 
 /**
- * Where a stored picture can be drawn from, through the stored-name guard (review N3 on #841). An id that cannot make a
- * stored name gives no uri, and the frame shows the picture as missing.
+ * Where a picture's smaller copy is drawn from (NS-37-R8): the list copy in the Book, the page copy on a letter. Only
+ * export reads the stored copy. An id that cannot make a copy's name gives no uri, and the frame shows it as missing.
  */
-export const photoUri = (p: Pick<StoredPhoto, 'mediaId'>): string => storedPhotoFile(p.mediaId)?.uri ?? '';
+export const copyUri = (p: Pick<StoredPhoto, 'mediaId'>, edge: DerivativeEdge): string => copyFile(p.mediaId, edge)?.uri ?? '';
+
+/** The copy of `edge` is on this phone now, so the frame can draw it (NS-37-R8). */
+export const copyOnPhone = (p: Pick<StoredPhoto, 'mediaId'>, edge: DerivativeEdge): boolean => copyFile(p.mediaId, edge)?.exists === true;
+
+/**
+ * A copy was not there to draw (NS-37-R3). While the stored copy is, both copies are asked for again through the one
+ * copy queue (derivatives.ts makeDerivativesLater: one picture at a time, a picture already asked for joins its job, and
+ * no decode while a take is open), and the promise settles when that job does. Null when the picture itself is gone.
+ */
+export function remakeCopies(p: StoredPhoto): Promise<void> | null {
+  if (!storedPhotoFile(p.mediaId)?.exists) return null;
+  return import('./derivatives').then((m) => m.makeDerivativesLater(photoDeps(), p), () => {});
+}
 
 /**
  * Registers Apple's system picker (scribe-photo's pickOne) and the pending picture, only when the photos switch is on
