@@ -14,16 +14,24 @@
 export const BOOK_DELETED_PREFIX = 'book.deletedAt.';
 
 /**
- * SQL that is true when the book whose id is the SQL expression `bookIdSql` (a column such as `c.id` or
- * `entries.child_id`, or a `?` parameter) is in Recently deleted. A NULL book id is never deleted, so a row with no
- * book is not left out by `bookNotDeletedSql`. The subquery names `settings` as `s`: pass a column qualified by its own
- * table or alias, never one of an outer `s`.
+ * The SQL a caller may pass as the book id, a closed list (BL-2261 review): the builders write it into the SQL text, so a
+ * `string` would let a later caller pass a book id read from data and open an injection. Each member is a `?` (the id is
+ * bound as a parameter: wipe.ts isDeleted, outbox.ts bookTakesUploads), a column qualified by its own table or alias
+ * (wipe.ts, ownership.ts, local-store.ts, find/sources.ts), or `NULL` (the "a row with no book" case the helper test
+ * pins). A new caller adds its column here; merge.ts's copy, when it moves onto the helper, passes `children.id`.
+ * The subquery names `settings` as `s`, so no member may be a column of an outer `s`.
  */
-export function bookDeletedSql(bookIdSql: string): string {
+export type BookIdSql = '?' | 'NULL' | 'c.id' | 'children.id' | 'entries.child_id' | 'drafts.child_id';
+
+/**
+ * SQL that is true when the book whose id is the SQL expression `bookIdSql` (one of `BookIdSql`) is in Recently
+ * deleted. A NULL book id is never deleted, so a row with no book is not left out by `bookNotDeletedSql`.
+ */
+export function bookDeletedSql(bookIdSql: BookIdSql): string {
   return `EXISTS (SELECT 1 FROM settings s WHERE s.key = '${BOOK_DELETED_PREFIX}' || ${bookIdSql})`;
 }
 
 /** SQL that is true when that book is not in Recently deleted (a NULL book id passes). The negation of `bookDeletedSql`. */
-export function bookNotDeletedSql(bookIdSql: string): string {
+export function bookNotDeletedSql(bookIdSql: BookIdSql): string {
   return `NOT ${bookDeletedSql(bookIdSql)}`;
 }

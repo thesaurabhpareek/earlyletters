@@ -7,21 +7,26 @@
  * (sync/outbox.ts bookTakesUploads) and the Find view (find/sources.ts). A hand-written copy that drifts (another prefix,
  * a lost NOT) sends a deleted book up, backs it up or finds its letters, or hides a live book.
  *
- * Three kinds of check:
+ * Four kinds of check:
  *  - source: each path imports a builder from book-deleted.ts, calls it, and holds no hand-written copy of the
- *    condition; across apps/mobile/src no other file holds one either, except the ones listed in LEFT_FOR_LATER;
+ *    condition; across apps/mobile/src no other file holds one either, except the ones listed in LEFT_FOR_LATER, and
+ *    no file but wipe.ts (which writes and lists the keys) names BOOK_DELETED_PREFIX at all; wipe.ts isDeleted asks
+ *    the helper;
+ *  - type: the builders take only the book id SQL in BookIdSql, never a string read from data (tsc checks this file);
  *  - behaviour: the builders' SQL picks the right books on a real store (node:sqlite with the app's migrations), and
  *    the paths that answer a yes or no (wipe.isDeleted, outbox.bookTakesUploads) answer from it;
  *  - text: the builders write exactly the SQL the copies held, so the Find view and every query are unchanged.
  *
  * Mutants this was checked against (each turned a test here red): a hand-written copy put back in each path in turn,
- * and the builder's condition changed (another prefix; NOT dropped). Fictional family "Asha" only.
+ * and the builder's condition changed (another prefix; NOT dropped). After the reviews of #2368: each copy shape that
+ * COPY_SHAPES lists, put into wipe.ts isDeleted and into children.ts (a file outside the five paths), and the builders'
+ * parameter widened back to `string` (tsc). Fictional family "Asha" only.
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { migrate } from '../src/lib/db/migrations';
-import { BOOK_DELETED_PREFIX, bookDeletedSql, bookNotDeletedSql } from '../src/lib/db/repos/book-deleted';
+import { BOOK_DELETED_PREFIX, bookDeletedSql, bookNotDeletedSql, type BookIdSql } from '../src/lib/db/repos/book-deleted';
 import { BOOK_NOT_DELETED_SQL, isDeleted, markDeleted, unmarkDeleted } from '../src/lib/db/repos/wipe';
 import type { SqlDb } from '../src/lib/db/sql';
 import { bookTakesUploads } from '../src/lib/sync/outbox';
@@ -50,13 +55,36 @@ const LEFT_FOR_LATER: Record<string, string> = {
   'lib/sync/merge.ts': 'enterRestoreMode notInRecentlyDeleted',
 };
 
-/** `NOT EXISTS (SELECT 1 FROM settings s WHERE s.key = '<prefix>' || col)`, written out by hand. */
-const CORRELATED_COPY = /EXISTS\s*\(\s*SELECT\s+1\s+FROM\s+settings\b[^)]*?\bkey\s*=\s*'(?:\$\{BOOK_DELETED_PREFIX\}|book\.deletedAt\.)'\s*\|\|/;
-/** `SELECT ... FROM settings WHERE key = ?` with `BOOK_DELETED_PREFIX + id` as its parameter (a DELETE or INSERT is not a test). */
-const PARAMETER_COPY = /SELECT\b[^`'"]*?FROM\s+settings\s+(?:\w+\s+)?WHERE\s+(?:\w+\.)?key\s*=\s*\?[\s\S]{0,200}?BOOK_DELETED_PREFIX\s*\+/;
+const WIPE = 'lib/db/repos/wipe.ts';
+
+/*
+ * A hand-written copy is a read of `settings` (a SELECT, any select list; a DELETE or INSERT is not a test) whose key is
+ * compared, with `=` or `IN`, to a key built from the prefix. The prefix reaches the key in one of three ways, and each
+ * is matched however it is spelled (template `${...}`, string `+`, the literal):
+ *  - in the SQL text: `key = '${BOOK_DELETED_PREFIX}' || c.id`, `key = 'book.deletedAt.${id}'`,
+ *    `key = '` + BOOK_DELETED_PREFIX + `' || c.id`, `key IN ('${BOOK_DELETED_PREFIX}' || c.id)`, or the other way round,
+ *    `'${BOOK_DELETED_PREFIX}' || c.id = s.key` and `... NOT IN (SELECT key FROM settings)`;
+ *  - as the bound value of `key = ?` or `key IN (?)` in the same call: `BOOK_DELETED_PREFIX + id`,
+ *    `${BOOK_DELETED_PREFIX}${id}`, `'book.deletedAt.' + id`;
+ *  - as a local built in the statement just before that call (`const key = BOOK_DELETED_PREFIX + id;`).
+ * A span never crosses a backtick or a `;`, so it stays inside one template or one statement.
+ */
+const P = String.raw`(?:\\?'(?:\$\{\s*BOOK_DELETED_PREFIX\b|book\.deletedAt\.|['"${'`'}]\s*\+\s*BOOK_DELETED_PREFIX\b))`;
+const SETTINGS_READ = String.raw`\bSELECT\b[^${'`'};]*?\bFROM\s+settings\b[^${'`'};]*?\bWHERE\b[^${'`'};]*?`;
+const KEY_IS_PARAM = String.raw`\bkey\s*(?:==?\s*\?|IN\s*\(\s*\?[\s?,]*\))`;
+const NAMES_PREFIX = String.raw`(?:BOOK_DELETED_PREFIX|book\.deletedAt\.)`;
+const COPY_SHAPES: { shape: string; re: RegExp }[] = [
+  { shape: 'key compared to the prefix in the SQL text', re: new RegExp(String.raw`${SETTINGS_READ}\bkey\s*(?:==?|IN\s*\()\s*${P}`) },
+  { shape: 'prefix || id compared to key in the SQL text', re: new RegExp(String.raw`${SETTINGS_READ}${P}[^;]*?'\s*\|\|\s*[\w.?]+\)?\s*==?\s*(?:\w+\.)?key\b`) },
+  { shape: 'prefix || id [NOT] IN (SELECT key FROM settings)', re: new RegExp(String.raw`${P}[^;]*?'\s*\|\|\s*[\w.?]+\)?\s+(?:NOT\s+)?IN\s*\(\s*SELECT\s+(?:\w+\.)?key\s+FROM\s+settings\b`) },
+  { shape: 'key = ? bound to a key built from the prefix', re: new RegExp(String.raw`${SETTINGS_READ}${KEY_IS_PARAM}[^;]{0,300}?${NAMES_PREFIX}`) },
+  { shape: 'key = ? bound to a local built from the prefix', re: new RegExp(String.raw`${NAMES_PREFIX}[^;]*;[^;]*?${SETTINGS_READ}${KEY_IS_PARAM}`) },
+];
 
 const code = (file: string) => stripComments(readFileSync(join(SRC, file), 'utf8'));
-const handWrittenCopy = (src: string) => CORRELATED_COPY.test(src) || PARAMETER_COPY.test(src);
+/** The shapes of hand-written copy `src` holds, empty when none. */
+const copyShapes = (src: string) => COPY_SHAPES.filter(({ re }) => re.test(src)).map(({ shape }) => shape);
+const handWrittenCopy = (src: string) => copyShapes(src).length > 0;
 
 /** The local names a file gives `bookNotDeletedSql` and `bookDeletedSql` when it imports them from book-deleted.ts. */
 function importedBuilders(src: string): string[] {
@@ -68,6 +96,17 @@ function importedBuilders(src: string): string[] {
     }
   }
   return names;
+}
+
+/** The local name a file gives one builder when it imports it from book-deleted.ts, or null. */
+function builderName(src: string, builder: 'bookNotDeletedSql' | 'bookDeletedSql'): string | null {
+  for (const m of src.matchAll(/import\s*\{([^}]*)\}\s*from\s*'(?:\.\/|(?:\.\.\/)+(?:db\/)?(?:repos\/)?)book-deleted'/g)) {
+    for (const part of m[1].split(',')) {
+      const [orig, alias] = part.trim().split(/\s+as\s+/);
+      if (orig === builder) return (alias ?? orig).trim();
+    }
+  }
+  return null;
 }
 
 function sourceFiles(dir: string): string[] {
@@ -100,11 +139,36 @@ describe('BL-2261: every Recently deleted path uses the one helper (source)', ()
   it('no other file under apps/mobile/src writes the condition by hand, or names the key prefix as a literal', () => {
     const offenders = sourceFiles(SRC)
       .filter((f) => f !== HELPER && !(f in LEFT_FOR_LATER))
-      .filter((f) => {
+      .flatMap((f) => {
         const src = code(f);
-        return handWrittenCopy(src) || /book\.deletedAt\./.test(src);
+        return [...copyShapes(src), ...(/book\.deletedAt\./.test(src) ? ['the key prefix as a literal'] : [])].map((why) => `${f}: ${why}`);
       });
     expect(offenders).toEqual([]);
+  });
+
+  it('no file under apps/mobile/src but wipe.ts names BOOK_DELETED_PREFIX, and none renames it', () => {
+    // Only wipe.ts writes, lists and removes the keys. Anywhere else, the prefix is only ever needed to build the
+    // Recently deleted test by hand, in whatever shape, so naming it at all is the copy.
+    const offenders = sourceFiles(SRC)
+      .filter((f) => f !== HELPER && !(f in LEFT_FOR_LATER))
+      .filter((f) => {
+        const src = code(f);
+        return (f !== WIPE && /\bBOOK_DELETED_PREFIX\b/.test(src)) || /\bBOOK_DELETED_PREFIX\s+as\b/.test(src);
+      });
+    expect(offenders).toEqual([]);
+  });
+
+  it('wipe.ts isDeleted asks the helper and builds no key of its own', () => {
+    // wipe.ts may name the prefix (it writes the keys), so the scan above cannot tell its yes-or-no read from a copy.
+    const src = code(WIPE);
+    const start = src.search(/export\s+function\s+isDeleted\s*\(/);
+    expect(start, 'wipe.ts has no isDeleted').toBeGreaterThanOrEqual(0);
+    const end = src.indexOf('\n}', start);
+    const body = src.slice(start, end === -1 ? undefined : end);
+    const name = builderName(src, 'bookDeletedSql');
+    expect(name, 'wipe.ts does not import bookDeletedSql').not.toBeNull();
+    expect(body).toMatch(new RegExp(`\\b${name}\\('\\?'\\)`));
+    expect(body).not.toMatch(/BOOK_DELETED_PREFIX|book\.deletedAt\.|\bFROM\s+settings\b/);
   });
 
   it.each(Object.keys(LEFT_FOR_LATER))('%s is still listed in LEFT_FOR_LATER only while it holds a copy (shrink-only)', (file) => {
@@ -168,6 +232,24 @@ describe('BL-2261: the helper picks the right books on a real store (behaviour)'
     expect(unmarkDeleted(ctx(db), BINNED)).toBe(true);
     expect(isDeleted(ctx(db), BINNED)).toBe(false);
     expect(bookTakesUploads(db, BINNED)).toBe(true);
+  });
+});
+
+describe('BL-2261: the builders take only known book id SQL (type)', () => {
+  it('a column outside BookIdSql, or a string read from data, does not compile (tsc checks each @ts-expect-error)', () => {
+    // Never called: these lines are for the type checker. If the parameter were widened back to `string`, the
+    // expected errors below would be unused directives and `npm run typecheck` would fail.
+    const refused = (fromData: string): string[] => [
+      // @ts-expect-error a column not in BookIdSql (another alias) is refused until it is added there
+      bookDeletedSql('e.child_id'),
+      // @ts-expect-error a book id read from data must be bound as `?`, never written into the SQL text
+      bookNotDeletedSql(fromData),
+      // @ts-expect-error nor interpolated into it
+      bookNotDeletedSql(`'${fromData}'`),
+    ];
+    const allowed: BookIdSql[] = ['?', 'NULL', 'c.id', 'children.id', 'entries.child_id', 'drafts.child_id'];
+    expect(typeof refused).toBe('function');
+    expect(allowed.map((id) => bookNotDeletedSql(id)).every((sql) => sql.startsWith('NOT EXISTS ('))).toBe(true);
   });
 });
 
