@@ -42,6 +42,7 @@ import {
   afterForeground,
   createListenAnnouncer,
   discPauses,
+  discTapCounts,
   elapsedClock,
   finishWithin,
   isMicProblem,
@@ -431,6 +432,15 @@ export default function Listen() {
   );
 
   // No haptic: nothing vibrates between record start and stop (MOTION 6; iOS mutes it, and the microphone would hear it).
+  // BL-417: when the disc became the Pause target, so a double tap on the start circle never pauses the take it began.
+  const discShownAt = useRef(0);
+  const discLive = discPauses(phase);
+  useEffect(() => {
+    if (discLive) discShownAt.current = Date.now();
+  }, [discLive]);
+  const tapDisc = () => {
+    if (discTapCounts(discShownAt.current, Date.now())) togglePause();
+  };
   const togglePause = () => {
     if (phase === 'recording') {
       pauseTake(takeToken.current); // still ON until the recorder has really stopped (pauseConfirmed)
@@ -636,14 +646,16 @@ export default function Listen() {
             )}
             {discPauses(phase) && (
               // BL-417: while a take is recording or paused the red circle is the Pause target, the same toggle as the
-              // Pause button (no haptic, MOTION 6). It is a second way to that button, not a second control: VoiceOver,
-              // Voice Control and the web tree keep the one Pause / Keep talking button (A-capture DESIGN VoiceOver
-              // order; Magic Tap pauses too, CDesO-25), so nothing new can be read into a take.
+              // Pause button (no haptic, MOTION 6), counted only once it has shown for DISC_ARM_MS. It is a second way
+              // to that button, not a second control: the accessibility tree and the web keyboard order keep the one
+              // Pause / Keep talking button (A-capture DESIGN VoiceOver order), so nothing new can be read into a take.
+              // Voice Control is untested (CDesO-25); Magic Tap is ruled there but not built (BL-1836).
               <Pressable
-                onPress={togglePause}
+                onPress={tapDisc}
                 accessible={false}
                 aria-hidden
                 focusable={false}
+                tabIndex={-1}
                 importantForAccessibility="no-hide-descendants"
                 testID="listen.disc"
                 hitSlop={tokens.space[2]}

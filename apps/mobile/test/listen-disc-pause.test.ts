@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { tokens } from '@scribe/design-tokens';
 import { describe, expect, it } from 'vitest';
 import { pausedDiscOpacity } from '../src/components/capture/listen-meter.logic';
-import { discPauses, elapsedClock, listenRoom, type RoomPhase } from '../src/components/capture/listen.logic';
+import { DISC_ARM_MS, discPauses, discTapCounts, elapsedClock, listenRoom, type RoomPhase } from '../src/components/capture/listen.logic';
 import type { AuraState } from '../src/components/capture/listening-aura';
 import { stripComments } from './helpers/strip-comments';
 
@@ -45,8 +45,12 @@ describe('BL-417: the disc pauses (pure)', () => {
 describe('BL-417: the screen wires the disc to the toggle (source)', () => {
   const block = listen.slice(listen.indexOf('{discPauses(phase) && ('), listen.indexOf('testID="listen.disc"') + 200);
 
-  it('a tap on the disc runs the same togglePause as the Pause button', () => {
-    expect(block).toMatch(/onPress=\{togglePause\}/);
+  it('a tap on the disc runs the same togglePause as the Pause button, once the disc has been armed', () => {
+    expect(block).toMatch(/onPress=\{tapDisc\}/);
+    const tap = listen.slice(listen.indexOf('const tapDisc = () =>'), listen.indexOf('const togglePause = () =>'));
+    expect(tap).toMatch(/if \(discTapCounts\(discShownAt\.current, Date\.now\(\)\)\) togglePause\(\);/);
+    // The arm time is stamped when the disc becomes the Pause target, not on every render.
+    expect(listen).toMatch(/useEffect\(\(\) => \{\s*if \(discLive\) discShownAt\.current = Date\.now\(\);\s*\}, \[discLive\]\);/);
     expect(listen).toMatch(/onPress=\{togglePause\}\s*label=\{phase === 'paused' \? t\.resumeButton : copy\.common\.pauseButton\}/);
   });
 
@@ -61,6 +65,8 @@ describe('BL-417: the screen wires the disc to the toggle (source)', () => {
     expect(block).toMatch(/aria-hidden\b/);
     expect(block).toMatch(/importantForAccessibility="no-hide-descendants"/);
     expect(block).toMatch(/focusable=\{false\}/);
+    // react-native-web's Pressable sets tabIndex 0 unless told otherwise, and focusable does not override it on web.
+    expect(block).toMatch(/tabIndex=\{-1\}/);
     expect(block).not.toMatch(/accessibilityLabel|accessibilityRole|role=/);
   });
 
@@ -75,6 +81,8 @@ describe('BL-417: pausing moves nothing (source)', () => {
     const slot = listen.slice(listen.indexOf('{room.clock ? ('), listen.indexOf('testID="listen.lockNote"'));
     expect(slot).toMatch(/style=\{\{ opacity: room\.lockNote \? 1 : 0 \}\}/);
     expect(slot).toMatch(/accessibilityElementsHidden=\{!room\.lockNote\}/);
+    expect(slot).toMatch(/aria-hidden=\{!room\.lockNote\}/);
+    expect(slot).toMatch(/importantForAccessibility=\{room\.lockNote \? 'auto' : 'no-hide-descendants'\}/);
     expect(slot).toMatch(/testID="listen\.lockSlot"/);
     expect(listen).not.toMatch(/\{room\.lockNote \? \(\s*<Text/);
   });
@@ -83,6 +91,8 @@ describe('BL-417: pausing moves nothing (source)', () => {
     const slot = listen.slice(listen.indexOf('testID="listen.hintSlot"') - 500, listen.indexOf('t.listeningHint'));
     expect(slot).toMatch(/style=\{\{ opacity: room\.line === 'listening' \? 1 : 0 \}\}/);
     expect(slot).toMatch(/accessibilityElementsHidden=\{room\.line !== 'listening'\}/);
+    expect(slot).toMatch(/aria-hidden=\{room\.line !== 'listening'\}/);
+    expect(slot).toMatch(/importantForAccessibility=\{room\.line === 'listening' \? 'auto' : 'no-hide-descendants'\}/);
     expect(slot).toMatch(/\{room\.clock && \(\s*<Text variant="footnote" className="text-center">/);
     expect(listen).not.toMatch(/\{room\.line === 'listening' && \(/);
   });
@@ -134,5 +144,15 @@ describe('BL-417: the clock does not change width each second (already built; pi
   it('the seconds are always two digits, so within a minute the string keeps its length', () => {
     const lengths = new Set(Array.from({ length: 60 }, (_, s) => elapsedClock(5 * 60_000 + s * 1000).length));
     expect(lengths).toEqual(new Set([4]));
+  });
+});
+
+describe('BL-417: a double tap on the start circle never pauses the take it began', () => {
+  it('a disc tap counts only after DISC_ARM_MS', () => {
+    expect(DISC_ARM_MS).toBe(600);
+    expect(discTapCounts(10_000, 10_000)).toBe(false);
+    expect(discTapCounts(10_000, 10_000 + DISC_ARM_MS - 1)).toBe(false);
+    expect(discTapCounts(10_000, 10_000 + DISC_ARM_MS)).toBe(true);
+    expect(discTapCounts(10_000, 60_000)).toBe(true);
   });
 });

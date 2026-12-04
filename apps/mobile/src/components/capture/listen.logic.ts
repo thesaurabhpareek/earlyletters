@@ -267,6 +267,15 @@ export function discPauses(phase: RoomPhase): boolean {
 }
 
 /**
+ * The disc takes over from the start control in the same place, so a quick second tap on the start circle would pause
+ * the take it just began. A tap on the disc counts only once it has been showing for DISC_ARM_MS (BL-417).
+ */
+export const DISC_ARM_MS = 600;
+export function discTapCounts(shownAt: number, now: number): boolean {
+  return now - shownAt >= DISC_ARM_MS;
+}
+
+/**
  * Every accessibility label the room exposes while a take can be live (07 quality bar: no Listen element changes its
  * label while a take is live; F04-REQ-041). VoiceOver re-reads a focused element whose label changes, so while the
  * recorder captures each label keeps the value it had when capture began (or, for an element that appeared during the
