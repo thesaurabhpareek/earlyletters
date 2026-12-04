@@ -18,22 +18,25 @@
  *
  * [BL-2385] What the canary also covers, and what it cannot see:
  * - A log readRoom defers is still seen: the hooks stay on through a microtask and a setImmediate turn (so
- *   queueMicrotask, process.nextTick, a resolved promise and process.emitWarning are caught), and they and the clock
- *   come off in a finally, so a failing read cannot leave them on for the next test. A log deferred further (a timer
- *   with a delay, a callback from native code) is outside it.
+ *   queueMicrotask, process.nextTick, a promise chain and process.emitWarning are caught), and they and the clock
+ *   come off in a finally, so a failing read cannot leave them on for the next test. A log deferred to a timer
+ *   (setTimeout or setInterval, at any delay, 0 included) or to a callback from native code is outside it: a timer
+ *   may fire after the setImmediate turn, so this test does not claim it.
  * - Each stream hook proves itself: a name written to stdout alone and to stderr alone is found.
  * - A module that keeps its own handle on console (`const say = console.log`, `const { log } = console`,
  *   `console.log.bind(console)`) would log past the hooks, because the hooks replace console's properties and not a
- *   copy taken when the module loaded. That is pinned statically: outside tests, the app names console only to call
- *   a method on it. Access through a computed name (`globalThis[key]`) cannot be read and is a known limit.
+ *   copy taken when the module loaded. That is pinned statically: outside tests, the app and the shared packages
+ *   name console only to call a method on it, read with the TypeScript parser (so a "//" inside a string or a URL
+ *   cannot hide a handle). Access through a computed name (`globalThis[key]`) cannot be read and is a known limit.
  * - The words check looks for runs of 16 characters or more. A shorter run is not a leak by this test, on purpose:
  *   15 characters or fewer of a letter ("on the window", "every time") are ordinary phrases the app's own copy and
  *   labels can hold, so a shorter floor would fail on text that is not a letter. The child's name, however short,
  *   is matched by the name rule above.
  */
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { inspect } from 'node:util';
+import ts from 'typescript';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 vi.mock('expo-crypto', () => ({ getRandomBytes: (n: number) => new Uint8Array(n).fill(7) }));
@@ -101,6 +104,7 @@ async function captured<T>(sinks: LogSinks, read: () => T): Promise<T> {
   sinks.install();
   try {
     const out = read();
+    // The microtask first, named for itself; the setImmediate turn after it also drains every microtask and tick.
     await Promise.resolve();
     await new Promise<void>((done) => setImmediate(done));
     return out;
@@ -271,42 +275,78 @@ describe('[BL-2378] readRoom logs no child name and no letter words (unit-level 
   });
 });
 
-/** Every app source file outside tests, as text. */
-const MOBILE_SRC = resolve(__dirname, '..', 'src');
-function appSources(dir = MOBILE_SRC): { file: string; code: string }[] {
+/** Every source file outside tests in the app and in the shared packages it imports, as text. */
+const ROOT = resolve(__dirname, '..', '..', '..');
+const SCANNED = [join(ROOT, 'apps', 'mobile', 'src'), ...readdirSync(join(ROOT, 'packages')).map((p) => join(ROOT, 'packages', p, 'src'))];
+function sourcesIn(dir: string): { file: string; code: string }[] {
+  if (!existsSync(dir)) return [];
   return readdirSync(dir, { withFileTypes: true }).flatMap((d) => {
     const path = join(dir, d.name);
-    if (d.isDirectory()) return appSources(path);
-    if (!/\.(ts|tsx)$/.test(d.name) || /\.test\.(ts|tsx)$/.test(d.name)) return [];
-    return [{ file: relative(MOBILE_SRC, path), code: readFileSync(path, 'utf8') }];
+    if (d.isDirectory()) return d.name === 'node_modules' ? [] : sourcesIn(path);
+    if (!/\.(ts|tsx)$/.test(d.name) || /\.(test|spec)\.(ts|tsx)$/.test(d.name) || d.name.endsWith('.d.ts')) return [];
+    return [{ file: relative(ROOT, path), code: readFileSync(path, 'utf8') }];
   });
 }
-/** Each mention of console, outside comments, that is not a direct call of one of its methods, as file:line. */
+const GLOBALS = new Set(['globalThis', 'global', 'window', 'self']);
+/** A key of our own named console (`{ console: [] }`, `x.console` on a non-global object) is not the global console. */
+const isKey = (n: ts.Identifier) => {
+  const p = n.parent;
+  if (ts.isPropertyAccessExpression(p) && p.name === n) return !(ts.isIdentifier(p.expression) && GLOBALS.has(p.expression.text));
+  return (ts.isPropertyAssignment(p) || ts.isPropertyDeclaration(p) || ts.isPropertySignature(p) || ts.isMethodDeclaration(p) || ts.isEnumMember(p)) && p.name === n;
+};
+const isConsoleName = (n: ts.Node) =>
+  (ts.isIdentifier(n) && n.text === 'console' && !isKey(n)) ||
+  ((ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n)) && n.text === 'console' && ts.isElementAccessExpression(n.parent) && n.parent.argumentExpression === n);
+/**
+ * Each mention of console that is not a direct call of one of its methods, as file:line. The file is parsed with
+ * TypeScript, so comments, strings, templates and regexes are read as what they are: `console.log(x)`,
+ * `console?.warn(x)` and `globalThis.console.error(x)` are calls; any other mention (a copy, a destructure, a bind,
+ * `typeof console`, `console['log']`, `globalThis['console']`) is a handle.
+ */
 function consoleHandles(sources: readonly { file: string; code: string }[]): string[] {
-  return sources.flatMap(({ file, code: text }) => {
-    // Comments become spaces, so line numbers hold; a `//` after a colon (a URL) is not taken for a comment.
-    const code = text.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, ' ')).replace(/(^|[^:])\/\/.*$/gm, '$1');
-    return [...code.matchAll(/\bconsole\b/g)]
-      .filter((m) => !/^\s*\??\.\s*[A-Za-z_$][\w$]*\s*\(/.test(code.slice(m.index + 'console'.length)))
-      .map((m) => `${file}:${code.slice(0, m.index).split('\n').length}`);
+  return sources.flatMap(({ file, code }) => {
+    const sf = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true, file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+    const found: string[] = [];
+    const visit = (n: ts.Node) => {
+      if (isConsoleName(n)) {
+        // `console.x` or `<obj>.console.x`, and that member is what a call calls.
+        const member = ts.isPropertyAccessExpression(n.parent) && n.parent.expression === n ? n.parent : ts.isPropertyAccessExpression(n.parent) && n.parent.name === n && ts.isPropertyAccessExpression(n.parent.parent) && n.parent.parent.expression === n.parent ? n.parent.parent : undefined;
+        const called = member !== undefined && ts.isCallExpression(member.parent) && member.parent.expression === member;
+        if (!called) found.push(`${file}:${sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1}`);
+      }
+      ts.forEachChild(n, visit);
+    };
+    visit(sf);
+    return found;
   });
 }
 
-describe('[BL-2385] no app module keeps its own handle on console, so the canary hooks reach every log', () => {
-  it('[BL-2385] the scan finds a handle taken at load, by destructuring, by bind or by name', () => {
+describe('[BL-2385] no module keeps its own handle on console, so the canary hooks reach every log', () => {
+  it('[BL-2385] the scan finds a handle taken at load, by destructuring, by bind or by name, wherever it sits', () => {
     const planted = [
       'const say = console.log;',
       'const { log } = console;',
       'export const warn = console.warn.bind(console);',
       "const c = globalThis['console'];",
+      'const t = typeof console;',
+      'const g = globalThis.console;',
+      'const o = { console };',
+      // What a comment-stripping pattern would hide: a "//" or "/*" inside a string, a URL, a template or a regex.
+      "const sep = ' // '; const say = console.log;",
+      "const u = 'file:///tmp'; const say = console.log;",
+      "const a = '/*'; const say = console.log; const b = '*/';",
+      'const re = /\\/\\//; const say = console.log;',
+      'const t = `${1} // ${2}`; const say = console.info;',
     ].map((code, i) => ({ file: `planted${i}.ts`, code }));
-    expect(consoleHandles(planted)).toEqual(['planted0.ts:1', 'planted1.ts:1', 'planted2.ts:1', 'planted2.ts:1', 'planted3.ts:1']);
-    expect(consoleHandles([{ file: 'calls.ts', code: "console.error('x');\nconsole?.warn(y);\n// const say = console.log" }])).toEqual([]);
+    expect(consoleHandles(planted)).toEqual(['planted0.ts:1', 'planted1.ts:1', 'planted2.ts:1', 'planted2.ts:1', ...[3, 4, 5, 6, 7, 8, 9, 10, 11].map((i) => `planted${i}.ts:1`)]);
+    const calls = "console.error('x');\nconsole?.warn(y);\nglobalThis.console.info(z);\n// const say = console.log\n/* const { log } = console */\nconst s = 'console.log';\nconst o = { console: [] as never[] };\nconst n = o.console;";
+    expect(consoleHandles([{ file: 'calls.ts', code: calls }])).toEqual([]);
   });
 
-  it('[BL-2385] outside tests, the app names console only to call a method on it', () => {
-    const sources = appSources();
-    expect(sources.some((s) => s.file === join('lib', 'tonight', 'room.ts'))).toBe(true);
+  it('[BL-2385] outside tests, the app and the shared packages name console only to call a method on it', () => {
+    const sources = SCANNED.flatMap((dir) => sourcesIn(dir));
+    expect(sources.some((s) => s.file === join('apps', 'mobile', 'src', 'lib', 'tonight', 'room.ts'))).toBe(true);
+    expect(sources.some((s) => s.file.startsWith(join('packages', 'core', 'src')))).toBe(true);
     expect(consoleHandles(sources)).toEqual([]);
   });
 });
