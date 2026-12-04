@@ -95,9 +95,9 @@ export function parseBacklog(text) {
       // A next line that is not blank and starts no new block that can interrupt a paragraph (a
       // non-empty bullet item, an item numbered 1, a heading of one to six "#", a quote) continues the Status line's list
       // item, so a reader sees "Depends on:" and "BL-101." on separate lines as one field the
-      // parser never reads. develop has no such line; the row is held (statusHidden).
+      // parser never reads. develop has no such line; the row is held (statusWraps).
       const next = lines[i + 1] ?? "";
-      if (next.trim() && !/^ {0,3}(?:[-*+][ \t]+\S|1[.)][ \t]+\S|#{1,6}(?:[ \t]|$)|>)/.test(next)) cur.statusHidden = true;
+      if (next.trim() && !/^ {0,3}(?:[-*+][ \t]+\S|1[.)][ \t]+\S|#{1,6}(?:[ \t]|$)|>)/.test(next)) cur.statusWraps = true;
     } else if (cur) {
       // A line a reader takes for a field the parser does not read (BL-2371).
       const seen = readerLabel(line);
@@ -178,10 +178,12 @@ function parseStatusLine(task, line) {
   // The line as a reader sees it: "St<x>atus:" or "St**atus**:" later on the line is a second
   // Status to a reader, and "Mo<x>de: human" a Mode (BL-2371).
   const seen = rendered(plain);
+  const kept = /[<>~\]]/.test(plain) ? rendered(plain, true) : seen;
   task.statusHidden =
     (status !== undefined && status[2] !== firstLabel) ||
     countOf(plain, /status:/gi) > 1 ||
     countOf(seen, /status:/gi) > 1 ||
+    countOf(kept, /status:/gi) > 1 ||
     /[\r\u2028\u2029]/.test(plain) ||
     INVISIBLE.test(plain.slice(fields));
   task.statusInvisible = INVISIBLE.test(plain);
@@ -207,7 +209,7 @@ function parseStatusLine(task, line) {
   // `heldBy` records which of these held the row back, so check.mjs can say why.
   task.heldBy = [];
   // The same scan runs on the line as rendered, so "Mo<x>de: human" or "Mo**de**: human" holds it.
-  for (const text of [plain, seen]) {
+  for (const text of [plain, seen, kept]) {
     if (task.mode !== "agent") break;
     for (const m of text.matchAll(/mode[ \t]*:[ \t]*([a-z]*)/gi)) {
       if (m[1].toLowerCase() !== "agent") {
@@ -389,6 +391,7 @@ function opensBlock(text) {
 }
 
 // HTML reads any number of leading zeros ("&#00000083;" is "S").
+const NOTHING_TO_RENDER = /^[\x20-\x25\x27-\x29\x2b-\x3b\x3d\x3f-\x5b\x5e\x61-\x7d]*$/;
 const ENTITY = /&#0*(\d{1,7});?|&#x0*([0-9a-f]{1,6});?|&([a-z][a-z0-9]{1,31});/gi;
 const NAMED = { colon: ":", amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
 // HTML comments (closed or running to the end of the line) and tags of any length.
@@ -402,19 +405,21 @@ const MARKUP = /<!--.*?-->|<!--.*$|<[^<>]*>/g;
  * markers dropped, characters that do not show removed and controls turned into spaces. Each
  * step is one linear pass.
  */
-function rendered(line) {
-  return line
+function rendered(line, keep = false) {
+  // Most lines hold no markup, escape, entity or control: they read as written.
+  if (NOTHING_TO_RENDER.test(line)) return line;
+  const decoded = line
     .replace(/\\([!-/:-@[-`{-~])/g, "$1")
     .replace(ENTITY, (m, dec, hex, name) => {
       if (name) return NAMED[name.toLowerCase()] ?? " ";
       const cp = Number.parseInt(dec ?? hex, dec ? 10 : 16);
       return cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : "\ufffd";
-    })
-    .replace(MARKUP, "")
-    .replace(/\]\([^()]*\)/g, "")
-    .replace(/~~[^~]*~~|~[^~]+~/g, "")
-    .replace(/[*_~`]|[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, "")
-    .replace(/\p{Cc}/gu, " ");
+    });
+  // With `keep`, only the markers go and the text between them stays: GFM strikes "~ x ~" or
+  // "~~~x~~~" through only in some forms, and "< human >" is plain text, so a reader may still
+  // see what the first reading drops. Callers read both and hold on either (BL-2371).
+  const dropped = keep ? decoded.replace(/[<>]/g, " ") : decoded.replace(MARKUP, "").replace(/\]\([^()]*\)/g, "").replace(/~~[^~]*~~|~[^~]+~/g, "");
+  return dropped.replace(/[*_~`]|[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, "").replace(/\p{Cc}/gu, " ");
 }
 
 /**
@@ -429,7 +434,16 @@ function rendered(line) {
  * (looksLike: "St<U+0430>tus", "M0de") gives word "lookalike". Anything else gives {}.
  */
 function readerLabel(line) {
-  const seen = rendered(line);
+  // Read with markup dropped and with only its markers dropped; either reading can hold the row.
+  // The two differ only where the line has "<", ">", "~" or a link.
+  const a = labelIn(rendered(line));
+  const b = /[<>~\]]/.test(line) ? labelIn(rendered(line, true)) : a;
+  for (const w of ["status", "lookalike"]) if (a.word === w || b.word === w) return { word: w };
+  const modes = [a, b].filter((x) => x.word === "mode");
+  return modes.find((x) => x.value !== "agent") ?? modes[0] ?? {};
+}
+
+function labelIn(seen) {
   const rest = seen.slice(firstWordAt(seen));
   const word = rest.match(/^(status|mode)(?![a-z0-9])/i)?.[1].toLowerCase();
   if (word === "status") return { word };
@@ -461,6 +475,9 @@ const CONFUSABLE = {
  * "M0de" and "St\u00e4tus" are; "Stores", "Caf\u00e9" and "2026" are not.
  */
 function looksLike(word) {
+  // "status" and "mode" are 6 and 4 characters: a shorter word in plain ASCII cannot match (one
+  // outside ASCII may fold into more characters, so it goes through).
+  if (word.length < 4 && /^[\x00-\x7f]*$/.test(word)) return false;
   const w = [...word.normalize("NFKD").replace(/\p{M}/gu, "").replace(/\(\)|\[\]|\{\}/g, "o")]
     .map((c) => CONFUSABLE[c] ?? c)
     .join("")
@@ -591,6 +608,7 @@ export function eligibility(task, byId) {
 export function unreadable(task) {
   if (task.statusLines > 1) return `${task.statusLines} Status lines`;
   if (task.statusHidden) return "Status line hides or moves a field";
+  if (task.statusWraps) return "Status line runs onto the next line";
   if (task.statusInvisible) return "Status has an invisible character";
   if (task.statusLookalikes) return "a line reads as a Status or Mode line but is not one";
   if (task.statusText !== undefined && statusValue(task.statusText)?.split(" ")[0] !== task.status) {

@@ -1514,13 +1514,29 @@ test("BL-2371: a line a reader takes for a Status or Mode line but the parser ig
     const m = new Map(parseBacklog(text).map((t) => [t.id, t]));
     const r = eligibility(m.get(id), m);
     assert.equal(r.ok, false, lines.join(" / "));
-    assert.match(r.reason, lines.length > 1 ? /hides or moves a field/ : /BL-200/, lines.join(" / "));
+    assert.match(r.reason, lines.length > 1 ? /runs onto the next line/ : /BL-200/, lines.join(" / "));
     if (lines.length > 1) assert.equal(statusErrors(checkWithBacklog(text)).filter((x) => x.startsWith(`backlog ${id} `)).length, 1);
   }
   // A new item, an item numbered 1, a heading, a quote or a blank line does not continue it.
   const after = ["## M1", "#### BL-349 A row", real, "* Note: x", "1. Step", "> quoted", "### Notes", "", "  more text", ""].join("\n");
   const afm = new Map(parseBacklog(after).map((t) => [t.id, t]));
   assert.deepEqual(eligibility(afm.get("BL-349"), afm), { ok: true });
+  // Text between "<" and ">" or between tildes may still show (GFM strikes only some tilde runs,
+  // and "< human >" is plain text), so a line is also read with only the markers dropped.
+  for (const [i, [other, why]] of [
+    ["- Mode: agent < human only >", /mode/],
+    ["- Mode: agent ~ then human: the founder signs off first ~", /mode/],
+    ["- Mode: agent ~~ human only ~~", /mode/],
+    ["- ~ Status: blocked (BL-200), about ~2 days", /reads as a Status or Mode line/],
+    ["- ~ Mode: human (the founder records it; ~5 min).", /mode/],
+  ].entries()) {
+    const id = `BL-${340 + i}`;
+    const text = ["## M1", `#### ${id} A row`, real, other, ""].join("\n");
+    const m = new Map(parseBacklog(text).map((t) => [t.id, t]));
+    const r = eligibility(m.get(id), m);
+    assert.equal(r.ok, false, other);
+    assert.match(r.reason, why, other);
+  }
   // An entity with leading zeros reads as its letter, as a browser shows it.
   const zeros = ["## M1", "#### BL-359 A row", real, "- &#00000083;tatus: blocked", ""].join("\n");
   const zm = new Map(parseBacklog(zeros).map((t) => [t.id, t]));

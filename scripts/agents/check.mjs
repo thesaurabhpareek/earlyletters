@@ -76,6 +76,12 @@ export function checkStatuses(tasks, baseline = STATUS_BASELINE) {
       errors.push(clip(`${where}: the Status line has a second "Status:", or a control, format, invisible or line separator character (such as CR, NEL, U+2028, a zero-width space or a bidi mark) that can hide or move a field; write one plain Status line`));
       continue;
     }
+    // A next line that continues the Status line's list item reads to a person as part of it, but
+    // the dispatcher reads one line (BL-2371).
+    if (t.statusWraps) {
+      errors.push(clip(`${where}: the Status line runs onto the next line, which a reader sees as part of it but the dispatcher does not read; keep the Status line on one line and start the next line with "- " or leave a blank line`));
+      continue;
+    }
     // A character a reader cannot see anywhere on the line ("ready (Mo<U+200B>de: human)") reads to
     // a person as something the dispatcher does not, and the dispatcher holds the row (lib.mjs
     // unreadable), so it fails for every row, baselined or not, with the text shown escaped.
