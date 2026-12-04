@@ -91,6 +91,7 @@ import { useSpeechDownload } from '@/lib/transcription-queue/use-words';
 import { photos } from '@/lib/photos/copy';
 import { haptic } from '@/lib/haptics';
 import { useMotion, useReducedMotion } from '@/lib/motion';
+import { EV } from '@scribe/analytics';
 import { track, trackCaptureDiscarded } from '@/lib/analytics/track';
 import { freeBytesFrom } from '@/lib/capture/free-space';
 import { deleteIfPresent, letItGo } from '@/lib/capture/let-it-go.logic';
@@ -180,7 +181,7 @@ export default function Listen() {
   useEffect(() => {
     if (isMicProblem(phase)) {
       const code = MIC_ERROR_CODE[phase];
-      if (code) track('system:error_view', { code });
+      if (code) track(EV.errorShown, { code });
     }
   }, [phase]);
 

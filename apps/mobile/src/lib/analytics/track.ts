@@ -5,8 +5,9 @@
  *   import { trackLetterSaved } from '@/lib/analytics/track';
  *   trackLetterSaved({ mode: 'spoken', inBook: false, childIndex: 0, ... });
  *
- * Events whose properties are plain enums use `track` directly:
- *   track('system:error_view', { code: 'save_failed' });
+ * Events whose properties are plain enums use `track` directly, naming the
+ * event by its registry constant, never a string (BL-1261):
+ *   track(EV.errorShown, { code: 'save_failed' });
  *
  * Every helper is a no-op until the person says yes. Where each one is called
  * from is listed in docs/analytics/TRACKING_PLAN.md section 9 ("To wire").

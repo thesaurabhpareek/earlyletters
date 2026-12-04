@@ -11,6 +11,7 @@
 import { useSyncExternalStore } from 'react';
 import { Platform } from 'react-native';
 import { APP_ENV } from '@/lib/build-env';
+import { EV } from '@scribe/analytics';
 import { track } from '@/lib/analytics/track';
 import {
   createFaultLog,
@@ -42,7 +43,7 @@ export function startGlobalErrorHandlers(): void {
     onFatal: (rec) => {
       faults.set(rec);
       try {
-        track('system:error_view', { code: 'generic' });
+        track(EV.errorShown, { code: 'generic' });
       } catch {
         // Analytics never becomes the next fault.
       }
