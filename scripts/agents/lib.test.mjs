@@ -937,11 +937,11 @@ test("Status line hardening: a Mode, Owner or Depends on inside the Status never
   assert.equal(ok("BL-103"), false, "a row runs only if every Mode field says agent");
   assert.deepEqual(byId.get("BL-104").dependsOn, ["BL-200", "BL-100"]);
   assert.match(eligibility(byId.get("BL-104"), byId).reason, /depends on BL-200, BL-100/);
-  assert.deepEqual(byId.get("BL-105").owners, ["qa"]);
+  assert.deepEqual(byId.get("BL-105").owners, [], "an Owner inside the Status routes the row to no agent");
   assert.deepEqual(byId.get("BL-106").dependsOn, ["BL-100"]);
   assert.equal(ok("BL-106"), false, "the field counts without a period after it");
-  assert.equal(byId.get("BL-107").mode, "agent");
-  assert.equal(ok("BL-107"), true, "the Mode field decides");
+  assert.equal(byId.get("BL-107").mode, "human");
+  assert.equal(ok("BL-107"), false, "a human Mode anywhere on the line holds the row back");
   assert.equal(ok("BL-108"), false);
   assert.equal(byId.get("BL-109").mode, undefined, "a field starts after a period and whitespace");
   assert.equal(byId.get("BL-110").mode, undefined, "a Mode inside another field is not a Mode field");
@@ -1002,14 +1002,60 @@ test("Status line hardening: a line end or a second Status line cannot hide the 
   assert.equal(eligibility(byId.get("BL-1303"), byId).ok, false);
   const errs = statusErrors(checkWithBacklog(rows.join("\n")));
   assert.equal(errs.length, 3, errs.join("\n"));
-  assert.match(errs[0], /^backlog BL-1300 .*line break character/);
-  assert.match(errs[1], /^backlog BL-1301 .*line break character/);
+  assert.match(errs[0], /^backlog BL-1300 .*a second "Status:", or a control, format or line separator character/);
+  assert.match(errs[1], /^backlog BL-1301 .*a second "Status:", or a control, format or line separator character/);
   assert.match(errs[2], /^backlog BL-1302 .*has 2 Status lines, and the dispatcher reads only the last; keep one$/);
   // A baseline does not soften these either.
   const res = checkWithBacklog(["## M1", "#### BL-348 Baselined\n- Status: ready \u2028. Mode: human. Owner: qa. Status: ready. Mode: agent.\n"].join("\n"));
   assert.equal(statusErrors(res).length, 1, statusErrors(res).join("\n"));
-  // A CRLF line ending alone is not a hidden line end.
-  assert.deepEqual(statusErrors(checkWithBacklog(["## M1", "#### BL-1305 CRLF\r", "- Status: ready. Mode: agent. Owner: qa. Size: S.\r", ""].join("\n"))), []);
+  // A CRLF line ending alone is not a hidden line end. The heading ends in LF so the row parses.
+  const crlf = ["## M1", "#### BL-1305 CRLF", "- Status: ready. Mode: agent. Owner: qa. Size: S.\r", ""].join("\n");
+  const crlfTask = parseBacklog(crlf).find((t) => t.id === "BL-1305");
+  assert.equal(crlfTask?.statusHidden, false);
+  assert.equal(crlfTask.mode, "agent");
+  assert.deepEqual(statusErrors(checkWithBacklog(crlf)), []);
+});
+
+test("Status line hardening: an invisible character, a stray label or a second Status cannot make a row run", () => {
+  const line = (id, rest) => `#### ${id} Asha's row\n- Status: ${rest}\n`;
+  const rows = [
+    "## M1",
+    line("BL-1310", "ready. Size: S.\u200b Mode: human. Mode: agent. Owner: qa."),
+    line("BL-1311", "ready. Size: S.\u0085mode: manual. Mode: agent. Owner: qa."),
+    line("BL-1312", "ready. Size: S.Mode: human. Mode: agent. Owner: qa."),
+    line("BL-1313", "ready. Owner: qa (Mode: human). Mode: agent. Size: S."),
+    line("BL-1314", "ready (Owner: founder). Owner: qa. Mode: agent. Size: S."),
+    line("BL-1315", "ready. Mode: agent. Owner: qa. Size: S. Status: blocked (BL-500)."),
+    line("BL-1316", "ready. Mode: agent.\u2028 Owner: qa. Size: S."),
+    line("BL-1317", "ready. Mode: agent. Size: S.\u2060 Owner: evil. Owner: qa."),
+    line("BL-1318", "ready. Size: S, mode: human. Mode: agent. Owner: qa."),
+    row("BL-1319", "ready"),
+  ];
+  const tasks = parseBacklog(rows.join("\n"));
+  const byId = new Map(tasks.map((t) => [t.id, t]));
+  for (const [id, mode] of [["BL-1310", "human"], ["BL-1311", "manual"], ["BL-1312", "human"], ["BL-1313", "human"], ["BL-1318", "human"]]) {
+    assert.equal(byId.get(id).mode, mode, id);
+    assert.equal(eligibility(byId.get(id), byId).ok, false, id);
+  }
+  assert.deepEqual(byId.get("BL-1314").owners, []);
+  assert.equal(byId.get("BL-1319").mode, "agent");
+  assert.deepEqual(byId.get("BL-1319").owners, ["qa"]);
+  assert.equal(eligibility(byId.get("BL-1319"), byId).ok, true);
+  const errs = statusErrors(checkWithBacklog(rows.join("\n")));
+  assert.deepEqual(
+    errs.map((e) => e.match(/^backlog (BL-\d+)/)[1]),
+    ["BL-1310", "BL-1311", "BL-1315", "BL-1316", "BL-1317"],
+    errs.join("\n"),
+  );
+  for (const e of errs) assert.match(e, /a second "Status:", or a control, format or line separator character/);
+});
+
+test("Status line hardening: an error message is capped at 500 characters", () => {
+  const res = checkWithBacklog(["## M1", row("BL-1320", `blocked ${"x".repeat(3000)}`)].join("\n"));
+  const errs = statusErrors(res);
+  assert.equal(errs.length, 1, errs.join("\n"));
+  assert.match(errs[0], /^backlog BL-1320 .*names no blocker/);
+  assert.ok(errs[0].length <= 500, `${errs[0].length}`);
 });
 
 test("Status line hardening: a backlog heading with a long run of whitespace parses in linear time", { timeout: 30000 }, () => {

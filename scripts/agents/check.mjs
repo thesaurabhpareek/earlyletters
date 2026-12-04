@@ -62,7 +62,7 @@ export function checkStatuses(tasks, baseline = STATUS_BASELINE) {
       continue;
     }
     if (t.statusHidden) {
-      errors.push(clip(`${where}: the Status line has a line break character (CR, U+2028 or U+2029) or a second "Status:" the dispatcher reads instead of the first; write one plain Status line`));
+      errors.push(clip(`${where}: the Status line has a second "Status:", or a control, format or line separator character (such as CR, NEL, U+2028, a zero-width space or a bidi mark) that can hide or move a field; write one plain Status line`));
       continue;
     }
     // "blocked" with no "(...)" has no blockers, so the dispatcher runs it at once, whatever the
