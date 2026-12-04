@@ -95,13 +95,18 @@ await sys(`insert into escrow_rotation_notices (profile_id, to_version) values (
 const PERSONAS = ['parent', 'coparent', 'contributor', 'outsider', 'anonymous', 'anon'];
 const UID = { parent: A, coparent: B, contributor: N, outsider: C, anonymous: W };
 
-async function attempt(persona, sql, params) {
+// fresh: the persona signed in within the last 10 minutes, in a live session (amr and session_id in the claims, and an
+// auth.sessions row that rolls back with the cell), which request_account_deletion needs since 20261204190000 (BL-362).
+async function attempt(persona, sql, params, fresh = false) {
   await db.exec('begin');
   try {
     if (persona === 'anon') {
       await db.exec(`select set_config('request.jwt.claim.sub', '', true), set_config('request.jwt.claims', '', true); set local role anon;`);
     } else {
-      const claims = JSON.stringify({ sub: UID[persona], role: 'authenticated', is_anonymous: persona === 'anonymous' });
+      const session = fresh ? uuid7() : null;
+      if (session) await db.query(`insert into auth.sessions (id, user_id) values ($1, $2)`, [session, UID[persona]]);
+      const claims = JSON.stringify({ sub: UID[persona], role: 'authenticated', is_anonymous: persona === 'anonymous',
+        ...(session ? { session_id: session, amr: [{ method: 'otp', timestamp: Math.floor(Date.now() / 1000) }] } : {}) });
       await db.query(`select set_config('request.jwt.claim.sub', $1, true), set_config('request.jwt.claims', $2, true)`, [UID[persona], claims]);
       await db.exec('set local role authenticated');
     }
@@ -273,6 +278,8 @@ const RPCS = [
   ['request_book_deletion', `select public.request_book_deletion('${CHILD}', 'ios')`,    ['ok', 'ok', 'SCDEL', 'SCDEL', 'SCANO', '42501']],
   ['cancel_book_deletion', `select public.cancel_book_deletion('${CHILD}')`,             ['ok', 'ok', 'SCDEL', 'SCDEL', 'SCANO', '42501']],
   ['request_account_deletion', `select * from public.request_account_deletion('ios')`,   ['ok', 'ok', 'ok', 'ok', 'SCANO', '42501']],
+  // BL-362: the cell above signs in fresh (STEP_UP below); a session with no sign-in in the last 10 minutes is refused.
+  ['request_account_deletion (stale session)', `select * from public.request_account_deletion('ios')`, ['SCSTP', 'SCSTP', 'SCSTP', 'SCSTP', 'SCANO', '42501']],
   ['cancel_account_deletion', `select public.cancel_account_deletion()`,                 ['ok', 'ok', 'ok', 'ok', 'SCANO', '42501']],
   ['record_policy_act', `select public.record_policy_act('privacy', '1.0.0', 'acknowledge', 'signin_sheet', 'auth.sheet', '1', 'ios')`, ['ok', 'ok', 'ok', 'ok', 'SCANO', '42501']],
   ['policy_actions_needed', `select * from public.policy_actions_needed()`,              ['ok', 'ok', 'ok', 'ok', 'SCANO', '42501']],
@@ -384,8 +391,8 @@ let cells = 0;
 const run = async (label, sqlFor, expect) => {
   for (let i = 0; i < PERSONAS.length; i++) {
     const p = PERSONAS[i];
-    const [sql, params] = sqlFor(p);
-    const got = await attempt(p, sql, params);
+    const [sql, params, fresh] = sqlFor(p);
+    const got = await attempt(p, sql, params, fresh);
     cells++;
     check(`${label} | ${p}: expected ${fmt(expect[i])}`, fmt(got) === fmt(expect[i]) || console.log(`      got ${fmt(got)}`));
   }
@@ -400,7 +407,8 @@ for (const [name, sql, expect] of WRITES) {
   };
   await run(`write ${name}`, sqlFor, expect);
 }
-for (const [name, sql, expect] of RPCS) await run(`rpc ${name}`, () => [sql, []], expect);
+const STEP_UP = new Set(['request_account_deletion']); // RPCs whose row is run as a fresh sign-in (BL-362)
+for (const [name, sql, expect] of RPCS) await run(`rpc ${name}`, () => [sql, [], STEP_UP.has(name)], expect);
 for (const [name, [sql, expect]] of Object.entries(HELPERS)) {
   for (let i = 0; i < PERSONAS.length; i++) {
     const p = PERSONAS[i];
