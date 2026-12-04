@@ -20,7 +20,7 @@ export type RuleId = 'V1' | 'V2' | 'V3' | 'V4' | 'V5' | 'V6' | 'V7' | 'V8' | 'V9
 export type CheckId =
   | 'V1.grammar' | 'V1.generated'
   | 'V2.verb' | 'V2.pairing'
-  | 'V3.call_site' | 'V3.pattern_key'
+  | 'V3.call_site' | 'V3.side' | 'V3.bind' | 'V3.indirect_call' | 'V3.alias' | 'V3.pattern_key'
   | 'V4.id_registered' | 'V4.id_shape' | 'V4.id_ends_in_verb' | 'V4.screen_suffix'
   | 'V5.row' | 'V5.decision' | 'V5.standard_fields' | 'V5.standard_values' | 'V5.area_is_category'
   | 'V6.prop_name' | 'V6.prop_shape' | 'V6.prop_count' | 'V6.date_suffix' | 'V6.bool_prefix'
@@ -208,30 +208,151 @@ export function ruleV2(input: RegistryInput): RuleFailure[] {
   return out;
 }
 
-/**
- * The first argument of every `track(` call, comments removed: a bare `track(`, and any member call `<expr>.track(`,
- * `<expr>?.track(` or `<expr>!.track(`, each also as an optional call `.track?.(`, whatever the receiver (`analytics`, `a`, `this.analytics`, `get().track(`). The one way out is a receiver
- * named in `otherReceivers` (an object whose own `track` method is not analytics, such as `finalizing` in recorder.ts),
- * so nothing is skipped by default.
- *
- * What it still cannot see: a function renamed on import or by destructuring (`import { track as send }`,
- * `const { track: t } = a`), a bracket call (`a['track'](`), `track.call(` or `track.apply(`, a comment opener inside a string,
- * a call with an explicit type argument (`track<T>(`), and a name argument holding a comma or a closing parenthesis
- * before the name ends. It is the standard's backstop; the
- * typed `track` and the runtime checks V11 to V13 stand in front of it.
- */
-export function trackCallArgs(text: string, otherReceivers: readonly string[] = []): string[] {
-  const code = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
-  // No lookbehind: the barrel ships in the app bundle, so every pattern here stays within what any JS engine parses.
-  // Three ways in: a member call on a plain name (group 1 is that name), a member call on `)` or `]`, or a bare call.
-  // A receiver may carry a non-null assertion (`a!.track(`), and the call may be optional (`track?.(`).
-  const re = /(?:([\w$]+)\s*!?\s*\??\.\s*|[)\]]\s*!?\s*\??\.\s*|(?:^|[^.\w$]))track\s*(?:\?\.)?\s*\(\s*([^,)]*)/gm;
-  const out: string[] = [];
-  for (let m = re.exec(code); m; m = re.exec(code)) {
-    if (m[1] !== undefined && otherReceivers.includes(m[1])) continue;
-    out.push(m[2]!.trim());
+/** A form that hands `track` on as a callable the scan cannot follow. Only the typed wrapper module may hold one. */
+export type TrackEscape = { readonly check: 'V3.bind' | 'V3.indirect_call' | 'V3.alias'; readonly form: string };
+
+/** What the scan reads in one file: the first argument of every `track(` call, and every form that hands `track` on. */
+export interface TrackScan {
+  readonly args: string[];
+  readonly escapes: TrackEscape[];
+}
+
+const isWs = (c: string | undefined) => c === ' ' || c === '\t' || c === '\n' || c === '\r' || c === '\f' || c === '\v';
+const isIdChar = (c: string | undefined) => c !== undefined && /[\w$]/.test(c);
+/** The longest type argument list read after `track` (`track<T>(`); a bound keeps the scan linear. */
+const MAX_TYPE_ARGS = 200;
+/** How far back a destructuring pattern is read to find its `{` (`const { a, track: t } =`). */
+const MAX_PATTERN = 400;
+
+/** Comments removed in one pass: block comments, and line comments that start a line. Linear (no backtracking pattern). */
+function stripComments(text: string): string {
+  const parts: string[] = [];
+  let from = 0;
+  for (let open = text.indexOf('/*'); open >= 0; open = text.indexOf('/*', from)) {
+    const close = text.indexOf('*/', open + 2);
+    if (close < 0) break;
+    parts.push(text.slice(from, open));
+    from = close + 2;
   }
-  return out;
+  parts.push(text.slice(from));
+  return parts.join('').replace(/^[ \t]*\/\/.*$/gm, '');
+}
+
+/**
+ * Reads every `track` in a file, comments removed, by hand rather than by one pattern, so a long run of spaces or tabs
+ * costs linear time. The first argument is read from a bare `track(`, a member call `<expr>.track(`, `<expr>?.track(`,
+ * `<expr>!.track(` and a bracket call `<expr>['track'](`, whatever the receiver (`analytics`, `a`, `this.analytics`,
+ * `get().track(`), each also as `track!(`, an optional call `track?.(` and with type arguments `track<'x'>(`. A type
+ * parameter list (`<E extends ...>`) and `function track` are declarations, not calls. `track.bind(`, `track.call(`,
+ * `track.apply(`, `import { track as x }` and `const { track: x } =` hand the callable on; they are returned as escapes.
+ * The one way out is a receiver named in `otherReceivers` (an object whose own `track` method is not analytics, such as
+ * `finalizing` in recorder.ts), so nothing is skipped by default.
+ *
+ * What it still cannot see: a plain alias (`const t = a.track`), a destructured parameter (`({ track: t }) =>`), a
+ * comment opener inside a string, a type argument list over 200 characters, a name argument holding a comma or a closing
+ * parenthesis before the name ends, and a name built outside the call. A method signature with type parameters but no
+ * `extends` (`track<T>(name: T)`) reads as a call. It is the standard's backstop; the typed `track` and the runtime
+ * checks V11 to V13 stand in front of it.
+ */
+export function scanTrackCalls(text: string, otherReceivers: readonly string[] = []): TrackScan {
+  const code = stripComments(text);
+  const args: string[] = [];
+  const escapes: TrackEscape[] = [];
+  const back = (i: number) => { while (i >= 0 && isWs(code[i])) i--; return i; };
+  const fwd = (i: number) => { while (i < code.length && isWs(code[i])) i++; return i; };
+  const wordBefore = (i: number) => { let j = i; while (j >= 0 && isIdChar(code[j])) j--; return code.slice(j + 1, i + 1); };
+  let argEnd = -1;
+  for (let at = code.indexOf('track'); at >= 0; at = code.indexOf('track', at + 5)) {
+    let end = at + 5;
+    if (isIdChar(code[end])) continue;
+    let receiver: string | undefined;
+    let member = false;
+    const q = code[at - 1];
+    if ((q === "'" || q === '"') && code[end] === q) {
+      // `<expr>['track']`, `<expr>?.['track']`
+      const open = back(at - 2);
+      end = fwd(end + 1);
+      if (code[open] !== '[' || code[end] !== ']') continue;
+      end += 1;
+      member = true;
+      let r = open - 1;
+      if (code[r] === '.' && code[r - 1] === '?') r -= 2;
+      receiver = memberReceiver(r);
+      if (receiver === undefined) continue;
+    } else if (isIdChar(q)) continue;
+    else {
+      const dot = back(at - 1);
+      if (code[dot] === '.') {
+        if (code[dot - 1] === '.') continue; // a spread, `...track`
+        member = true;
+        receiver = memberReceiver(code[dot - 1] === '?' ? dot - 2 : dot - 1);
+        if (receiver === undefined) continue;
+      } else if (wordBefore(dot) === 'function') continue;
+    }
+    if (receiver && otherReceivers.includes(receiver)) continue;
+    let p = fwd(end);
+    if (/^as\s/.test(code.slice(p, p + 3))) {
+      escapes.push({ check: 'V3.alias', form: 'a rename on import (as)' });
+      continue;
+    }
+    const before = code[back(at - 1)];
+    if (!member && code[p] === ':' && (before === '{' || before === ',') && destructured(at)) {
+      escapes.push({ check: 'V3.alias', form: 'a rename by destructuring' });
+      continue;
+    }
+    if (code[p] === '!' && code[p + 1] !== '=') p = fwd(p + 1);
+    if (code[p] === '.') {
+      const verb = /^(bind|call|apply)\b/.exec(code.slice(fwd(p + 1), fwd(p + 1) + 6));
+      if (verb && code[fwd(fwd(p + 1) + verb[1]!.length)] === '(') {
+        escapes.push({ check: verb[1] === 'bind' ? 'V3.bind' : 'V3.indirect_call', form: `track.${verb[1]}(` });
+      }
+      continue;
+    }
+    if (code[p] === '?' && code[p + 1] === '.') p = fwd(p + 2);
+    if (code[p] === '<') {
+      const close = typeArgsEnd(p);
+      if (close < 0 || /\bextends\b/.test(code.slice(p, close))) continue;
+      p = fwd(close + 1);
+    }
+    if (code[p] !== '(') continue;
+    p = fwd(p + 1);
+    // Calls nested inside one argument share its end, so the end found last is reused: each character is read once.
+    if (argEnd < p) for (argEnd = p; argEnd < code.length && code[argEnd] !== ',' && code[argEnd] !== ')'; argEnd++);
+    args.push(code.slice(p, argEnd).trim());
+  }
+  return { args, escapes };
+
+  /** The name a member access is made on (`a`, `analytics`), '' for a call or index result, undefined for no receiver. */
+  function memberReceiver(i: number): string | undefined {
+    let r = back(i);
+    if (code[r] === '!') r = back(r - 1);
+    if (code[r] === ')' || code[r] === ']') return '';
+    const name = wordBefore(r);
+    return name ? name : undefined;
+  }
+  /** The index of the `>` closing a type argument list that opens at `open` (an arrow's `=>` is not one), or -1. */
+  function typeArgsEnd(open: number): number {
+    let depth = 0;
+    for (let i = open; i < code.length && i < open + MAX_TYPE_ARGS; i++) {
+      if (code[i] === '<') depth++;
+      else if (code[i] === '>' && code[i - 1] !== '=' && --depth === 0) return i;
+    }
+    return -1;
+  }
+  /** True when `track` at `at` is a key in a `const`, `let` or `var` destructuring pattern. */
+  function destructured(at: number): boolean {
+    let depth = 0;
+    for (let i = back(at - 1); i >= 0 && i > at - MAX_PATTERN; i--) {
+      if (code[i] === '}') depth++;
+      else if (code[i] === '{' && depth-- === 0) return ['const', 'let', 'var'].includes(wordBefore(back(i - 1)));
+    }
+    return false;
+  }
+}
+
+/** The first argument of every `track(` call the scan reads (see `scanTrackCalls`). */
+export function trackCallArgs(text: string, otherReceivers: readonly string[] = []): string[] {
+  return scanTrackCalls(text, otherReceivers).args;
 }
 
 const LITERAL = /^(['"])([^'"`\\]*)\1$/;
@@ -251,26 +372,40 @@ function ternaryBranches(arg: string): [string, string] | null {
   return null;
 }
 
-/** V3: a name reaches `track(` as `EV.x`, a literal of a registered or held name, or a typed wrapper's own parameter. */
+/**
+ * V3: a name reaches `track(` as `EV.x`, a literal of a registered phone row or a held name, or a typed wrapper's own
+ * parameter. A literal of a `server`, `store` or `support` row fails (`V3.side`): those rows are never sent from the app
+ * (posthog-standard.md 6.1). A literal of a deprecated row is V10's (`V10.deprecated_emitted`), so V3 does not report it
+ * twice. Outside the typed wrapper modules (the files `wrappers` names), a form that hands `track` on fails too:
+ * `V3.bind`, `V3.indirect_call` (`.call(`, `.apply(`) and `V3.alias` (a rename on import or by destructuring).
+ */
 export function ruleV3(input: RegistryInput): RuleFailure[] {
   const out: RuleFailure[] = [];
   const known = new Set([...Object.keys(input.registry), ...input.heldNames]);
-  const allowed = (arg: string, path: string): string | null => {
+  const allowed = (arg: string, path: string): [CheckId, string] | null => {
     const branches = ternaryBranches(arg);
     if (branches) return allowed(branches[0], path) ?? allowed(branches[1], path);
     if (/^EV\.[A-Za-z0-9]+$/.test(arg)) return null;
     if ((input.wrappers[path] ?? []).includes(arg)) return null;
     const lit = LITERAL.exec(arg);
-    if (lit) return known.has(lit[2]!) ? null : `"${lit[2]}" is not a registered or held event`;
-    if (arg.includes('`')) return 'a template string builds the name';
-    if (arg.includes('+')) return 'a concatenation builds the name';
-    return `the name comes from "${arg.slice(0, 40)}", not an EV constant or a literal`;
+    if (lit) {
+      const name = lit[2]!;
+      if (!known.has(name)) return ['V3.call_site', `"${name}" is not a registered or held event`];
+      const side = own(input.registry, name) ? sideOf(input.registry[name]!) : 'phone';
+      return side === 'phone' ? null : ['V3.side', `"${name}" is a ${side} row: never sent from the app`];
+    }
+    if (arg.includes('`')) return ['V3.call_site', 'a template string builds the name'];
+    if (arg.includes('+')) return ['V3.call_site', 'a concatenation builds the name'];
+    return ['V3.call_site', `the name comes from "${arg.slice(0, 40)}", not an EV constant or a literal`];
   };
   for (const [path, text] of Object.entries(input.sources)) {
-    for (const arg of trackCallArgs(text, input.otherReceivers[path])) {
+    const scan = scanTrackCalls(text, input.otherReceivers[path]);
+    for (const arg of scan.args) {
       const why = allowed(arg, path);
-      if (why) out.push(fail('V3', 'V3.call_site', path, why));
+      if (why) out.push(fail('V3', why[0], path, why[1]));
     }
+    if (own(input.wrappers, path)) continue;
+    for (const e of scan.escapes) out.push(fail('V3', e.check, path, `${e.form} hands track on as a callable the scan cannot follow`));
   }
   for (const key of Object.keys(input.patterns)) if (!own(input.registry, key)) out.push(fail('V3', 'V3.pattern_key', key, 'a pattern generates names but has no registry row'));
   return out;

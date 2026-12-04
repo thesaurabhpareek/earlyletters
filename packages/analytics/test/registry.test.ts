@@ -19,6 +19,7 @@ import {
   checkRegistry,
   generatedNames,
   RULES,
+  scanTrackCalls,
   trackCallArgs,
   type CheckId,
   type RegistryInput,
@@ -290,6 +291,77 @@ describe('V3: a name reaches track( only as a constant or a literal of a known e
     }
   });
 
+  it('scans long runs of spaces, tabs and newlines in linear time (the old single pattern backtracked on them)', () => {
+    const call = (run: string) => `a${run}.${run}track${run}(${run}'capture:letter_save')`;
+    for (const unit of [' ', '\t', ' \t', '\n']) {
+      const run = unit.repeat(200_000 / unit.length);
+      for (const src of [`a${run}track${run}`, `${run}track${run}(`, `x${run}!${run}?.${run}track${run}`, call(run)]) {
+        const t = performance.now();
+        scanTrackCalls(src);
+        expect(performance.now() - t, JSON.stringify(unit)).toBeLessThan(500);
+      }
+      expect(trackCallArgs(call(run))).toEqual(["'capture:letter_save'"]);
+    }
+  });
+
+  it('reads track!(, a.track!(, a bracket call and type arguments, and fails on each form that hands track on', () => {
+    for (const [bad, check] of [
+      ['track!(`capture:${kind}_save`, {});', 'V3.call_site'],
+      ['a.track!(`capture:${kind}_save`, {});', 'V3.call_site'],
+      ['a!.track!(nameFromAsha, {});', 'V3.call_site'],
+      ["a['track'](`capture:${kind}_save`, {});", 'V3.call_site'],
+      ['a?.["track"](nameFromAsha, {});', 'V3.call_site'],
+      ["track<'capture:letter_save'>(`capture:${kind}_save`, {});", 'V3.call_site'],
+      ['a.track?.<AshaEvent>(nameFromAsha, {});', 'V3.call_site'],
+      ['const send = a.track.bind(a);', 'V3.bind'],
+      ['const send = track.bind(null);', 'V3.bind'],
+      ["track.call(a, 'capture:letter_save', {});", 'V3.indirect_call'],
+      ["a.track.apply(a, ['capture:letter_save', {}]);", 'V3.indirect_call'],
+      ["import { flush, track as send } from '@scribe/analytics';", 'V3.alias'],
+      ['const { track: send } = analytics;', 'V3.alias'],
+      ['let { flush, track: send } = getAnalytics();', 'V3.alias'],
+    ]) {
+      expect(planted('V3', { ...SHIPPED, sources: { 'apps/mobile/src/asha.tsx': bad! } }), bad).toEqual([`${check} apps/mobile/src/asha.tsx`]);
+    }
+  });
+
+  it('accepts those forms with a known name, declarations, an object with a track key, and a bind inside the typed wrapper module', () => {
+    const ok = [
+      "track!('capture:letter_save', {});",
+      "a.track!('capture:letter_save', {});",
+      "a['track']('capture:letter_save', {});",
+      "track<'capture:letter_save'>('capture:letter_save', {});",
+      'function track<E extends EventName>(name: E, props: EventProps<E>): TrackResult {',
+      '  track<E extends EventName>(name: E, props: EventProps<E>): TrackResult;',
+      'const { track } = analytics;\ntrack(EV.letterSaved, {});',
+      'const finishing = { track: (id: string) => id };',
+      "finalizing['track'](draftId, job);",
+      "type T = Pick<Analytics, 'track'>;",
+    ].join('\n');
+    const otherReceivers = { 'apps/mobile/src/asha.tsx': ['finalizing'] };
+    expect(planted('V3', { ...SHIPPED, otherReceivers, sources: { 'apps/mobile/src/asha.tsx': ok } })).toEqual([]);
+    expect(planted('V3', { ...SHIPPED, sources: { 'packages/analytics/src/trackers.ts': 'const send = analytics.track.bind(analytics);' } })).toEqual([]);
+  });
+
+  it('fails on a literal of a server, store or support row, in either ternary branch; a deprecated literal stays V10\'s alone', () => {
+    for (const side of ['server', 'store', 'support'] as const) {
+      const consent_gate = side === 'server' ? 'none_server_aggregate' : 'n/a';
+      for (const site of ["track('capture.letter.counted', {});", "a.track(ok ? 'capture:letter_save' : 'capture.letter.counted', {});"]) {
+        const input = withRow('capture.letter.counted', row({ side, consent_gate }), { sources: { 'apps/mobile/src/asha.tsx': site } });
+        expect(planted('V3', input), `${side} ${site}`).toEqual(['V3.side apps/mobile/src/asha.tsx']);
+      }
+    }
+    const phone = withRow('capture:planted_save', row(), { sources: { 'apps/mobile/src/asha.tsx': "track('capture:planted_save', {});" } });
+    expect(planted('V3', phone)).toEqual([]);
+    const deprecated: RegistryInput = {
+      ...SHIPPED,
+      registry: { ...SHIPPED.registry, 'capture:take_cancel': { ...REGISTRY['capture:take_cancel'], status: 'deprecated' } },
+      sources: { 'apps/mobile/src/asha.tsx': "track('capture:take_cancel', {});" },
+    };
+    expect(planted('V3', deprecated)).toEqual([]);
+    expect(RULES.V10(deprecated).filter((f) => f.subject === 'apps/mobile/src/asha.tsx').map((f) => f.check)).toEqual(['V10.deprecated_emitted']);
+  });
+
   it('fails on a pattern key with no registry row (its generated names would not be in the registry)', () => {
     expect(planted('V3', { ...SHIPPED, patterns: { ...patterns, element_seen: { suffix: 'view', idKind: 'element' } } })).toEqual(['V3.pattern_key element_seen']);
   });
@@ -516,6 +588,8 @@ describe('V10: a deprecated row is not emitted, and a sent name never goes missi
       "track(ok ? 'capture:take_cancel' : 'capture:letter_save', {});",
       "a.track(ok ? 'capture:letter_save' : 'capture:take_cancel', {});",
       "a?.track(ok ? 'capture:letter_save' : more ? 'capture:take_start' : 'capture:take_cancel', {});",
+      "a.track!('capture:take_cancel', {});",
+      "a['track']('capture:take_cancel', {});",
     ]) {
       expect(RULES.V10({ ...deprecated(), ev, sources: { 'apps/mobile/src/asha.tsx': site } }).map((f) => `${f.check} ${f.subject}`), site).toEqual(['V10.deprecated_emitted apps/mobile/src/asha.tsx']);
     }
