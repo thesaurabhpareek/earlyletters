@@ -19,6 +19,8 @@ const os = vi.hoisted(() => ({
   dismissed: [] as string[],
   /** Makes the read of what iOS holds throw, so a re-plan fails before it replaces anything. */
   failScheduledRead: false,
+  /** Ids whose dismiss rejects (CPO-103): the latch must stay unset so the next apply tries again. */
+  failDismiss: new Set<string>(),
 }));
 
 vi.mock('../src/lib/days', () => ({ endDaysSession: () => true }));
@@ -54,6 +56,7 @@ vi.mock('expo-notifications', () => {
       return [...os.presented.values()].map((request) => ({ request }));
     },
     dismissNotificationAsync: async (id: string) => {
+      if (os.failDismiss.has(id)) throw new Error('not now');
       os.dismissed.push(id);
       os.presented.delete(id);
     },
@@ -119,6 +122,7 @@ describe('[FU-11b] named notes cleared when names go off (real store and schedul
     os.presentedReads = 0;
     os.dismissed = [];
     os.failScheduledRead = false;
+    os.failDismiss.clear();
     os.scheduled.clear();
     os.presented.clear();
     store.closeStore();
@@ -242,6 +246,41 @@ describe('[FU-11b] named notes cleared when names go off (real store and schedul
     os.failScheduledRead = false;
     expect(await reminders.rescheduleReminders()).toEqual({ ok: true });
     expect(os.presented.size).toBe(0);
+  });
+
+  it('[CPO-103] a dismiss that fails keeps the names latch unset: the next apply reads again and clears the note', async () => {
+    namesOn();
+    await reminders.rescheduleReminders();
+    present([...named(), ...nameFree()]);
+    os.failDismiss.add('el.birthday.2026-03-01');
+    reminders.writePrefs({ namesOnLockScreen: false });
+    await reminders.rescheduleReminders();
+    // Every other named note went; the one whose dismiss failed still holds a child's name.
+    expect([...os.presented.keys()].filter((id) => ids(named()).includes(id))).toEqual(['el.birthday.2026-03-01']);
+    const reads = os.presentedReads;
+    os.failDismiss.clear();
+    await reminders.rescheduleReminders(); // names still off, nothing else changed
+    expect(os.presentedReads).toBe(reads + 1);
+    expect([...os.presented.keys()].sort()).toEqual(ids(nameFree()).sort());
+    // Settled now: the latch is set, so a later re-plan reads nothing.
+    await reminders.rescheduleReminders();
+    expect(os.presentedReads).toBe(reads + 1);
+  });
+
+  it('[CPO-103] a failed dismiss of a typed day\'s words is tried again at the next apply too', async () => {
+    typed.setTypedDaysBuildForTest(true);
+    namesOn();
+    store.setSetting(DAY_NAMES, 'on');
+    await reminders.rescheduleReminders();
+    const words = note('el.typed.2026-11-24', N.typedDay.title, 'Asha meets Nani', { source: SOURCE, kind: 'typedDay' });
+    present([words]);
+    os.failDismiss.add(words.identifier);
+    store.setSetting(DAY_NAMES, 'off');
+    await reminders.rescheduleReminders();
+    expect(os.presented.has(words.identifier)).toBe(true);
+    os.failDismiss.clear();
+    await reminders.rescheduleReminders();
+    expect(os.presented.has(words.identifier)).toBe(false);
   });
 
   it('with names off, every note the scheduler hands iOS has a title and body on the allowlists', async () => {

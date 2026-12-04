@@ -269,14 +269,26 @@ function pendingPlanNotices(scheduled: readonly { identifier: string }[]): numbe
  *   fails closed: the platform may still show text it did not return, so the note goes (it costs only a name-free note).
  * Only our own notes (by our data or our id): anyone else's stay. The text is compared, never logged or kept.
  */
-async function dismissDelivered(rules: { words: boolean; names: boolean }): Promise<void> {
+async function dismissDelivered(rules: { words: boolean; names: boolean }): Promise<{ words: boolean; names: boolean }> {
   const fixed = reminderCopy.neutral.typedDay.body;
+  // Which rule left a note behind: a dismiss that fails keeps that rule's latch unset, so the next apply reads and
+  // tries again rather than leaving the words or a name in Notification Center until the next change (CPO-103).
+  const failed = { words: false, names: false };
   for (const n of await Notifications.getPresentedNotificationsAsync()) {
     const { identifier, content } = n.request;
     const words = rules.words && isOurTypedDayNote(n.request) && content.body !== fixed;
     const named = rules.names && isOurNamableNote(n.request) && !(onList(content.title, publicTitleOk) && onList(content.body, publicBodyOk));
-    if (words || named) await Notifications.dismissNotificationAsync(identifier).catch(() => {});
+    if (!words && !named) continue;
+    const gone = await Notifications.dismissNotificationAsync(identifier).then(
+      () => true,
+      () => false,
+    );
+    if (!gone) {
+      if (words) failed.words = true;
+      if (named) failed.names = true;
+    }
   }
+  return failed;
 }
 
 /** A delivered text on the allowlist. A missing or empty one is not: we cannot see what it shows, so it fails closed. */
@@ -287,7 +299,8 @@ function onList(text: string | null | undefined, ok: (t: string) => boolean): bo
 /**
  * CPrivO-58 and FU-11b: the words or the names went off (or this is the first apply of the run with them off), so the
  * delivered notes that carry them go, once per change (`lastWordsShown`, `lastNamesShown`), never at every re-plan. A
- * failed read (no module on the web preview) never fails the apply: the next apply tries again.
+ * failed read (no module on the web preview) never fails the apply: the next apply tries again. So does a failed
+ * dismiss: that rule's latch stays unset until every note it found has gone (CPO-103).
  * Must not throw: it runs in `apply()`'s finally, where a throw would replace the plan's own error.
  */
 async function settleDelivered(wordsShown: boolean, namesShown: boolean): Promise<void> {
@@ -297,9 +310,9 @@ async function settleDelivered(wordsShown: boolean, namesShown: boolean): Promis
   const names = !namesShown && lastNamesShown !== false;
   if (!words && !names) return;
   try {
-    await dismissDelivered({ words, names });
-    if (words) lastWordsShown = false;
-    if (names) lastNamesShown = false;
+    const failed = await dismissDelivered({ words, names });
+    if (words && !failed.words) lastWordsShown = false;
+    if (names && !failed.names) lastNamesShown = false;
   } catch {
     // nothing to log: the notes may hold a parent's words or a child's name
   }
