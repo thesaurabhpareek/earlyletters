@@ -151,7 +151,6 @@ export const ROUTE = oneOf(
   'settings_language',
   'settings_plus',
   'settings_storage',
-  'settings_delete_account',
 );
 
 export const ERROR_CODE = oneOf(

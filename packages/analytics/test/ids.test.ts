@@ -1,7 +1,7 @@
 /**
  * ER-B01 (BL-1254): the id registry. Self-tests for V4 (a basics id must be
  * registered with an IA-FINAL id and an area) and V16 (at most 300 ids per
- * kind), plus the seed: the 29 routes of routes.ts and the IA-FINAL extras.
+ * kind), plus the seed: the 28 routes of routes.ts and the IA-FINAL extras.
  * Fixtures: the fictional family Asha only.
  */
 import { readFileSync } from 'node:fs';
@@ -21,7 +21,7 @@ import {
   type IdRow,
 } from '../src/ids';
 import { IDS_DOC_PATH, renderIdsDoc } from '../src/plan-doc';
-import { ROUTE_MAP } from '../src/routes';
+import { ROUTE_MAP, routeForSegments } from '../src/routes';
 import { ROUTE } from '../src/values';
 
 const ROOT = resolve(__dirname, '../../..');
@@ -32,14 +32,22 @@ const many = (kind: IdKind, n: number): IdRow[] =>
 describe('seed: screens', () => {
   const screens = ID_ROWS.filter((row) => row.kind === 'screen');
 
-  it('holds the 29 routes of routes.ts and the seven IA-FINAL extras, nothing else yet', () => {
-    expect(Object.keys(ROUTE_MAP)).toHaveLength(29);
-    expect(screens.filter((s) => s.routeValue !== undefined)).toHaveLength(29);
+  it('holds the 28 routes of routes.ts and the seven IA-FINAL extras, nothing else yet', () => {
+    expect(Object.keys(ROUTE_MAP)).toHaveLength(28);
+    expect(screens.filter((s) => s.routeValue !== undefined)).toHaveLength(28);
     expect(screens.filter((s) => s.routeValue === undefined).map((s) => s.id).sort()).toEqual(
       ['age_gate', 'boot_error', 'day_sheet', 'invite_leave', 'not_found', 'plus_confirmed', 'whose_book'],
     );
-    expect(ID_ROWS).toHaveLength(36);
+    expect(ID_ROWS).toHaveLength(35);
     for (const kind of ['control', 'element', 'metric'] as const) expect(idsOfKind(kind)).toEqual([]);
+  });
+
+  it('has no delete-account screen id, route or value: a screen view there is a deletion-flow signal (BL-2216, CR-225, CPrivO-55)', () => {
+    expect(screens.map((s) => s.id)).not.toContain('settings_delete_account');
+    expect(Object.keys(ROUTE_MAP)).not.toContain('settings/delete-account');
+    expect(Object.values(ROUTE_MAP)).not.toContain('settings_delete_account');
+    expect(ROUTE.values).not.toContain('settings_delete_account');
+    expect(routeForSegments(['settings', 'delete-account'])).toBeNull();
   });
 
   it('agrees with routes.ts both ways: every template once, with the value screen_view sends today', () => {

@@ -162,7 +162,7 @@ describe('registry.ts (P2, data only)', () => {
       'keeping:export_share_end', 'notifications:reminder_send', 'book:moment_view', 'book:resurface_view', 'book:resurface_open',
       'keeping:letter_delete', 'keeping:letter_restore', 'keeping:account_delete', 'keeping:account_deletion_start', 'keeping:account_deletion_restore',
       'keeping:phone_delete', 'keeping:take_delete', 'keeping:version_remove', 'keeping:version_restore', 'keeping:deletion_start', 'keeping:deletion_restore',
-      'keeping:save_a_copy_view', 'family:days_note_open', 'notifications:email_open',
+      'me:settings_delete_account_screen_view', 'me:delete_account_start', 'keeping:save_a_copy_view', 'family:days_note_open', 'notifications:email_open',
     ]) {
       expect(caught(n), n).toBe(true);
     }
