@@ -175,7 +175,7 @@ export type ApplyAction =
   | { act: 'drop' }
   | { act: 'create' } // rule 3
   | { act: 'apply' } // rule 4, seal matches
-  | { act: 'copy'; current: string; opId: 'kept' | 'new'; serverV: string | null }; // rule 2 (kept) or rule 4 (held)
+  | { act: 'copy'; current: string; serverV: string | null }; // rule 2 (kept elsewhere) or rule 4 (held); always a new op id, never the pull's `kept-<id>`
 
 /**
  * One file, for the owner it belongs to (rule 1 is the caller's: another owner's file never reaches here).
@@ -189,7 +189,7 @@ export function decide(file: RescueFile, v: ApplyView): ApplyAction {
       // Rule 2: the draft ended. A Write file whose id is now a letter (kept here, or kept elsewhere and adopted by a
       // pull) keeps its words as a held conflict copy of that letter, as adoptHeldDraft does; never for a letter that
       // waits for an erase from elsewhere (finishServerErased).
-      if (file.surface === 'w' && v.letter && !v.letter.erased) return { act: 'copy', current: v.letter.finalText, opId: 'kept', serverV: v.letter.serverVersion };
+      if (file.surface === 'w' && v.letter && !v.letter.erased) return { act: 'copy', current: v.letter.finalText, serverV: v.letter.serverVersion };
       return { act: 'drop' };
     }
     // Rule 3: only a Write file with no row can make one, never over a letter, never in a book that is gone.
@@ -203,6 +203,6 @@ export function decide(file: RescueFile, v: ApplyView): ApplyAction {
   if (file.surface === 'r' || !row.held) return { act: 'drop' };
   // A held Write draft: sync rewrites typed_text too, and then sets held_typed to the same words. Equal means the
   // change may be the server's, so both versions stay; different means a local good write landed.
-  if ((row.typedText ?? null) === (row.heldTyped ?? null)) return { act: 'copy', current: row.typedText ?? '', opId: 'new', serverV: row.heldV };
+  if ((row.typedText ?? null) === (row.heldTyped ?? null)) return { act: 'copy', current: row.typedText ?? '', serverV: row.heldV };
   return { act: 'drop' };
 }

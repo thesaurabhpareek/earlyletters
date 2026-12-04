@@ -30,7 +30,8 @@ vi.mock('../src/lib/moments', () => ({
 
 vi.mock('../src/lib/rescue', () => ({
   rescueStore: {
-    setOwner: (k: string, o: { apply: boolean }) => h.rescue.push(`rescue.setOwner:${k}:${o.apply ? 'apply' : 'wait'}`),
+    setOwner: (k: string | null, o: { apply: boolean; dropLocal?: boolean }) =>
+      h.rescue.push(`rescue.setOwner:${k ?? 'unknown'}:${o.apply ? 'apply' : 'wait'}${o.dropLocal ? ':drop' : ''}`),
     adoptLocal: (k: string) => (h.rescue.push(`rescue.adopt:${k}`), h.rescueAdopt),
   },
 }));
@@ -183,16 +184,16 @@ describe('[BL-2377] the rescue folder is the third owner-bound store', () => {
     auth.publishAuth({ status: 'ready', userId: ASHA, sync: 'on' } as never);
     auth.publishAuth(signedOut());
     auth.publishAuth(signedOut()); // the same owner again still applies (the stores' setOwner early return is not inherited)
-    expect(h.rescue).toEqual([`rescue.setOwner:${ownerKey(ASHA)}:apply`, 'rescue.setOwner:local:apply', 'rescue.setOwner:local:apply']);
+    expect(h.rescue).toEqual([`rescue.setOwner:${ownerKey(ASHA)}:apply:drop`, 'rescue.setOwner:local:apply', 'rescue.setOwner:local:apply']);
     off();
   });
 
   it('a launch with no session applies once the session is settled, never while it is still being restored', () => {
     const off = bindDeviceOnlyOwners();
     auth.publishAuth({ status: 'restoring' } as never);
-    expect(h.rescue).toEqual(['rescue.setOwner:local:wait']);
+    expect(h.rescue).toEqual(['rescue.setOwner:unknown:wait']);
     auth.publishAuth(signedOut());
-    expect(h.rescue).toEqual(['rescue.setOwner:local:wait', 'rescue.setOwner:local:apply']);
+    expect(h.rescue).toEqual(['rescue.setOwner:unknown:wait', 'rescue.setOwner:local:apply']);
     off();
   });
 
@@ -200,7 +201,27 @@ describe('[BL-2377] the rescue folder is the third owner-bound store', () => {
     auth.setClaimReaders({ owner: () => ASHA, hasLocalData: () => false });
     auth.publishAuth({ status: 'ready', userId: ASHA, sync: 'on' } as never);
     const off = bindDeviceOnlyOwners();
-    expect(h.rescue).toEqual([`rescue.setOwner:${ownerKey(ASHA)}:apply`]);
+    expect(h.rescue).toEqual([`rescue.setOwner:${ownerKey(ASHA)}:apply:drop`]);
+    off();
+  });
+
+  it('signed in but not released: the account\'s key at once, never local; the apply waits for a ready session with no claim, sync on or off', () => {
+    const off = bindDeviceOnlyOwners();
+    auth.setClaimReaders({ owner: () => ASHA, hasLocalData: () => false });
+    auth.publishAuth({ status: 'checkingConsent', userId: ASHA } as never);
+    auth.publishAuth({ status: 'needsConsent', userId: ASHA } as never);
+    auth.publishAuth({ status: 'ready', userId: ASHA, sync: 'off' } as never);
+    auth.publishAuth({ status: 'ready', userId: ASHA, sync: 'on' } as never);
+    const key = ownerKey(ASHA);
+    expect(h.rescue).toEqual([`rescue.setOwner:${key}:wait`, `rescue.setOwner:${key}:wait`, `rescue.setOwner:${key}:apply`, `rescue.setOwner:${key}:apply:drop`]);
+    off();
+  });
+
+  it('a session mounted signed in but not released gets the account\'s key at once (subscribeAuth does not replay)', () => {
+    auth.setClaimReaders({ owner: () => ASHA, hasLocalData: () => false });
+    auth.publishAuth({ status: 'checkingConsent', userId: ASHA } as never);
+    const off = bindDeviceOnlyOwners();
+    expect(h.rescue).toEqual([`rescue.setOwner:${ownerKey(ASHA)}:wait`]);
     off();
   });
 
@@ -209,7 +230,8 @@ describe('[BL-2377] the rescue folder is the third owner-bound store', () => {
     auth.setClaimReaders({ owner: () => null, hasLocalData: () => true });
     auth.publishAuth({ status: 'ready', userId: ASHA, sync: 'on' } as never);
     if (await adoptDeviceOnlyLocal(ASHA)) auth.confirmAccountClaim(ASHA);
-    expect(h.rescue).toEqual([`rescue.adopt:${ownerKey(ASHA)}`, `rescue.setOwner:${ownerKey(ASHA)}:apply`]);
+    // The claim waits: the account's key, nothing applied and nothing local dropped; then the adopt, then the release.
+    expect(h.rescue).toEqual([`rescue.setOwner:${ownerKey(ASHA)}:wait`, `rescue.adopt:${ownerKey(ASHA)}`, `rescue.setOwner:${ownerKey(ASHA)}:apply:drop`]);
     off();
     h.rescueAdopt = 'failed';
     expect(await adoptDeviceOnlyLocal(ASHA)).toBe(false);

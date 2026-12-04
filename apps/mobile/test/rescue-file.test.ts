@@ -21,7 +21,11 @@
  * of setOwners or of the claim's adopt; an adopt that keeps the old owner; account deletion of every owner; Review's
  * reseal removed, or its file holding the last patch only; Write's clear without a drop; the copy without its dedupe;
  * a log line with the file name; firstFailedAt restarted on a rewrite; a write while the session restores saved as
- * local, or its pending file not taken (or taken as local) by the owner once known; the starting owner made local.
+ * local, or its pending file not taken (or taken as local) by the owner once known; the starting owner made local;
+ * rule 2's copy under the pull's own `kept-<id>`; a good save that drops a file it did not write; the book hook without
+ * its letter check. lib/auth/local-claim.ts, with test/local-claim.test.ts: a signed-in session that is not released
+ * filed as local, never applied with sync off, dropping local files, or applied while a claim waits; the change not
+ * followed, or not read at mount.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Edit } from '@scribe/core';
@@ -345,7 +349,7 @@ describe('[BL-2377] a simulated kill: close the store, reopen, apply once the ow
     // A process with no screen open: its owner starts as not known, and stays so while the session restores.
     const fresh = app.rescue.createRescueStore(() => app.file.expoRescuePort());
     expect(fresh.owner()).toBe('pending');
-    fresh.setOwner('local', { apply: false });
+    fresh.setOwner(null, { apply: false });
     expect(fresh.owner()).toBe('pending');
     expect(typed(id)).toBe(WORDS);
     expect(names()).toEqual([name]);
@@ -400,6 +404,53 @@ describe('[BL-2377] a simulated kill: close the store, reopen, apply once the ow
     await relaunch(app, { signedInAs: PAPA });
     expect(typed(id)).toBe(WORDS);
     expect(names()).toEqual([name]);
+  });
+  it('a write that fails while a sign-in is still consenting is the account\'s, not local: the release applies it, never deletes it', async () => {
+    const app = await relaunch(null); // signed out, owner local
+    const asha = book(app);
+    const id = typedDraft(app, asha);
+    app.auth.setClaimReaders({ owner: () => MAMA, hasLocalData: () => true });
+    app.auth.publishAuth({ status: 'checkingConsent', userId: MAMA, method: null } as never);
+    const w = openWrite(app, asha, { existing: id, initial: WORDS });
+    h.fail = FULL;
+    w.type(LATER);
+    h.fail = null;
+    const name = `w-${id}.json`;
+    expect(json(name).owner).toBe(app.claim.ownerKey(MAMA));
+    app.store.closeStore();
+    const next = await launch(); // a kill, then a launch that restores Mama's session and releases it
+    next.auth.resetAuthStoreForTests();
+    next.claim.bindDeviceOnlyOwners();
+    next.auth.publishAuth({ status: 'restoring' } as never);
+    next.auth.setClaimReaders({ owner: () => MAMA, hasLocalData: () => true });
+    next.auth.publishAuth({ status: 'ready', userId: MAMA, sync: 'on' } as never);
+    expect(typed(id)).toBe(LATER);
+    expect(names()).toEqual([]);
+  });
+
+  it('signed in with sync off: a restored session that is not released still takes its pending files and applies them', async () => {
+    const first = await relaunch(null);
+    const asha = book(first);
+    const id = typedDraft(first, asha);
+    first.store.closeStore();
+    const app = await launch();
+    app.auth.resetAuthStoreForTests();
+    app.claim.bindDeviceOnlyOwners();
+    app.auth.publishAuth({ status: 'restoring' } as never);
+    const w = openWrite(app, asha, { existing: id, initial: WORDS });
+    h.fail = FULL;
+    w.type(LATER);
+    h.fail = null;
+    expect(json(`w-${id}.json`).owner).toBe('pending');
+    app.store.closeStore();
+    const next = await launch();
+    next.auth.resetAuthStoreForTests();
+    next.claim.bindDeviceOnlyOwners();
+    next.auth.setClaimReaders({ owner: () => MAMA, hasLocalData: () => true });
+    next.auth.publishAuth({ status: 'ready', userId: MAMA, sync: 'off' } as never);
+    expect(next.auth.currentAuthUserId()).toBe(null); // not released
+    expect(typed(id)).toBe(LATER);
+    expect(names()).toEqual([]);
   });
 });
 
@@ -467,16 +518,33 @@ describe('[BL-2377] rule 2: a held Write draft kept on another phone and adopted
     } as PullResponse;
   };
 
-  it('keeps the rescued words as a conflict copy of the letter (op kept-<id>), and the file goes', async () => {
+  it('keeps the rescued words as a conflict copy of the letter, under a new op id, and the file goes', async () => {
     const { app, asha, id, name } = await failedWrite({ held: true });
     db.transaction(() => void app.merge.applyPullPage(db, pulled(app, id, asha), new Date().toISOString()));
     expect(draftRows(id)).toBe(0);
     expect(names()).toEqual([name]); // a pull runs no draft-end hook
     const next = await relaunch(app);
     expect(next.store.getEntry(id)?.finalText).toBe('Asha, kept on the other phone.');
-    expect(copies(next, id)).toEqual([{ opId: `kept-${id}`, words: LATER }]);
+    const made = copies(next, id);
+    expect(made.map((c) => c.words)).toEqual([LATER]);
+    expect(made[0]!.opId).not.toBe(`kept-${id}`); // the pull's own copy id stays the pull's
     expect(names()).toEqual([]);
     expect(draftRows(id)).toBe(0); // no draft brought back
+  });
+
+  it('never replaces the copy the pull made of newer words that landed after the failure', async () => {
+    const { app, asha, id, name } = await failedWrite({ held: true });
+    const NEWEST = 'Asha, the newest words before the other phone kept it.';
+    app.store.setDraftTyped(id, NEWEST); // a good write the file never saw (a kill before the screen could drop it)
+    expect(names()).toEqual([name]);
+    db.transaction(() => void app.merge.applyPullPage(db, pulled(app, id, asha), new Date().toISOString()));
+    const pulledCopies = copies(app, id);
+    expect(pulledCopies).toEqual([{ opId: `kept-${id}`, words: NEWEST }]);
+    const next = await relaunch(app);
+    const after = copies(next, id);
+    expect(after).toContainEqual({ opId: `kept-${id}`, words: NEWEST });
+    expect(after.map((c) => c.words).sort()).toEqual([NEWEST, LATER].sort());
+    expect(names()).toEqual([]);
   });
 
   it('a Keep on this phone writes the screen\'s words first: its file goes and no copy is made, even if a kill left the file', async () => {
@@ -596,6 +664,21 @@ describe('[BL-2377] the draft\'s end and its book\'s erase', () => {
     expect(names()).toEqual([name]);
     await relaunch(app);
     expect(typed(id)).toBe(LATER);
+  });
+
+  it('deleting a book leaves the file of a draft that is now a letter in another book (rule 2 decides it)', async () => {
+    const { app, asha, id, name } = await failedWrite();
+    const bytes = h.disk.files.get(`${dir()}/${name}`)!;
+    const second = book(app);
+    app.store.setDraftChild(id, second);
+    app.store.saveLetterFromDraft(id, {
+      id, kind: 'letter', occurredOn: '2026-11-20', capturedAt: new Date().toISOString(), captureMode: 'typed', editLevel: 'verbatim', promptKey: null,
+      engineVersion: 5, rawTranscript: WORDS, machineEdits: [], finalText: WORDS, inBook: true, soundsLikeMe: null, childId: second, authorSignsAs: 'Mama', audioUri: null,
+    });
+    h.disk.files.set(`${dir()}/${name}`, bytes); // a kill before the Keep's delete: the file still names the first book
+    app.store.deleteBook(asha);
+    expect(app.store.eraseBook(asha, () => {})).toBe(true);
+    expect(names()).toEqual([name]);
   });
 
   it('a book erase that rolls back leaves its files', async () => {
@@ -856,6 +939,15 @@ describe('[BL-2377] owners', () => {
       else expect(names()).toEqual([]);
       h.disk.undeletable.clear();
     }
+  });
+
+  it('a good save on this phone never drops another owner\'s file it did not write', async () => {
+    const { app, asha, id, name } = await failedWrite({ signedInAs: MAMA });
+    const next = await relaunch(app); // signed out: Mama's file is not read here
+    const w = openWrite(next, asha, { existing: id, initial: WORDS });
+    w.type('Asha, words typed while signed out.');
+    expect(typed(id)).toBe('Asha, words typed while signed out.');
+    expect(names()).toEqual([name]);
   });
 
   it('sign-out keeps it: a signed-in owner\'s file stays through the sign-out and is applied when that owner is back', async () => {

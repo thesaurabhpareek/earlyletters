@@ -10,8 +10,8 @@ import { daysStore, setDaysOwner } from '../days';
 import { momentsStore } from '../moments';
 import { rescueStore } from '../rescue';
 import { sha256Hex } from '../sha256';
-import { currentAuthUserId, onSignedIn, subscribeAuth } from './auth-store';
-import { authUserId } from './machine.logic';
+import { accountClaimPending, currentAuthUserId, getAuthSnapshot, onSignedIn, subscribeAuth } from './auth-store';
+import { authUserId, type AuthState } from './machine.logic';
 
 export const LOCAL_FILE_OWNER = 'local';
 
@@ -20,33 +20,63 @@ export function ownerKey(userId: string): string {
   return sha256Hex(userId).slice(0, 16);
 }
 
+/** How the rescue folder takes an owner: null while it is not known yet (rescue/index.ts setOwner). */
+interface RescueOwner {
+  key: string | null;
+  apply: boolean;
+  dropLocal: boolean;
+}
+
+function setRescueOwner(r: RescueOwner): void {
+  try {
+    rescueStore.setOwner(r.key, r);
+  } catch {
+    // retried at the next auth change, sign-in, sign-out, launch or Erase
+  }
+}
+
 /**
  * The third owner-bound store is the rescue folder (BL-2377). Its owner is set on every call, with no early return when
- * it has not changed, and its apply runs whenever the owner is `known`: at every launch once the session is settled
- * (signed in and released, or signed out), not while a session is still being restored (files written then carry
- * `pending` until the owner is known, rescue/index.ts setOwner). subscribeAuth does not replay
- * the current state to a late subscriber, so the apply starts here, where setOwners is first called, not from a new
+ * it has not changed. A released sign-in (and the signed-out state) sets all three stores and applies; a released
+ * sign-in that is not a claim also drops the rescue folder's `local` files first. subscribeAuth does not replay the
+ * current state to a late subscriber, so the apply starts here, where the owners are first set, not from a new
  * subscription.
  */
-function setOwners(key: string, known = true): void {
-  for (const set of [() => setDaysOwner(key), () => momentsStore.setOwner(key), () => rescueStore.setOwner(key, { apply: known })]) {
+function setOwners(key: string, rescue: RescueOwner = { key, apply: true, dropLocal: key !== LOCAL_FILE_OWNER }): void {
+  for (const set of [() => setDaysOwner(key), () => momentsStore.setOwner(key)]) {
     try {
       set();
     } catch {
       // a store that cannot be reached is retried at the next sign-in, sign-out, launch or Erase
     }
   }
+  setRescueOwner(rescue);
+}
+
+/**
+ * The rescue owner of a state that sets no owner for days and moments. With no session: not known while restoring
+ * (files carry `pending`, nothing applies), else `local`. Signed in but not released (consent, a claim to confirm, sync
+ * off, signing out): the account's key, so a write that fails now is never filed as an unclaimed `local` file; nothing
+ * `local` is dropped, and the apply runs only once the claim question is settled in a ready session (sync on or off).
+ */
+function rescueOwnerFor(s: AuthState): RescueOwner {
+  const id = authUserId(s);
+  if (!id) return s.status === 'restoring' ? { key: null, apply: false, dropLocal: false } : { key: LOCAL_FILE_OWNER, apply: true, dropLocal: false };
+  return { key: ownerKey(id), apply: s.status === 'ready' && !accountClaimPending(), dropLocal: false };
 }
 
 /** Mounted with the session provider. Returns the unbind. */
 export function bindDeviceOnlyOwners(): () => void {
   const user = currentAuthUserId();
   if (user) setOwners(ownerKey(user)); // a session already released before this was mounted
+  else if (authUserId(getAuthSnapshot())) setRescueOwner(rescueOwnerFor(getAuthSnapshot()));
   const offIn = onSignedIn((id) => setOwners(ownerKey(id)));
   const offAuth = subscribeAuth((s) => {
     // Sign-out, or launch with no session: a no-op for days and moments when already local. While the session is still
     // being restored the owner is not known yet, so nothing is applied then.
-    if (!authUserId(s)) setOwners(LOCAL_FILE_OWNER, s.status !== 'restoring');
+    if (!authUserId(s)) setOwners(LOCAL_FILE_OWNER, rescueOwnerFor(s));
+    // Signed in, not released: only the rescue owner moves. A released session is set by onSignedIn.
+    else if (!currentAuthUserId()) setRescueOwner(rescueOwnerFor(s));
   });
   return () => {
     offIn();

@@ -199,7 +199,7 @@ export function createRescueStore(getPort: () => RescuePort | null, deps: Rescue
         if (file.surface === 'w') deps.setDraftTyped(file.id, file.words);
         else deps.setDraftReview(file.id, file.base, file.waiting);
       } else if (action.act === 'copy' && file.surface === 'w') {
-        deps.keepTypedWordsAsCopy(file.id, file.words, action.current, action.opId === 'kept' ? `kept-${file.id}` : deps.newOpId(), action.serverV);
+        deps.keepTypedWordsAsCopy(file.id, file.words, action.current, deps.newOpId(), action.serverV);
       }
     } catch {
       report(); // not applied: the file stays for the next launch, until the 30-day limit
@@ -230,29 +230,29 @@ export function createRescueStore(getPort: () => RescuePort | null, deps: Rescue
   return {
     owner: () => owner,
     /**
-     * The owner is set (lib/auth/local-claim.ts setOwners). `apply: false` means the owner is not known yet (a session
-     * still restoring): files written now carry `pending`, and nothing is deleted or applied. Once it is known, with no
-     * early return when it has not changed: a signed-in owner first deletes every `local` file (the claim step adopted
-     * the ones it kept), failing closed, so a file that will not go is emptied and never read; then every `pending`
-     * file becomes this owner's, contents and first failure unchanged; then the apply runs, at every launch, with or
-     * without a session. A `pending` file that cannot be rewritten stays `pending` and is taken at the next known owner.
+     * The owner is set (lib/auth/local-claim.ts). A null key means the owner is not known yet (a session still
+     * restoring): files written now carry `pending`, and nothing is deleted or applied. A known key, with no early return
+     * when it has not changed: with `dropLocal` (a released sign-in that is not a claim; the claim step adopted the
+     * files it kept) every `local` file is deleted first, failing closed, so a file that will not go is emptied and never
+     * read; then every `pending` file becomes this owner's, contents and first failure unchanged; then, with `apply`, the
+     * apply runs. A `pending` file that cannot be rewritten stays `pending` and is taken at the next known owner.
      */
-    setOwner(key: string, opts: { apply: boolean }): void {
-      if (!opts.apply) {
+    setOwner(key: string | null, opts: { apply: boolean; dropLocal?: boolean }): void {
+      if (key === null) {
         owner = PENDING_OWNER;
         return;
       }
       const p = port();
       if (p) {
         try {
-          if (key !== LOCAL_OWNER) for (const { name, file } of files(p)) if (file.owner === LOCAL_OWNER) removeRescueFile(p, name);
+          if (opts.dropLocal) for (const { name, file } of files(p)) if (file.owner === LOCAL_OWNER) removeRescueFile(p, name);
           for (const { name, file } of files(p)) if (file.owner === PENDING_OWNER) put(p, name, { ...file, owner: key });
         } catch {
           report();
         }
       }
       owner = key;
-      applyAll();
+      if (opts.apply) applyAll();
     },
     /** Write's words could not be written: everything still waiting for this draft, whole. False when no file was written. */
     saveWrite(input: { id: string; childId: string; words: string; promptKey: string | null }): boolean {
