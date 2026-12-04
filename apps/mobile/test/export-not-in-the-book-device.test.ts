@@ -9,8 +9,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDisk, iosContainer, put, recorderDir, type Disk } from './helpers/expo-fs-standin';
 import { nodeDb } from './helpers/node-db';
+import type { SqlDb, SqlParam } from '../src/lib/db/sql';
 
-const h = vi.hoisted(() => ({ disk: null as unknown as Disk, session: null as string | null }));
+const h = vi.hoisted(() => ({ disk: null as unknown as Disk, session: null as string | null, ownerReadsLeft: null as number | null, orphanListUnreadable: false }));
 vi.mock('expo-file-system', async () => (await import('./helpers/expo-fs-standin')).expoFileSystem(() => h.disk));
 vi.mock('expo-crypto', () => ({ CryptoDigestAlgorithm: { SHA256: 'SHA-256' }, digest: async () => new ArrayBuffer(32), getRandomBytes: (n: number) => new Uint8Array(n).fill(7) }));
 vi.mock('expo-constants', () => ({ default: { expoConfig: { version: '1.0.0' } } }));
@@ -34,10 +35,28 @@ describe('[BL-388] LEGAL-REQ-034: device.ts, which recordings and for whom', () 
   beforeEach(() => {
     h.disk = createDisk(iosContainer('A5A1A5A1-0000-4000-8000-000000000388'));
     h.session = null;
+    h.ownerReadsLeft = null;
+    h.orphanListUnreadable = false;
     store.closeStore();
     const n = nodeDb();
     close = n.close;
-    store.openStore({ open: () => ({ db: n.db, close: () => {} }), now: () => '2027-02-01T08:00:00.000Z', newId: () => 'id-1' });
+    // The same database, except that the owner setting (after a number of good reads) or the orphan list can be made to
+    // fail as an unreadable row would.
+    const db: SqlDb = {
+      ...n.db,
+      get: <T>(sql: string, ...params: SqlParam[]) => {
+        if (h.ownerReadsLeft !== null && sql.includes('FROM settings') && params.includes('sync.ownerId')) {
+          if (h.ownerReadsLeft === 0) throw new Error('disk I/O error');
+          h.ownerReadsLeft -= 1;
+        }
+        return n.db.get<T>(sql, ...params);
+      },
+      all: <T>(sql: string, ...params: SqlParam[]) => {
+        if (h.orphanListUnreadable && sql.includes('FROM orphan_audio')) throw new Error('disk I/O error');
+        return n.db.all<T>(sql, ...params);
+      },
+    };
+    store.openStore({ open: () => ({ db, close: () => {} }), now: () => '2027-02-01T08:00:00.000Z', newId: () => 'id-1' });
     store.addChild({ name: 'Asha', birthday: '2026-03-08', dueDate: null, signsAs: 'Mama' });
     put(h.disk, `${h.disk.documents}${NAME}`, 700); // a same-name copy at the top of Documents: the recorder's wins
     put(h.disk, `${recorderDir(h.disk)}/${NAME}`, 900);
@@ -71,5 +90,30 @@ describe('[BL-388] LEGAL-REQ-034: device.ts, which recordings and for whom', () 
   it('another account signed in: none, so a recording with no author never goes to someone else', () => {
     h.session = 'acct-other';
     expect(exportSnapshot().orphans).toEqual([]);
+  });
+  it('signed in on a phone no account owns yet: each one, as when signed out', () => {
+    store.deleteSetting('sync.ownerId');
+    h.session = 'acct-asha';
+    expect(exportSnapshot().orphans!.map((o) => [o.fileName, o.onPhone])).toEqual([
+      [NAME, true],
+      ['recording-gone.aac', false],
+    ]);
+  });
+
+  it('signed in while the owner cannot be read: none, the safe side', () => {
+    h.session = 'acct-asha';
+    h.ownerReadsLeft = 0; // unreadable from the start: the export stops before anything is read for it
+    expect(() => exportSnapshot()).toThrow('disk I/O error');
+    h.ownerReadsLeft = 1; // the first read (whose letters are whose) works, the check before the recordings does not
+    const snap = exportSnapshot();
+    expect(snap.orphans).toEqual([]);
+    expect(snap.children).toEqual([]);
+  });
+
+  it('a list of recordings that cannot be read: none, and the rest of the export still builds', () => {
+    h.orphanListUnreadable = true;
+    const snap = exportSnapshot();
+    expect(snap.orphans).toEqual([]);
+    expect(snap.children.map((c) => c.name)).toEqual(['Asha']);
   });
 });
