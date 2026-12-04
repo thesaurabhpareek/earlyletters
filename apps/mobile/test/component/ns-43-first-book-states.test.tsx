@@ -6,7 +6,7 @@
  * What this proves: at the accessibility-5 text size every field, choice and reason on "Who is this book for?" and "What
  * does {child} call you?" is in the screen, whole, with no line limit, in reading order (on the first: Back, the
  * heading, the name field, born or expecting, the date, Add another child, the signed-in note and Use another account,
- * the reason, Continue; on the second: the heading, the field, the examples, the help, the reason, Continue), each with
+ * the reason, Continue; on the second: the heading, the field, the help, the examples, the reason, Continue), each with
  * its accessible name; the reason is a polite live region and a waiting Continue is marked disabled. What it does NOT prove: VoiceOver's own focus moves and announcements, stacking (className does
  * not reach this markup), the iOS date button (react-native-web draws the web date input), or scrolling on an SE 3.
  * Those are the device pass of R13, which stays a device row.
@@ -269,20 +269,40 @@ describe('[NS-43-R13] the first book at AX5 and with VoiceOver', () => {
     expect(html).not.toMatch(NO_LINE_LIMIT);
   });
 
-  it('[NS-43-R13] "What does {child} call you?": heading, the field named by the question, the examples as a named group, the help, the reason, Continue', async () => {
+  it('[NS-43-R13] "What does {child} call you?": heading, the field named by the question, the help, the examples as a named group, the reason, Continue', async () => {
     h.draft = draft({ step: 'signsAs', names: ['Asha'], birthday: '2026-03-01' });
     const html = await render();
     const title = esc(fill(o.signsAs.title, { child: 'Asha' }));
+    // The help is the field's own helper, right under it (BL-419): its own line of text, whole, read before the examples.
     inOrder(html, [
       `>${title}<`,
       `aria-label="${title}"`,
+      `>${esc(o.signsAs.notYetHelp)}<`,
       `>${esc(o.signsAs.examplesLabel)}<`,
       `aria-label="${esc(o.signsAs.examplesLabel)}"`,
       ...o.signsAs.examples.map((ex: string) => `>${esc(ex)}<`),
-      `>${esc(o.signsAs.notYetHelp)}<`,
       `>${esc(fill(o.signsAs.needSignsAs, { child: 'Asha' }))}<`,
       `>${esc(o.signsAs.cta)}<`,
     ]);
+    expect(html.split(`>${esc(o.signsAs.notYetHelp)}<`)).toHaveLength(2);
+    expect(html).not.toMatch(NO_LINE_LIMIT);
+    // VoiceOver also hears the help as the field's hint. react-native-web drops the hint from the markup, so it is pinned
+    // where it is set: the route hands the help to the field as its helper, passes no hint of its own, and the field
+    // speaks its helper as the hint.
+    const { readFileSync } = await import('node:fs');
+    const route = readFileSync(new URL('../../src/app/onboarding.tsx', import.meta.url), 'utf8');
+    const field = route.slice(route.indexOf('ref={signsAsField}'), route.indexOf('/>', route.indexOf('ref={signsAsField}')));
+    expect(field).toMatch(/helper=\{nearLimit\(textLength\(signsAs\), SIGNS_AS_MAX\) \? [^}]*\}\) : o\.signsAs\.notYetHelp\}/);
+    expect(field).not.toMatch(/accessibilityHint=/);
+    const textField = readFileSync(new URL('../../src/components/ui/text-field.tsx', import.meta.url), 'utf8');
+    expect(textField).toMatch(/const hint = \[helper, error\]\.filter\(Boolean\)\.join\('\. '\) \|\| undefined;/);
+    expect(textField).toMatch(/accessibilityHint=\{props\.accessibilityHint \?\? hint\}/);
+  });
+
+  it('[NS-43-R13] the help stays under the field, whole at AX5, once a signature is typed', async () => {
+    h.draft = draft({ step: 'signsAs', names: ['Asha'], birthday: '2026-03-01', signsAs: 'Mama' });
+    const html = await render();
+    inOrder(html, ['value="Mama"', `>${esc(o.signsAs.notYetHelp)}<`, `>${esc(o.signsAs.examplesLabel)}<`, `>${esc(o.signsAs.cta)}<`]);
     expect(html).not.toMatch(NO_LINE_LIMIT);
   });
 
@@ -291,6 +311,8 @@ describe('[NS-43-R13] the first book at AX5 and with VoiceOver', () => {
     h.draft = draft({ step: 'signsAs', names: ['Asha'], birthday: '2026-03-01', signsAs: at });
     const html = await render();
     inOrder(html, [`value="${esc(at)}"`, `>${esc(fill(copy.childrenExtra.edit.signsAsLimit, { n: SIGNS_AS_MAX }))}<`, `>${esc(o.signsAs.cta)}<`]);
+    // Near the limit the limit line is the field's helper, in the help's place (BL-419).
+    expect(html).not.toContain(`>${esc(o.signsAs.notYetHelp)}<`);
     expect(html).not.toContain(esc(fill(o.signsAs.needSignsAs, { child: 'Asha' })));
     expect(html).not.toMatch(NO_LINE_LIMIT);
   });

@@ -328,9 +328,12 @@ describe('[NS-43-R11] no language teaser in first run', async () => {
     const englishOnly = (content.languageCopy as { picker: { englishOnly: string } }).picker.englishOnly;
     const later = `${englishOnly} More languages in a later update.`;
     const planted = { ...roots, languageCopy: { ...content.languageCopy, picker: { ...content.languageCopy.picker, englishOnly: later } } };
-    const src = read('app/onboarding.tsx').replace('{o.signsAs.notYetHelp}', '{o.signsAs.notYetHelp}{languageCopy.picker.englishOnly}');
+    // Planted beside the "not yet" help, which is the signature field's own helper (BL-419), so the line would be on screen.
+    const route = read('app/onboarding.tsx');
+    const src = route.replace(': o.signsAs.notYetHelp}', ': `${o.signsAs.notYetHelp} ${languageCopy.picker.englishOnly}`}');
+    expect(src, 'the plant found the help it sits beside').not.toBe(route);
     expect(teasersOnFirstRun({ 'app/onboarding.tsx': src }, planted)).toContain(`app/onboarding.tsx languageCopy.picker.englishOnly: ${later}`);
-    expect(teasersOnFirstRun({ 'app/onboarding.tsx': read('app/onboarding.tsx') }, planted)).toEqual([]);
+    expect(teasersOnFirstRun({ 'app/onboarding.tsx': route }, planted)).toEqual([]);
   });
 
   it('[NS-43-R11] an English-only build hides the language row, and the row is the one language block on the first-book steps', async () => {
