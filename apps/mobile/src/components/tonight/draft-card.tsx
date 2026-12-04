@@ -17,6 +17,7 @@
  */
 import { MicrophoneIcon } from 'phosphor-react-native/src/icons/Microphone';
 import { View } from 'react-native';
+import { tokens } from '@scribe/design-tokens';
 import { ExcerptFade } from '@/components/motion/excerpt-fade';
 import { Card } from '@/components/ui/card';
 import { Text } from '@/components/ui/text';
@@ -42,7 +43,7 @@ export function DraftCard({ card, onPress }: { card: DraftCardModel; onPress: ()
         </Text>
         {card.clock ? (
           <View className="flex-row items-center gap-1" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden>
-            <MicrophoneIcon size={14} color={c.textMuted} weight="regular" />
+            <MicrophoneIcon size={tokens.iconSize.xs} color={c.textMuted} weight="regular" />
             <Text variant="letterDateline" style={{ fontVariant: ['tabular-nums'] }}>
               {card.clock}
             </Text>

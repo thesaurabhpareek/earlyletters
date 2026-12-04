@@ -412,3 +412,20 @@ describe('design tokens: hairline and progress lines (BL-1752)', () => {
     for (const mode of MODES) expect(ratio(`${tokens[mode].accent}66`, tokens[mode].bg), mode).toBeLessThan(3);
   });
 });
+
+describe('design tokens: icon sizes (BL-1752)', () => {
+  it('[DSR-008] the icon sizes are one named scale: 14, 16, 18, 20, 22, 24 and 28 pt, smallest first', () => {
+    expect(Object.values(tokens.iconSize)).toEqual([14, 16, 18, 20, 22, 24, 28]);
+  });
+  it('[DSR-008] every step is a whole point and larger than the one before, so two names never draw the same size', () => {
+    const sizes = Object.values(tokens.iconSize);
+    for (const s of sizes) expect(Number.isInteger(s)).toBe(true);
+    for (let i = 1; i < sizes.length; i++) expect(sizes[i]).toBeGreaterThan(sizes[i - 1]);
+  });
+  it('[DSR-008] a glyph sits inside its target and never sets it: the largest step stays under the 44 pt minimum', () => {
+    expect(tokens.iconSize.xxxl).toBeLessThan(tokens.target.min);
+  });
+  it('[DSR-008] the smallest step is no smaller than the smallest text, so an icon beside a line never reads smaller than it', () => {
+    expect(tokens.iconSize.xs).toBeGreaterThanOrEqual(tokens.minFontSize);
+  });
+});

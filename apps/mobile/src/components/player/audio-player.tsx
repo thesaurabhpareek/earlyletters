@@ -165,7 +165,7 @@ function PlayableRecording({
           hitSlop={4}
           testID="player.play"
           className="h-11 w-11 items-center justify-center rounded-full bg-primary active:opacity-80">
-          {p.playing ? <PauseIcon size={22} color={c.onAccent} weight="fill" /> : <PlayIcon size={22} color={c.onAccent} weight="fill" />}
+          {p.playing ? <PauseIcon size={tokens.iconSize.xl} color={c.onAccent} weight="fill" /> : <PlayIcon size={tokens.iconSize.xl} color={c.onAccent} weight="fill" />}
         </Pressable>
 
         <View

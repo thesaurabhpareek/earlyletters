@@ -175,7 +175,7 @@ function ReasonLine({ text, raised }: { text: string; raised: boolean }) {
     <Animated.View key={`${raised ? 'raised' : 'quiet'}:${text}`} entering={FadeIn.duration(tokens.motion.swapMs).reduceMotion(ReduceMotion.Never)} accessibilityLiveRegion="polite" className="mb-3" testID="addChild.reason">
       {raised ? (
         <View className="flex-row items-center gap-2 self-start rounded-2xl bg-secondary px-3 py-2">
-          <WarningCircleIcon size={18} color={c.caution} weight="bold" />
+          <WarningCircleIcon size={tokens.iconSize.md} color={c.caution} weight="bold" />
           <Text variant="footnote" tone="default" className="shrink">
             {text}
           </Text>

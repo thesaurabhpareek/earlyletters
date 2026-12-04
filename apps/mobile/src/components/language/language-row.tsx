@@ -10,6 +10,7 @@
 import { CaretRightIcon } from 'phosphor-react-native/src/icons/CaretRight';
 import { Platform, Pressable, View, type AccessibilityActionEvent } from 'react-native';
 import { languageInfo, type LanguageCode } from '@scribe/core';
+import { tokens } from '@scribe/design-tokens';
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
 import { useTheme } from '@/lib/a11y';
@@ -110,7 +111,7 @@ export function LanguageRow({ code, status, first, onChange, onRemove, onRetry }
             {[sameName ? null : info.english, line].filter(Boolean).join(', ')}
           </Text>
         </View>
-        {onChange && Platform.OS !== 'android' ? <CaretRightIcon size={16} color={c.textMuted} weight="bold" /> : null}
+        {onChange && Platform.OS !== 'android' ? <CaretRightIcon size={tokens.iconSize.sm} color={c.textMuted} weight="bold" /> : null}
       </Pressable>
       {onRemove ? (
         <Button variant="quiet" size="sm" label={languageCopy.remove} accessibilityLabel={fill(languageCopy.removeA11y, { name: info.english })} onPress={onRemove} />

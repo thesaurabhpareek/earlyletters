@@ -16,6 +16,7 @@ import { CaretDownIcon } from 'phosphor-react-native/src/icons/CaretDown';
 import { PlusIcon } from 'phosphor-react-native/src/icons/Plus';
 import { useState } from 'react';
 import { Pressable } from 'react-native';
+import { tokens } from '@scribe/design-tokens';
 import { Button } from '@/components/ui/button';
 import { ChoiceGroup } from '@/components/ui/choice-group';
 import { Sheet } from '@/components/ui/sheet';
@@ -59,7 +60,7 @@ export function ChildSwitcher({ surface = 'book' }: { surface?: SwitcherSurface 
         <Text variant="caption" caps tone="muted" className="shrink" style={{ letterSpacing: 1 }}>
           {fill(s.label, { child: active.name })}
         </Text>
-        <CaretDownIcon size={14} color={c.textMuted} weight="bold" />
+        <CaretDownIcon size={tokens.iconSize.xs} color={c.textMuted} weight="bold" />
       </Pressable>
 
       <Sheet open={open} onClose={close} title={s.title}>
@@ -82,7 +83,7 @@ export function ChildSwitcher({ surface = 'book' }: { surface?: SwitcherSurface 
             close();
             router.push('/settings/children/new');
           }}>
-          <PlusIcon size={20} color={c.accent} weight="bold" />
+          <PlusIcon size={tokens.iconSize.lg} color={c.accent} weight="bold" />
           <Text>{s.addButton}</Text>
         </Button>
       </Sheet>

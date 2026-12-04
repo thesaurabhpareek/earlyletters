@@ -355,21 +355,21 @@ export default function Write() {
   );
   const status = pageFull && saveState !== 'failed' ? (
     <View key="full" className="flex-row items-center gap-1.5" accessibilityLiveRegion="polite" testID="write.pageFull">
-      <WarningCircleIcon size={14} color={c.textMuted} weight="bold" />
+      <WarningCircleIcon size={tokens.iconSize.xs} color={c.textMuted} weight="bold" />
       <Text variant="footnote" className="shrink">
         {copy.write.tooLong}
       </Text>
     </View>
   ) : saveState === 'saved' ? (
       <Animated.View key="saved" entering={FadeIn.duration(tokens.motion.fadeMs).reduceMotion(ReduceMotion.Never)} className="flex-row items-center gap-1.5" accessibilityLiveRegion="polite">
-        <CheckIcon size={14} color={c.textMuted} weight="bold" />
+        <CheckIcon size={tokens.iconSize.xs} color={c.textMuted} weight="bold" />
         <Text variant="footnote" className="shrink">
           {pendingCopy.write.savedOnPhone}
         </Text>
       </Animated.View>
     ) : saveState === 'failed' ? (
       <Animated.View key="failed" entering={FadeIn.duration(tokens.motion.fadeMs).reduceMotion(ReduceMotion.Never)} className="flex-row items-center gap-1.5" accessibilityLiveRegion="polite" testID="write.notSaved">
-        <WarningCircleIcon size={14} color={c.textMuted} weight="bold" />
+        <WarningCircleIcon size={tokens.iconSize.xs} color={c.textMuted} weight="bold" />
         <Text variant="footnote" tone="default" className="shrink">
           {copy.write.notSaved}
         </Text>

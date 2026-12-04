@@ -563,6 +563,18 @@ const picture = {
   letterAxMaxPt: 88,
 } as const;
 
+/**
+ * Icon (Phosphor glyph) sizes in pt (DSR-008, BL-1752). Not `icon`, which is the app icon tile. The steps are the sizes
+ * screens already drew, so moving a screen onto them changes nothing anyone sees:
+ * - `xs` beside a footnote or caption line, and on a chip; `sm` a row's chevron or caret, a check in a chip;
+ * - `md` a warning or check beside body text, a small button's glyph; `lg` a list row's leading glyph, a button's glyph;
+ * - `xl` the check on a chosen row, Play and Pause on the round player; `xxl` an icon-only button's glyph;
+ * - `xxxl` the capture and large icon buttons.
+ * Every step stays under `target.min`: a glyph sits inside its target and never sets it. Icons do not yet grow with
+ * text (NS-33's 1.5 times cap); that waits on its own slice of the row.
+ */
+const iconSize = { xs: 14, sm: 16, md: 18, lg: 20, xl: 22, xxl: 24, xxxl: 28 } as const;
+
 /** Focus ring for Full Keyboard Access, Switch Control and web (WCAG 2.4.7 / 2.4.13). */
 const focusRing = { width: 2, offset: 2 } as const;
 
@@ -668,6 +680,7 @@ export const tokens = {
   stroke,
   progress,
   picture,
+  iconSize,
   focusRing,
 } as const;
 

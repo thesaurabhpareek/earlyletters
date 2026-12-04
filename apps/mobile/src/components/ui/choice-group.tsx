@@ -112,7 +112,7 @@ function SegmentChoice<T extends string>({ option, checked, grow, onPress, testI
         Platform.select({ web: 'outline-none focus-visible:ring-2 focus-visible:ring-ring' }),
       )}
       style={[{ borderWidth: checked ? tokens.stroke.selected : tokens.stroke.control, borderColor: checked ? c.accent : c.controlBorder }, press.animatedStyle]}>
-      {checked && <CheckIcon size={16} color={c.accent} weight="bold" />}
+      {checked && <CheckIcon size={tokens.iconSize.sm} color={c.accent} weight="bold" />}
       {option.render ? option.render(checked) : <Text variant="labelSmall" className="text-center">{option.label}</Text>}
     </AnimatedPressable>
   );
@@ -133,7 +133,7 @@ function ListChoice<T extends string>({ option, checked, onPress, testID }: { op
         {option.render ? option.render(checked) : <Text variant="label">{option.label}</Text>}
         {option.description ? <Text variant="footnote">{option.description}</Text> : null}
       </View>
-      <View style={{ width: 24, alignItems: 'center' }}>{checked && <CheckIcon size={22} color={c.accent} weight="bold" />}</View>
+      <View style={{ width: 24, alignItems: 'center' }}>{checked && <CheckIcon size={tokens.iconSize.xl} color={c.accent} weight="bold" />}</View>
     </AnimatedPressable>
   );
 }
@@ -160,7 +160,7 @@ export function Chip({ label, variant = 'suggestion', selected = false, icon: Ic
   const iconColor = tag ? c.text : selected ? c.accent : c.textMuted;
   const body = (
     <>
-      {IconCmp ? <IconCmp size={14} color={iconColor} weight="bold" /> : selected && !tag ? <CheckIcon size={14} color={c.accent} weight="bold" /> : null}
+      {IconCmp ? <IconCmp size={tokens.iconSize.xs} color={iconColor} weight="bold" /> : selected && !tag ? <CheckIcon size={tokens.iconSize.xs} color={c.accent} weight="bold" /> : null}
       <Text variant={tag ? 'caption' : 'labelSmall'} tone="default">
         {label}
       </Text>
