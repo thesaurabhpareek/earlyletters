@@ -10,6 +10,7 @@
  * A false return from setDraftReview (the draft is being recorded or let go, or is gone) is a refusal and is not retried.
  * BL-2374: a put-back or view write that throws waits the same way (a lost put-back would bring the machine's fix back
  * over the person's choice on reopen), and the writer's `settled` takes "Not saved yet" away once nothing waits.
+ * BL-2381: its twin `unsettled` tells Review when a write first throws, so the line shows at once, before any Close.
  *
  * Run with fake timers against the real writer and the real store, through the same call review.tsx makes
  * (setDraftReview). The "kill" is stopping: nothing is called after it, and what the store holds is all that is left.
@@ -31,6 +32,7 @@ vi.mock('../src/lib/db/repos/open-native', () => ({
 const store = await import('../src/lib/store');
 const { cleanSpoken } = await import('../src/lib/transcription-queue/clean');
 const { TYPED_WRITE_DEBOUNCE_MS, mountReview, restoreApplied, reviewWriter, wordsBase } = await import('../src/lib/capture/review-persist.logic');
+const { reviewHasOwnChanges } = await import('../src/components/capture/review-view.logic');
 
 const now = () => '2026-10-03T09:00:00.000Z';
 let seq = 0;
@@ -67,6 +69,7 @@ type Call = { at: number; text: string | null | undefined; result: boolean | 'th
  */
 function openReview(opts: { keepReturn?: boolean } = {}) {
   const settled = vi.fn();
+  const unsettled = vi.fn();
   const child = store.addChild({ name: 'Asha', birthday: '2026-03-01', dueDate: null, signsAs: 'Mama' }).id;
   const d = store.createDraft({ childId: child, captureMode: 'spoken', promptKey: null, audioUri: 'file:///Documents/recording-1.m4a', audioDurationMs: 4000 });
   store.setDraftTranscript(d.id, SAID);
@@ -82,7 +85,7 @@ function openReview(opts: { keepReturn?: boolean } = {}) {
     const ok = store.setDraftReview(d.id, BASE, patch);
     calls.push({ at: at(), text: patch.text, result: ok });
     if (opts.keepReturn) return ok;
-  }, TYPED_WRITE_DEBOUNCE_MS, undefined, settled);
+  }, TYPED_WRITE_DEBOUNCE_MS, undefined, settled, unsettled);
   /** One change of the person's words, as the Change words field sends it. */
   const edit = (text: string) => writer.text(text);
   /** What a kill leaves, read the way Review's mount reads it: the person's words on reopen, or null for the fixes. */
@@ -93,7 +96,7 @@ function openReview(opts: { keepReturn?: boolean } = {}) {
     const m = mountReview({ saved: store.getDraftReview(d.id), words: SAID, defaultView: 'fixes' });
     return m.userText ?? finalText(SAID, m.view === 'exact' ? [] : restoreApplied(fixes(), m.putBack).applied);
   };
-  return { draftId: d.id, writer, edit, reopened, reopenedLetter, calls, written, disk, at, settled };
+  return { draftId: d.id, writer, edit, reopened, reopenedLetter, calls, written, disk, at, settled, unsettled };
 }
 
 describe('[F06-REQ-036] [F04-REQ-011] [RT-REV-02] [RT-REV-07] a long burst of editing is written at least every 300 ms', () => {
@@ -556,6 +559,123 @@ describe('[BL-2374] "Not saved yet" goes once everything waiting is written, as 
     r.writer.flush();
     r.writer.view('exact');
     expect(r.settled).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('[BL-2381] a write that throws tells Review at once, so "Not saved yet" shows before any Close', () => {
+  /**
+   * Review's screen as review.tsx wires the two callbacks: `unsettled` shows the line, `settled` takes it away, and
+   * Close's hint is the saved line only while neither the line nor a change of the person's is there (BL-2376).
+   */
+  function screen(r: ReturnType<typeof openReview>) {
+    let notSaved = false;
+    r.unsettled.mockImplementation(() => {
+      notSaved = true;
+    });
+    r.settled.mockImplementation(() => {
+      notSaved = false;
+    });
+    const proposed = fixes().length;
+    const hint = (s: { applied: number; view: 'fixes' | 'exact' }) =>
+      notSaved || reviewHasOwnChanges({ userText: null, applied: s.applied, proposed, view: s.view, openedView: 'fixes' }) ? undefined : 'saved';
+    return { notSaved: () => notSaved, hint };
+  }
+
+  it('the first view chosen again could not be written: the line shows and the hint drops at once, with no Close', () => {
+    const r = openReview();
+    const s = screen(r);
+    const all = fixes().length;
+    r.writer.view('exact');
+    r.disk.full = true;
+    r.writer.view('fixes'); // taken back: no change of the person's on screen, yet "Exactly as said" is still on the draft
+    expect(r.unsettled).toHaveBeenCalledTimes(1);
+    expect(s.notSaved()).toBe(true);
+    expect(s.hint({ applied: all, view: 'fixes' })).toBeUndefined();
+    expect(mountReview({ saved: store.getDraftReview(r.draftId), words: SAID, defaultView: 'fixes' }).view).toBe('exact');
+    r.disk.full = false;
+    expect(r.writer.flush()).toBe(true); // the next Close writes it
+    expect(r.settled).toHaveBeenCalledTimes(1);
+    expect(s.hint({ applied: all, view: 'fixes' })).toBe('saved');
+  });
+
+  it('a put-back undone that could not be written: the line shows at once, and the hint drops', () => {
+    const r = openReview();
+    const s = screen(r);
+    const all = fixes().length;
+    r.writer.putBack([fixes()[0]]);
+    r.disk.full = true;
+    r.writer.putBack([]); // undone: the machine fix is back on screen, but the put-back is still on the draft
+    expect(r.unsettled).toHaveBeenCalledTimes(1);
+    expect(s.hint({ applied: all, view: 'fixes' })).toBeUndefined();
+    expect(r.reopenedLetter()).not.toBe(finalText(SAID, fixes())); // a reopen would differ from the screen
+  });
+
+  it('once per failure: a disk that stays full calls it once, through put-backs, views, a long burst and every flush', () => {
+    const r = openReview();
+    r.disk.full = true;
+    r.writer.view('exact');
+    r.writer.putBack([fixes()[0]]);
+    r.writer.view('fixes');
+    for (let i = 1; i <= 30; i++) {
+      r.edit(SAID + MORE.slice(0, i));
+      vi.advanceTimersByTime(100);
+    }
+    r.writer.flush();
+    r.writer.flush();
+    expect(r.calls.filter((c) => c.result === 'threw').length).toBeGreaterThan(5);
+    expect(r.unsettled).toHaveBeenCalledTimes(1);
+    expect(r.settled).not.toHaveBeenCalled();
+  });
+
+  it('typed words: a timer write that throws shows the line at once, as Write shows its line on a write that did not go through', () => {
+    const r = openReview();
+    r.edit('Asha');
+    r.disk.full = true;
+    vi.advanceTimersByTime(TYPED_WRITE_DEBOUNCE_MS - 1);
+    expect(r.unsettled).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(r.unsettled).toHaveBeenCalledTimes(1);
+  });
+
+  it('a flush that throws (Done, Close, Keep, leaving the foreground) calls it when nothing had failed before', () => {
+    const r = openReview();
+    r.edit('Asha');
+    r.disk.full = true;
+    expect(r.writer.flush()).toBe(false);
+    expect(r.unsettled).toHaveBeenCalledTimes(1);
+  });
+
+  it('the two take turns, unsettled first: a new failure after settled calls it again', () => {
+    const r = openReview();
+    const order: string[] = [];
+    r.unsettled.mockImplementation(() => order.push('unsettled'));
+    r.settled.mockImplementation(() => order.push('settled'));
+    for (let round = 0; round < 3; round++) {
+      r.disk.full = true;
+      r.writer.view(round % 2 ? 'fixes' : 'exact');
+      r.writer.flush();
+      r.disk.full = false;
+      r.writer.flush();
+      r.writer.flush();
+    }
+    expect(order).toEqual(['unsettled', 'settled', 'unsettled', 'settled', 'unsettled', 'settled']);
+  });
+
+  it('never in ordinary saving, and never for a refusal (the draft is being let go or is gone)', () => {
+    const r = openReview();
+    r.writer.view('exact');
+    r.writer.putBack([fixes()[0]]);
+    r.edit('Asha');
+    vi.advanceTimersByTime(TYPED_WRITE_DEBOUNCE_MS);
+    r.writer.flush();
+    expect(store.beginDiscard(r.draftId)).toBe(true);
+    r.writer.view('fixes');
+    r.edit('Asha, the rain');
+    vi.advanceTimersByTime(TYPED_WRITE_DEBOUNCE_MS);
+    r.writer.flush();
+    expect(r.calls.some((c) => c.result === false)).toBe(true); // refused, not thrown
+    expect(r.unsettled).not.toHaveBeenCalled();
+    expect(r.settled).not.toHaveBeenCalled();
   });
 });
 
