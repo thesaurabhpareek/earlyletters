@@ -27,7 +27,7 @@
  * field comes back with the stale line gone (P8a critics S1, lens A2).
  */
 import { router } from 'expo-router';
-import { useChildren } from '@/components/child/use-children';
+import { useHoldsABook } from '@/components/child/use-children';
 import { useEffect, useRef, useState } from 'react';
 import { Linking, Platform, TextInput, View } from 'react-native';
 import { tokens } from '@scribe/design-tokens';
@@ -77,8 +77,8 @@ export default function CodeStep() {
   // memoised render would read once. (The compiler also skips it today for its try/finally; this says it on purpose.)
   'use no memo';
   const auth = useAuth();
-  // The has-a-book signal the sign-in sheet uses for its cover: "still on this phone" is true only with a book here.
-  const { active } = useChildren();
+  // "Still on this phone" is true only with a book here, a hidden book included (BL-489 point 3).
+  const bookHere = useHoldsABook();
   const c = useColors();
   const ax = useIsAccessibilitySize();
   const ready = useFontsReady();
@@ -204,6 +204,8 @@ export default function CodeStep() {
     if (r.ok) {
       setPendingEmail(address);
       setNow(Date.now());
+      // Spoken on iOS, where a live region alone is not read (BL-489 point 1); the live region below carries it on Android.
+      announce(k.resent);
       setNote(k.resent);
       submitted.current = '';
     } else if (r.error !== 'cancelled') {
@@ -332,7 +334,7 @@ export default function CodeStep() {
           and only when this phone holds a book: on a fresh install there are no letters here to be safe. */}
       {message ? (
         <ErrorLine message={message} />
-      ) : active ? (
+      ) : bookHere ? (
         <Text variant="subhead" tone="muted">
           {k.lettersSafe}
         </Text>
@@ -371,7 +373,15 @@ export default function CodeStep() {
             {k.noMailHelp}
           </Text>
         ) : null}
-        <QuietButton label={copy.auth.troubleButton} onPress={() => setHelpOpen((v) => !v)} />
+        <QuietButton
+          label={copy.auth.troubleButton}
+          onPress={() => {
+            const open = !helpOpen;
+            setHelpOpen(open);
+            // Spoken when it opens (BL-489 point 1); the live region below carries it on Android.
+            if (open) announce(copy.auth.noEmailHelp);
+          }}
+        />
         {helpOpen ? (
           <Text variant="subhead" tone="muted" accessibilityLiveRegion="polite">
             {copy.auth.noEmailHelp}

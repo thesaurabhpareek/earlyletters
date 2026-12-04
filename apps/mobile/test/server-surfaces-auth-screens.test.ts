@@ -371,7 +371,8 @@ describe('[S54] Check your email', () => {
   });
 
   it('"Trouble signing in?" opens its help line in place', () => {
-    expect(codeStep).toMatch(/label=\{copy\.auth\.troubleButton\} onPress=\{\(\) => setHelpOpen\(\(v\) => !v\)\}/);
+    // A toggle, spoken when it opens (BL-489 point 1, test/bl-489-sign-in-notes.test.ts).
+    expect(codeStep).toMatch(/label=\{copy\.auth\.troubleButton\}\s*onPress=\{\(\) => \{\s*const open = !helpOpen;\s*setHelpOpen\(open\);/);
     expect(codeStep).toMatch(/\{copy\.auth\.noEmailHelp\}/);
   });
 
@@ -434,10 +435,10 @@ describe('[S54] Check your email', () => {
     const frame = between(ui, 'export function SheetFrame(', 'export function');
     expect(frame).toMatch(/\{closeLabel \? \(\s*<ModalHeader onClose=\{close\} closeLabel=\{closeLabel\} closeDisabled=\{closeDisabled\}/);
     expect(frame.indexOf('<ModalHeader'), 'the header is outside the keyboard-avoiding scroll').toBeLessThan(frame.indexOf('<KeyboardAvoidingView'));
-    // "Your letters are safe on this phone." only while waiting, and only when this phone holds a book (the sheet's own
-    // has-a-book signal): a fresh install has no letters here.
-    expect(codeStep).toMatch(/const \{ active \} = useChildren\(\);/);
-    expect(codeStep).toMatch(/\{message \? \(\s*<ErrorLine message=\{message\} \/>\s*\) : active \? \(\s*<Text variant="subhead" tone="muted">\s*\{k\.lettersSafe\}\s*<\/Text>\s*\) : null\}/);
+    // "Your letters are still on this phone." only while waiting, and only when this phone holds a book, a hidden book
+    // included (BL-489 point 3, test/bl-489-sign-in-notes.test.ts): a fresh install has no letters here.
+    expect(codeStep).toMatch(/const bookHere = useHoldsABook\(\);/);
+    expect(codeStep).toMatch(/\{message \? \(\s*<ErrorLine message=\{message\} \/>\s*\) : bookHere \? \(\s*<Text variant="subhead" tone="muted">\s*\{k\.lettersSafe\}\s*<\/Text>\s*\) : null\}/);
   });
 
   it('opening the link shows "Signing you in" with the small spinner and nothing read twice', () => {
