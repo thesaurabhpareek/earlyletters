@@ -114,7 +114,7 @@ Load D2's exported Go templates (`supabase/templates/`, generated from `packages
   `{{ .SiteURL }}/auth/callback#token_hash={{ .TokenHash }}&type=email`
   (email change: `type=email_change`). The token hash sits after `#`, so it is never sent to Vercel, never in server logs, and a mail scanner that fetches the page cannot use it (SECURITY.md 3.1). `{{ .ConfirmationURL }}` points at Supabase's `/auth/v1/verify`, which verifies on a plain GET; Supabase's own docs say scanners such as Microsoft Safe Links consume it ("Email prefetching").
   **Change needed in D2's lane:** `packages/emails/src/templates/supabase.ts` `linkFor` builds `?token_hash=...` (query string). That puts an L4 token in a URL query, which LEGAL-REQ-014 and DATA_CLASSIFICATION section 2 forbid. Use `#` instead, and make `token-hash` the only mode used for production export.
-- Every sign-in template also shows `{{ .Token }}` (the 6-digit code) for the other-device case.
+- Every sign-in template also shows `{{ .Token }}` (the 8-digit code) for the other-device case.
 - No tracking pixels and no images at all: the auth templates use the text wordmark, because SMTP cannot carry the inline logo and nothing in an email loads from a server (docs/brand/EMAIL_IDENTITY.md 4.6); no URL shorteners, no `{{ .Data }}` fields (user metadata is user-controlled text; rendering it in our email is an injection channel).
 - Templates to load: Confirm sign up (`verify-email`), Magic link (`sign-in-link`), Change email address (`email-changed-new-address`), Reauthentication (optional, see SECURITY.md 3.7).
 - Security notifications to turn **on**: Email address changed, Sign-in method linked, Sign-in method removed (needs copy from C1; until then keep Supabase's default text rather than leaving it off). Leave password, phone and MFA notifications off (none of those exist at v1.0).
@@ -142,12 +142,12 @@ Path rule found while checking: `[auth.email.template.*] content_path` is relati
 | `auth.enable_manual_linking` | false | Sign In / Providers > Manual linking | `security_manual_linking_enabled` |
 | `auth.email.enable_confirmations` | true | Email provider > Confirm email | `mailer_autoconfirm` = **false** |
 | `auth.email.double_confirm_changes` | true | Email provider > Secure email change | `mailer_secure_email_change_enabled` |
-| `auth.email.otp_length` | 6 | Email provider > Email OTP length | `mailer_otp_length` |
+| `auth.email.otp_length` | 8 | Email provider > Email OTP length | `mailer_otp_length` |
 | `auth.email.otp_expiry` | 900 | Email provider > Email OTP expiration | `mailer_otp_exp` |
 | `auth.email.max_frequency` | `1m` | SMTP > Minimum interval per user | `smtp_max_frequency` = 60 |
 | `auth.rate_limit.email_sent` | 100 | Rate Limits > emails per hour | `rate_limit_email_sent` |
 | `auth.rate_limit.sign_in_sign_ups` | 30 | Rate Limits > sign-ups and sign-ins | `rate_limit_otp` |
-| `auth.rate_limit.token_verifications` | 30 | Rate Limits > token verifications | `rate_limit_verify` |
+| `auth.rate_limit.token_verifications` | 15 | Rate Limits > token verifications | `rate_limit_verify` |
 | `auth.rate_limit.token_refresh` | 150 | Rate Limits > token refreshes | `rate_limit_token_refresh` |
 | templates and notifications | `supabase/templates/*` | Emails > Templates | `management-api.json` |
 

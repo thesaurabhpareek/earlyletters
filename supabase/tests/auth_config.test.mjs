@@ -70,8 +70,8 @@ check('the app sends the allowlisted redirect (AUTH_CALLBACK_PATH on brand.web.o
   assert.equal(`${auth.site_url}${path}`, auth.additional_redirect_urls[0]);
 });
 
-check('email OTP: 6 digits, 15 minutes, confirmations on, secure email change on, 60 s per address', () => {
-  assert.equal(email.otp_length, 6);
+check('email OTP: 8 digits (CR-189), 15 minutes, confirmations on, secure email change on, 60 s per address', () => {
+  assert.equal(email.otp_length, 8);
   assert.equal(email.otp_expiry, 900);
   assert.equal(email.enable_confirmations, true);
   assert.equal(email.double_confirm_changes, true);
@@ -79,8 +79,8 @@ check('email OTP: 6 digits, 15 minutes, confirmations on, secure email change on
   assert.equal(email.enable_signup, true);
 });
 
-check('rate limits match supabase/auth-email.md 3.6', () => {
-  assert.deepEqual(auth.rate_limit, { email_sent: 100, sign_in_sign_ups: 30, token_verifications: 30, token_refresh: 150 });
+check('rate limits match supabase/auth-email.md 3.6 (token_verifications 15 per IP per 5 minutes, CR-189 ruling, was 30)', () => {
+  assert.deepEqual(auth.rate_limit, { email_sent: 100, sign_in_sign_ups: 30, token_verifications: 15, token_refresh: 150 });
 });
 
 check('[IAM-R07][IAM-R11] sessions and sign-in switches (BL-727 pins the reuse interval)', () => {
