@@ -217,6 +217,17 @@ describe('[BL-2377] the rescue folder is the third owner-bound store', () => {
     off();
   });
 
+  it('a phone that still waits on the claim stays local: with sync on the apply waits for the answer, with sync off or unread it applies', () => {
+    const off = bindDeviceOnlyOwners();
+    auth.setClaimReaders({ owner: () => null, hasLocalData: () => true });
+    auth.publishAuth({ status: 'checkingConsent', userId: ASHA, method: null } as never);
+    auth.publishAuth({ status: 'ready', userId: ASHA, sync: 'on' } as never);
+    auth.publishAuth({ status: 'ready', userId: ASHA, sync: 'off' } as never);
+    auth.publishAuth({ status: 'ready', userId: ASHA, sync: 'unknown' } as never);
+    expect(h.rescue).toEqual(['rescue.setOwner:local:wait', 'rescue.setOwner:local:wait', 'rescue.setOwner:local:apply', 'rescue.setOwner:local:apply']);
+    off();
+  });
+
   it('a session mounted signed in but not released gets the account\'s key at once (subscribeAuth does not replay)', () => {
     auth.setClaimReaders({ owner: () => ASHA, hasLocalData: () => false });
     auth.publishAuth({ status: 'checkingConsent', userId: ASHA } as never);
@@ -230,8 +241,8 @@ describe('[BL-2377] the rescue folder is the third owner-bound store', () => {
     auth.setClaimReaders({ owner: () => null, hasLocalData: () => true });
     auth.publishAuth({ status: 'ready', userId: ASHA, sync: 'on' } as never);
     if (await adoptDeviceOnlyLocal(ASHA)) auth.confirmAccountClaim(ASHA);
-    // The claim waits: the account's key, nothing applied and nothing local dropped; then the adopt, then the release.
-    expect(h.rescue).toEqual([`rescue.setOwner:${ownerKey(ASHA)}:wait`, `rescue.adopt:${ownerKey(ASHA)}`, `rescue.setOwner:${ownerKey(ASHA)}:apply:drop`]);
+    // The claim waits: still local, nothing applied and nothing dropped; then the adopt, then the release.
+    expect(h.rescue).toEqual(['rescue.setOwner:local:wait', `rescue.adopt:${ownerKey(ASHA)}`, `rescue.setOwner:${ownerKey(ASHA)}:apply:drop`]);
     off();
     h.rescueAdopt = 'failed';
     expect(await adoptDeviceOnlyLocal(ASHA)).toBe(false);

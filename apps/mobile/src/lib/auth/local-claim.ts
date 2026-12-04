@@ -55,14 +55,20 @@ function setOwners(key: string, rescue: RescueOwner = { key, apply: true, dropLo
 
 /**
  * The rescue owner of a state that sets no owner for days and moments. With no session: not known while restoring
- * (files carry `pending`, nothing applies), else `local`. Signed in but not released (consent, a claim to confirm, sync
- * off, signing out): the account's key, so a write that fails now is never filed as an unclaimed `local` file; nothing
- * `local` is dropped, and the apply runs only once the claim question is settled in a ready session (sync on or off).
+ * (files carry `pending`, nothing applies), else `local`. Signed in but not released (consent, sync off or not yet
+ * read, a sign-out still waiting): nothing `local` is dropped, and the apply runs only in a ready session. While the
+ * phone still waits on "Keep in this account" (it has letters and no owner), the owner is `local`, as for days and
+ * moments: the claim then adopts those files or leaves them with the phone, and a ready session that never shows the
+ * claim (sync off or not yet read) applies them as a signed-out phone would. Otherwise it is the account's key, so a write that fails before
+ * the release is never filed as an unclaimed `local` file and deleted at it.
  */
 function rescueOwnerFor(s: AuthState): RescueOwner {
   const id = authUserId(s);
   if (!id) return s.status === 'restoring' ? { key: null, apply: false, dropLocal: false } : { key: LOCAL_FILE_OWNER, apply: true, dropLocal: false };
-  return { key: ownerKey(id), apply: s.status === 'ready' && !accountClaimPending(), dropLocal: false };
+  const ready = s.status === 'ready';
+  if (!accountClaimPending()) return { key: ownerKey(id), apply: ready, dropLocal: false };
+  // The claim prompt shows only with sync on: there the apply waits for the person's answer.
+  return { key: LOCAL_FILE_OWNER, apply: ready && s.sync !== 'on', dropLocal: false };
 }
 
 /** Mounted with the session provider. Returns the unbind. */

@@ -25,7 +25,8 @@
  * rule 2's copy under the pull's own `kept-<id>`; a good save that drops a file it did not write; the book hook without
  * its letter check. lib/auth/local-claim.ts, with test/local-claim.test.ts: a signed-in session that is not released
  * filed as local, never applied with sync off, dropping local files, or applied while a claim waits; the change not
- * followed, or not read at mount.
+ * followed, or not read at mount; a phone waiting on the claim filed under the account, or never applied with sync off,
+ * or applied with sync on.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Edit } from '@scribe/core';
@@ -449,6 +450,29 @@ describe('[BL-2377] a simulated kill: close the store, reopen, apply once the ow
     next.auth.setClaimReaders({ owner: () => MAMA, hasLocalData: () => true });
     next.auth.publishAuth({ status: 'ready', userId: MAMA, sync: 'off' } as never);
     expect(next.auth.currentAuthUserId()).toBe(null); // not released
+    expect(typed(id)).toBe(LATER);
+    expect(names()).toEqual([]);
+  });
+  it('signed in with sync off on a phone with letters and no owner yet: a failed write is local and the next launch applies it', async () => {
+    const app = await relaunch(null);
+    const asha = book(app);
+    const id = typedDraft(app, asha);
+    const unowned = { owner: () => null, hasLocalData: () => true };
+    app.auth.setClaimReaders(unowned);
+    app.auth.publishAuth({ status: 'ready', userId: MAMA, sync: 'off' } as never);
+    expect(app.auth.accountClaimPending()).toBe(true);
+    const w = openWrite(app, asha, { existing: id, initial: WORDS });
+    h.fail = FULL;
+    w.type(LATER);
+    h.fail = null;
+    expect(json(`w-${id}.json`).owner).toBe('local');
+    app.store.closeStore();
+    const next = await launch();
+    next.auth.resetAuthStoreForTests();
+    next.claim.bindDeviceOnlyOwners();
+    next.auth.publishAuth({ status: 'restoring' } as never);
+    next.auth.setClaimReaders(unowned);
+    next.auth.publishAuth({ status: 'ready', userId: MAMA, sync: 'off' } as never);
     expect(typed(id)).toBe(LATER);
     expect(names()).toEqual([]);
   });
