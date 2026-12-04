@@ -41,17 +41,24 @@ export function googleSignInAvailable(): boolean {
 }
 
 /**
- * `sameAccount`: a sign-in again while signed in (Delete account's step-up, BL-2390). Google's sheet is then opened with
- * the signed-in account's Google email as `loginHint` (google-hint.logic.ts), so it suggests that account first. Only a
- * suggestion: the free module's `loginHint` is iOS-only and prefills "if possible", and the person can still pick another
- * account. The module has no account filter (Android's `filterByAuthorizedAccounts` is in the paid One Tap module, and
- * `configure({ accountName })` is Android-only and global; this build signs in with Google on iOS only). So the caller's
- * same-user check stays the safeguard. A session that cannot be read gives no hint, and the sheet opens as before.
+ * `sameAccount`: a sign-in again while signed in (Delete account's step-up, BL-2390). Google's sheet is then opened
+ * with the signed-in account's Google email as `loginHint` (google-hint.logic.ts), so it suggests that account first.
+ * GIDSignIn sends the hint to Google's servers as the OAuth `login_hint`; only Google receives it, and Google already
+ * holds that account. Only a suggestion: the free module's `loginHint` is iOS-only and prefills "if possible", and the
+ * person can still pick another account. The module has no account filter (Android's `filterByAuthorizedAccounts` is in
+ * the paid One Tap module, and `configure({ accountName })` is Android-only and global; this build signs in with Google
+ * on iOS only). So the caller's same-user check stays the safeguard. A session that cannot be read gives no hint, and
+ * the sheet opens as before.
  */
 export interface GoogleSignInOptions {
   sameAccount?: boolean;
 }
 
+/**
+ * The hint is read from supabase-js's session, and that read is not always local: getSession() refreshes an access token
+ * that expires within its margin (about 90 seconds in @supabase/auth-js 2.117.2) over the network before it answers, so
+ * on a stale session the sheet opens only after that call. A read that throws or finds no session gives no hint.
+ */
 async function signedInHint(sb: SupabaseClient): Promise<string | undefined> {
   try {
     const { data } = await sb.auth.getSession();
