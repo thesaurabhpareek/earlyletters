@@ -290,10 +290,13 @@ const nameRe = (name: string) =>
   UNSPACED_SCRIPT.test(name)
     ? new RegExp(escapeRe(name), 'iu')
     : new RegExp(`(?<!${SPACED_LETTER})${escapeRe(name)}(?!${SPACED_LETTER})`, 'iu');
-// Characters a reader does not see: format characters (zero-width space and joiners, word joiner, byte order mark, soft
-// hyphen) and variation selectors. They are taken out before the names are looked for, so one between two Han letters
-// does not hide that the letters touch, and one inside a name does not break it.
-const INVISIBLE = /[\p{Cf}\p{Variation_Selector}]/gu;
+// Characters a reader may not see: Unicode's default-ignorable code points, which hold the format characters (zero-width
+// space and joiners, word joiner, byte order mark, soft hyphen), variation selectors, the combining grapheme joiner and
+// the Hangul fillers. Each sentence is read twice, once as written and once with these taken out, and is refused if
+// either reading names a language. Taken out, one between two Han letters no longer hides that the letters touch, and
+// one inside a name no longer breaks it. Left in, a zero-width space or soft hyphen still ends the word before it, as a
+// reader sees it.
+const INVISIBLE = /\p{Default_Ignorable_Code_Point}/gu;
 
 /**
  * Unspaced words that contain a language name or alias but name no language. Such a word is blanked out before the
@@ -336,6 +339,12 @@ const ENDS_BEFORE_WAI = [
   '\u5ba4', // shiwai, "outdoors"
   '\u6821', // xiaowai, "off campus"
   '\u5883', // jingwai, "outside the border"
+  '\u683c', // gewai, "especially"
+  '\u6236', // huwai, "outdoors", traditional
+  '\u5bf9', '\u5c0d', // duiwai, "external", simplified and traditional
+  '\u91ce', // yewai, "the wild"
+  '\u8bfe', '\u8ab2', // kewai, "after class", simplified and traditional
+  '\u95e8', '\u9580', // menwai, "outside the door", simplified and traditional
 ];
 const notLanguageNameRe = new RegExp(
   `(?:(?<!\\p{Script=Han})|(?<=[${SAFE_BEFORE.join('')}]))(?:${NOT_LANGUAGE_NAMES.map(escapeRe).join('|')})`,
@@ -349,9 +358,11 @@ const BLANK = '\u4e00';
 function namesUnshipped(sentences: string[], packs: Pack[], shipped: Set<string>): string[] {
   const out: string[] = [];
   for (const sentence of sentences) {
-    const read = sentence.replace(INVISIBLE, '').replace(notLanguageNameRe, BLANK);
+    const reads = [sentence, sentence.replace(INVISIBLE, '')].map((t) => t.replace(notLanguageNameRe, BLANK));
     for (const pack of packs) {
-      if (!shipped.has(pack.code) && pack.names.some((n) => nameRe(n).test(read))) out.push(`${pack.code}: ${sentence}`);
+      if (!shipped.has(pack.code) && pack.names.some((n) => reads.some((r) => nameRe(n).test(r)))) {
+        out.push(`${pack.code}: ${sentence}`);
+      }
     }
   }
   return out;
@@ -445,6 +456,9 @@ describe('[NS-17-R4] the listing names only shipped languages', () => {
       '\u652f\u6301french', // "supports french"
       'french\u4fe1', // "french letter"
       '\u652f\u6301French\u548c\u4e2d\u6587', // a Latin name and the native name in one line
+      '\u30d5\u30e9french', // katakana before it
+      'french\u3042', // hiragana after it
+      '\u0e20\u0e32\u0e29\u0e32french', // Thai before it
     ]) {
       expect(namesUnshipped([line], packs, en)).toContain(`fr: ${line}`);
     }
@@ -462,9 +476,20 @@ describe('[NS-17-R4] the listing names only shipped languages', () => {
       '\u6d77\ufe00\u5916\u56fd\u8bed', // variation selector
       '\u652f\u6301\u56fd\u200d\u8bed', // zero-width joiner inside the alias
       '\u4e2d\u200c\u6587', // zero-width non-joiner inside the native name
+      '\u53e6\u034f\u5916\u56fd\u8bed', // combining grapheme joiner
+      '\u53e6\u200b\u2060\u5916\u56fd\u8bed', // two invisible characters together
+      '\u652f\u6301\u56fd\u200b\u8bed\u548c\u4e2d\u200b\u6587', // one in each of two names
+      // A zero-width space is a word break: the alias written after it is a word of its own, so it is still refused.
+      '\u652f\u6301\u5916\u200b\u56fd\u8bed',
     ];
     for (const line of refused) expect(namesUnshipped([line], packs, en)).toEqual([`zh: ${line}`]);
     expect(namesUnshipped(['Now in fr\u00adench.'], packs, en)).toEqual(['fr: Now in fr\u00adench.']); // soft hyphen
+    expect(namesUnshipped(['Now in fr\u3164ench.'], packs, en)).toEqual(['fr: Now in fr\u3164ench.']); // Hangul filler
+    // Left in, a zero-width space or soft hyphen still ends the name before it, so the name is still read.
+    const stillWords = ['french\u200btoast', 'Our\u200bspanish line', 'Try our french\u00adtoast.', 'french\u2060letters'];
+    for (const line of stillWords) {
+      expect(namesUnshipped([line], packs, en)).toHaveLength(1);
+    }
     // Taken out, the invisible character leaves the word where it was: these still pass.
     for (const line of ['\u652f\u6301\u200b\u5916\u56fd\u8bed', '\u200b\u5916\u56fd\u8bed']) {
       expect(namesUnshipped([line], packs, en)).toEqual([]);
