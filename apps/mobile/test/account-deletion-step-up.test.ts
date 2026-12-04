@@ -479,3 +479,54 @@ describe('[BL-2390] each in-place sheet asks for the signed-in account where the
     expect(screen).toMatch(/r = await go\(\);/);
   });
 });
+
+describe('[BL-2395] the same-user check holds after a Google sheet too, not only after Apple\'s', () => {
+  // Every other hook test signs in with Apple. Google's sheet only suggests the signed-in account (loginHint), so the
+  // person can still pick another Google account: the check after the sheet is the safeguard, and it must hold for
+  // Google as it does for Apple. The Apple and passkey stand-ins fail the test if the hook opens one of them instead.
+  type GoogleSheet = (opts?: { sameAccount?: boolean }) => Promise<{ ok: true }>;
+  function signedInWithGoogle(client: unknown, sheet: GoogleSheet, lastMethod: 'google' | null) {
+    const wrong = vi.fn(async () => ({ ok: false as const, error: 'wrong_sheet' }));
+    return {
+      auth: {
+        client, signedIn: true, configured: true, state: { status: 'ready', userId: ASHA }, signOut: () => undefined,
+        lastMethod, account: { provider: 'google' },
+        signInWithApple: wrong, signInWithGoogle: sheet, signInWithPasskey: wrong,
+      },
+      wrong,
+    };
+  }
+
+  it('a Google sheet that ends in another account sends nothing for it, by either Google route; ending in the same account sends one request', async () => {
+    for (const lastMethod of ['google', null] as const) {
+      for (const endsAs of [OTHER, ASHA]) {
+        const why = `lastMethod ${lastMethod}, the sheet ends as ${endsAs}`;
+        const s = fakeServer([stepUp, granted]);
+        const sheet = vi.fn<GoogleSheet>(async () => {
+          s.session.user = endsAs;
+          return { ok: true };
+        });
+        const g = signedInWithGoogle(s.client, sheet, lastMethod);
+        h.auth = g.auth;
+        const run = renderHook(() => useAccountDeletion());
+        await settled();
+        await run.result.current.request();
+        expect(run.result.current.error, why).toBe('sign_in');
+        const outcome = await run.result.current.signInAgain();
+        await settled();
+        expect(sheet.mock.calls, why).toEqual([[{ sameAccount: true }]]);
+        expect(g.wrong, why).not.toHaveBeenCalled();
+        if (endsAs === OTHER) {
+          expect(outcome, why).toBe('other_account');
+          expect(s.requests(), why).toBe(1);
+          expect(run.result.current.status, why).toEqual({ state: 'none' });
+        } else {
+          // Control: the Google route does reach the request, so the case above is the check and not a dead route.
+          expect(outcome, why).toBe('requested');
+          expect(s.requests(), why).toBe(2);
+        }
+        run.unmount();
+      }
+    }
+  });
+});

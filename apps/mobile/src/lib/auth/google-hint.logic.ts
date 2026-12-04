@@ -4,7 +4,9 @@
  * id when it holds no email: Google's OpenID `login_hint` takes either. When the account has no Google identity there is
  * no hint, and the sheet opens as it does on the sign-in screen.
  *
- * Never logged, stored or drawn: it goes only to Google's own sheet, which already knows the account.
+ * Never logged or stored, and never drawn by the app. Only Google receives it: GIDSignIn sends it to Google's servers as
+ * the OAuth `login_hint` of the sign-in request (not only to the sheet on the phone), and Google already holds that
+ * account.
  *
  * A hint suggests; it does not restrict. The installed @react-native-google-signin/google-signin (16.1.5) passes
  * `loginHint` to GIDSignIn's signInWithPresentingViewController:hint: on iOS, documented as "prefilled in the
