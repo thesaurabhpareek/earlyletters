@@ -80,8 +80,11 @@ export function parseBacklog(text) {
     if (h) {
       flush(i);
       cur = { id: h[1], title: h[3].trim(), section, start: i, line: i + 1 };
+      if (!plainRowLine(line)) cur.rowUnplain = 1;
       continue;
     }
+    // A line a reader may see differently from the dispatcher holds the row (BL-2371).
+    if (cur && !plainRowLine(line)) cur.rowUnplain = (cur.rowUnplain ?? 0) + 1;
     if (cur && /^- Status:/.test(line)) {
       // The last Status line wins, as before; check.mjs fails a row with more than one.
       cur.statusLines = (cur.statusLines ?? 0) + 1;
@@ -285,7 +288,7 @@ function fieldStarts(s, label, from, anyCase = false) {
 // numbers such as "1." or "a)". It searches for the next letter or digit rather than matching a
 // run of noise: a run such as [^...]* or (?:x|y)+ overflows the regex stack on a 2 MB line.
 const WORD_CHAR = /[\p{L}\p{N}]/gu;
-const LIST_MARK = /\p{N}{1,9}[.)]|\p{L}[.)](?=\s)/uy;
+const LIST_MARK = /\p{N}{1,9}[.)]|\p{L}[.)](?=\s)|[xX]\](?=\s)/uy;
 function firstWordAt(s) {
   for (let from = 0; ; ) {
     WORD_CHAR.lastIndex = from;
@@ -296,6 +299,24 @@ function firstWordAt(s) {
     from = LIST_MARK.lastIndex;
   }
 }
+// Outside code spans, an HTML entity (with or without its semicolon for the names that allow
+// that), an HTML comment or a tag that breaks the line makes a line render differently from how
+// the dispatcher reads it: "&#45; Status:", "Size: S.<br>Mode: human", "<!-- -->". develop's
+// backlog has none outside code spans, and no character outside plain ASCII at all.
+const CODE_SPAN = /`[^`]*`/g;
+const RENDERS_DIFFERENTLY =
+  /&#\d|&#x[0-9a-f]|&[a-z][a-z0-9]{0,31};|&(?:nbsp|amp|lt|gt|quot|shy|copy|reg)(?![a-z0-9])|<!--|<\/?(?:br|p|li|ul|ol|div|hr|h[1-6]|tr|td|th|table|thead|tbody|pre|blockquote|details|summary|section|dl|dt|dd)(?![a-z0-9])/i;
+/**
+ * Whether a backlog line reads the same to a person and to the dispatcher (BL-2371): only tab
+ * and printable ASCII, and none of the markup above outside code spans. A row with any other
+ * line is held (unreadable) and check.mjs fails it when it would run or count as done, so no
+ * lookalike letter, bullet, blank or rendered line break can carry a field the parser misses.
+ */
+export function plainRowLine(line) {
+  const text = line.endsWith("\r") ? line.slice(0, -1) : line; // a CRLF line end is not a character
+  return /^[\t\x20-\x7e]*$/.test(text) && !RENDERS_DIFFERENTLY.test(text.replace(CODE_SPAN, ""));
+}
+
 const ENTITY = /&#(\d{1,7});?|&#x([0-9a-f]{1,6});?|&([a-z][a-z0-9]{1,31});/gi;
 const NAMED = { colon: ":", amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
 // HTML comments (closed or running to the end of the line) and tags of any length.
@@ -328,8 +349,8 @@ function rendered(line) {
  * "- <span ...>Status</span>:", "[Status](#s):", "&nbsp;Status", "| Status |", "St&#97;tus",
  * "Sta**tus**" and "Sta<U+200B>tus" all give word "status", whatever follows ("Status\\:", a
  * colon lookalike, a qualifier such as "Status (founder):"). "Mode" gives word "mode" and, as
- * value, the words after it up to the first ".", ";" or "(": "agent" only when every one of them
- * is agent ("~~agent~~ human" gives "agent human"). A first word a reader takes for either
+ * value, the words after it: "agent" only when every one of them is agent ("~~agent~~ human"
+ * gives "agent human"). A first word a reader takes for either
  * (looksLike: "St<U+0430>tus", "M0de") gives word "lookalike". Anything else gives {}.
  */
 function readerLabel(line) {
@@ -338,7 +359,7 @@ function readerLabel(line) {
   const word = rest.match(/^(status|mode)(?![a-z0-9])/i)?.[1].toLowerCase();
   if (word === "status") return { word };
   if (word === "mode") {
-    const words = (rest.slice(4).replace(/^[^\p{L}\p{N}]*/u, "").split(/[.;(]/)[0].match(/[\p{L}\p{N}]+/gu) ?? []).map((w) => w.toLowerCase());
+    const words = (rest.slice(4).match(/[\p{L}\p{N}]+/gu) ?? []).map((w) => w.toLowerCase());
     return { word, value: words.length && words.every((w) => w === "agent") ? "agent" : words.join(" ") };
   }
   const first = rest.match(/^[\p{L}\p{M}\p{N}]{1,12}/u)?.[0];
@@ -494,6 +515,7 @@ export function unreadable(task) {
     return "Status is not a listed value";
   }
   if (task.statusPlain === false) return "Status line is not plain ASCII";
+  if (task.rowUnplain) return "a line of the row is not plain text";
   return undefined;
 }
 

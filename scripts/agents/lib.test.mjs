@@ -1389,12 +1389,34 @@ test("BL-2371: a line a reader takes for a Status or Mode line but the parser ig
   // Lines that only mention a status, and field lines of other labels, are not Status lines.
   const fine = [
     "- Why: the status: field moves", "- Done when: Status: shows", "- Statusline: on", "- Notes: see status", "- Owner: qa", "- Size: S",
-    "- Stores: two", "- Static: yes", "- Caf\u00e9: notes", "- 2026: a year", "- Model: small", "- Modes: two", "1. Step one", "- [ ] Check it", "| Size | S |",
+    "- Stores: two", "- Static: yes", "- Note: see `&nbsp;` and `<br>` in code", "- R&D and B&P notices", "- 2026: a year", "- Model: small", "- Modes: two", "1. Step one", "- [ ] Check it", "| Size | S |",
   ];
   const backlog = ["## M1", "#### BL-399 A row", real, ...fine, ""].join("\n");
   const byId = new Map(parseBacklog(backlog).map((t) => [t.id, t]));
   assert.deepEqual(eligibility(byId.get("BL-399"), byId), { ok: true });
   assert.deepEqual(statusErrors(checkWithBacklog(backlog)), []);
+  // Any other line that is not plain text holds a row that would run, and fails the check.
+  for (const [i, other] of ["- Caf\u00e9: notes", "- Size: S.<br>Mode: human", "- Size: S.<BR/>Status: blocked (founder)", "- Notes: x</li><li>Status: blocked", "- Owner: qa.<!-- hidden -->", "- See &#45; this", "- See &nbsp this", "- See &rarr; that", `${real}<br>**Status**: blocked (founder)`.replace(real, "- Notes: a"), "- [x] Status: blocked (founder)", "- [X] St\u0430tus: blocked", "- \u1d0d\u1d0f\u1d05\u1d07: human", "\ua4df\ua4f3\ua4d3\ua4f0: human", "- \ua731\u1d1b\u1d00\u1d1b\u1d1c\ua731: blocked"].entries()) {
+    const id = `BL-${380 + i}`;
+    const text = ["## M1", `#### ${id} A row`, real, other, ""].join("\n");
+    const m = new Map(parseBacklog(text).map((t) => [t.id, t]));
+    assert.equal(eligibility(m.get(id), m).ok, false, other);
+    assert.equal(statusErrors(checkWithBacklog(text)).length, 1, other);
+  }
+  // So does the heading.
+  const head = ["## M1", "#### BL-392 A row<br>Status: blocked (founder)", real, ""].join("\n");
+  const hm = new Map(parseBacklog(head).map((t) => [t.id, t]));
+  assert.equal(eligibility(hm.get("BL-392"), hm).ok, false);
+  assert.equal(statusErrors(checkWithBacklog(head)).length, 1);
+  // A task box before a Mode line: held, and check.mjs warns why, as for any Mode line.
+  const box = ["## M1", "#### BL-391 A row", real, "- [X] **Mode:** human", ""].join("\n");
+  const bm = new Map(parseBacklog(box).map((t) => [t.id, t]));
+  assert.match(eligibility(bm.get("BL-391"), bm).reason, /mode human/);
+  // The Status line's own tail counts too.
+  const tail = ["## M1", "#### BL-390 A row", `${real}<br>**Status**: blocked (founder)`, ""].join("\n");
+  const tm = new Map(parseBacklog(tail).map((t) => [t.id, t]));
+  assert.equal(eligibility(tm.get("BL-390"), tm).ok, false);
+  assert.equal(statusErrors(checkWithBacklog(tail)).length, 1);
   // A row with only a lookalike line fails too, though it never runs.
   const lone = ["## M1", "#### BL-398 A row", "- status: ready. Mode: agent. Owner: qa.", ""].join("\n");
   assert.equal(statusErrors(checkWithBacklog(lone)).length, 1);
@@ -1434,10 +1456,11 @@ test("BL-2371: a Mode on a line of its own that is not agent holds a row, and ch
   assert.match(eligibility(byId.get("BL-409"), byId).reason, /mode agent human/);
   for (const id of ["BL-410", "BL-411", "BL-412"]) assert.match(eligibility(byId.get(id), byId).reason, /mode human/, id);
   assert.match(eligibility(byId.get("BL-413"), byId).reason, /mode agent then human/);
-  assert.deepEqual(eligibility(byId.get("BL-414"), byId), { ok: true });
+  assert.match(eligibility(byId.get("BL-414"), byId).reason, /mode agent see the notes/);
   assert.deepEqual(eligibility(byId.get("BL-415"), byId), { ok: true });
   const res = checkWithBacklog(backlog);
-  assert.deepEqual(statusErrors(res), []);
+  // Rows whose Mode line is not plain text (an entity, a dash outside ASCII) also fail the check.
+  assert.deepEqual(statusErrors(res).map((e) => e.split(" ")[1]).sort(), ["BL-406", "BL-410", "BL-411"]);
   const w = statusWarnings(res);
   assert.ok(w.some((x) => /^backlog BL-400 .*"mode: human" outside the Mode field holds this row back/.test(x)), w.join("\n"));
   assert.ok(w.some((x) => /^backlog BL-401 .*"mode: pair"/.test(x)), w.join("\n"));

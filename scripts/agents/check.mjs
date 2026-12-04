@@ -41,7 +41,8 @@ export const STATUS_BASELINE = new Map([
  * baselined warning, is at most MESSAGE_MAX (clip). A Status with an invisible character, or one the
  * dispatcher can run that is not the listed value as written, fails baselined or not (BL-2367), as
  * do a line a reader takes for a Status or Mode line that the parser ignores, and a character outside
- * plain ASCII on the line of a row the dispatcher runs or counts done (BL-2371).
+ * plain ASCII on the Status line, or any line of the row that is not plain text, for a row the
+ * dispatcher runs or counts done (BL-2371).
  */
 export function checkStatuses(tasks, baseline = STATUS_BASELINE) {
   const errors = [];
@@ -107,6 +108,14 @@ export function checkStatuses(tasks, baseline = STATUS_BASELINE) {
     // dispatcher holds the row (lib.mjs unreadable), so it fails, baselined or not.
     if (t.statusPlain === false && (RUNS.has(t.status) || COUNTS_DONE.has(t.status))) {
       errors.push(clip(`${where}: Status "${echo(t.statusText)}" is on a line with a character outside plain ASCII (a lookalike letter, a blank that shows as a space or a combining mark), so a reader can see a field the dispatcher does not; write the Status line in plain ASCII`));
+      continue;
+    }
+    // Any other line of such a row that is not plain text (lib.mjs plainRowLine): a character
+    // outside plain ASCII, or outside code spans an HTML entity, comment or line-breaking tag, can
+    // show a reader a field the dispatcher never reads ("Size: S.<br>Mode: human", a small-capital
+    // "Mode"). The dispatcher holds the row, so it fails, baselined or not (BL-2371).
+    if (t.rowUnplain && (RUNS.has(t.status) || COUNTS_DONE.has(t.status))) {
+      errors.push(clip(`${where}: has ${t.rowUnplain === 1 ? "a line" : `${t.rowUnplain} lines`} that is not plain text (a character outside plain ASCII, or outside code spans an HTML entity, comment or line-breaking tag), so a reader can see a field the dispatcher does not; write the row in plain ASCII markdown`));
       continue;
     }
     if (t.statusValue) {
