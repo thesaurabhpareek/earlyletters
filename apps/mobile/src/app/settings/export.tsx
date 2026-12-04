@@ -268,8 +268,9 @@ export default function ExportScreen() {
         <View className="gap-4">
           <View className="flex-row items-center gap-2">
             <CheckCircleIcon size={22} color={c.accent} weight="fill" />
-            {/* Balanced like the row's other headings (BL-418): a wrap at large Dynamic Type keeps the last two words together. */}
-            <Text role="heading" className="text-lg font-medium text-foreground">
+            {/* Balanced like the row's other headings (BL-418): a wrap at large Dynamic Type keeps the last two words together.
+                shrink, as in FailureCard: a Text in a flex row keeps its one-line width, so without it the heading runs past the gutter at AX5 instead of wrapping. */}
+            <Text role="heading" className="shrink text-lg font-medium text-foreground">
               {joinLastTwoWords(e.ready)}
             </Text>
           </View>
