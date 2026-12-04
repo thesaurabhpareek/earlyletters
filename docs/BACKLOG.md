@@ -4654,14 +4654,14 @@ Every row is `proposed`: the dispatcher skips it until Karma or the founder sets
 - Source: `docs/tdd/new-scope/12-first-run-5.md`; map id DA-3.
 
 #### BL-1045 modules/REVIEWED.sha256 manifest (NSC-01)
-- Status: done (PR #1953 merged as `bbfaabbe`; the security architect's read is not recorded; status sync of 4 Dec 2026). Was: proposed (docs/tdd/new-scope/security.md section 2; Karma or the founder sets it to ready). Mode: agent. Owner: security engineer. Milestone: M15. Size: S.
+- Status: partly done (PR #1953 merged as `bbfaabbe`; left: the security architect's read that the Done when requires, not yet recorded; status sync of 4 Dec 2026). Was: proposed (docs/tdd/new-scope/security.md section 2; Karma or the founder sets it to ready). Mode: agent. Owner: security engineer. Milestone: M15. Size: S.
 - Satisfies: none claimed: security-architect design row NSC-01.
 - Scope: modules/REVIEWED.sha256 manifest. Waits on: nothing in this map.
 - Done when: the PR merges with its tests green; security-architect has read it.
 - Source: `docs/tdd/new-scope/security.md section 2`; map id NSC-01.
 
 #### BL-1046 Entitlement allowlist in preflight (NSC-02)
-- Status: done (PR #1953 merged as `bbfaabbe`; the security architect's read is not recorded; status sync of 4 Dec 2026). Was: proposed (docs/tdd/new-scope/security.md section 2; Karma or the founder sets it to ready). Mode: agent. Owner: security engineer. Milestone: M15. Size: S.
+- Status: partly done (PR #1953 merged as `bbfaabbe`; left: the security architect's read that the Done when requires, not yet recorded; status sync of 4 Dec 2026). Was: proposed (docs/tdd/new-scope/security.md section 2; Karma or the founder sets it to ready). Mode: agent. Owner: security engineer. Milestone: M15. Size: S.
 - Satisfies: none claimed: security-architect design row NSC-02.
 - Scope: Entitlement allowlist in preflight. Waits on: nothing in this map.
 - Done when: the PR merges with its tests green; security-architect has read it.
@@ -13217,7 +13217,7 @@ Filed on the head of PR #2228 (`93a039d36`, merge base develop `b08af4877`) from
 
 #### BL-2318 Merge queue: the hardening leftovers after PR #2248
 - Status: proposed (stream 17's report of 27 Nov 2026; Karma sets ready). Mode: agent. Owner: platform (stream 17). Milestone: M15. Size: S. Depends on: none.
-- Priority: Low. Gate: a `scripts/agents/**` change, so one counted review from the security lens (CR-73).
+- Priority: Low. Gate: a `scripts/agents/**` change, so two counted reviews, one of them from the security lens (CR-73).
 - Satisfies: CR-70, CR-149; refines BL-2257.
 - Problem and evidence: after PR #2248 (merged as `a3e6e39fb`), stream 17 lists in `scripts/agents/merge-queue.mjs`: no `core.commitGraph=false` on its local git reads; `--json` output (line 11) not cleaned and with no length cap; a ready line spelled mid-line in a note; the names in the hidden-character check; the `GIT_TERMINAL_PROMPT` wording (line 26); `GIT_NO_LAZY_FETCH` needs git 2.45; `/nonexistent` (line 447) on Windows; the header does not mention shallow clones or alternates; no test with a non-default-ignorable format character.
 - Scope: each item fixed or answered in the PR, with a test where behaviour changes.
@@ -13488,10 +13488,10 @@ BL-2337 to BL-2348 are the second pass of this sync, filed at about 13:45 UTC fr
 - Source: CR-264; Karma's notes of 4 Dec 2026 (stream 11 builds it with FU-16a). Not verified: the draft PR #2321 was not read.
 
 #### BL-2348 Rulings: record the 4 Dec 2026 CPO and CDesO read on BL-2159 as its own entry
-- Status: needs-decision (the read in stream 12's report goes the other way from item 4a of the 27 Nov rulings batch; it needs its own entry in `docs/agents/exec/RULINGS.md` before the draft PR #2310 can be reviewed against it). Mode: agent. Owner: product, design systems (Karma records it with the CPO and CDesO roles). Milestone: M15. Size: XS. Depends on: none.
+- Status: needs-decision (the read in stream 12's report goes the other way from item 4a of the 27 Nov rulings batch; it needs its own entry in `docs/agents/exec/RULINGS.md` before PR #2310 can be reviewed against it). Mode: agent. Owner: product, design systems (Karma records it with the CPO and CDesO roles). Milestone: M15. Size: XS. Depends on: none.
 - Priority: Medium (BL-2159's three J21 markers wait on it). Gate: an exec ruling; recorded under D-168.
 - Satisfies: BL-2159.
-- Problem and evidence: item 4a of the 27 Nov rulings batch ruled that a joiner who closes the joined sheet before the book arrives sees the welcome's join wait, as BL-2159 and the J21 flows said. PR #2310 (draft) cites a CPO and CDesO read of 4 Dec 2026, in stream 12's report, that goes the other way: the joiner sees S17's "Opening your book." and the J21, J21i and J21j flows now assert that. Open PR #2325 did not record item 4a because of this, so neither read is on record.
+- Problem and evidence: item 4a of the 27 Nov rulings batch ruled that a joiner who closes the joined sheet before the book arrives sees the welcome's join wait, as BL-2159 and the J21 flows said. PR #2310 cites a CPO and CDesO read of 4 Dec 2026, in stream 12's report, that goes the other way: the joiner sees S17's "Opening your book." and the J21, J21i and J21j flows now assert that. Open PR #2325 did not record item 4a because of this, so neither read is on record.
 - Scope: one ruling entry that settles which screen the joiner sees, cites both reads, and says what BL-2159's Problem line and the J21 flows say after it.
 - Done when: the entry is in `docs/agents/exec/RULINGS.md`, and BL-2159 and PR #2310 cite it.
 - Source: Karma's notes of 4 Dec 2026; PR #2310's body. Not verified: stream 12's report was not read here.
