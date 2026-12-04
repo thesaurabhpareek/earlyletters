@@ -29,6 +29,7 @@
  * joining brings a book to this phone, first run is over and the person lands on the Book, never on Tonight.
  */
 import { router, usePathname, type Href } from 'expo-router';
+import { EyeIcon } from 'phosphor-react-native/src/icons/Eye';
 import { LockSimpleIcon } from 'phosphor-react-native/src/icons/LockSimple';
 import { MicrophoneIcon } from 'phosphor-react-native/src/icons/Microphone';
 import { PlusIcon } from 'phosphor-react-native/src/icons/Plus';
@@ -472,14 +473,27 @@ function FirstRunSteps({ localStartChosen: chosenOnOutage = false, onPastWelcome
                     <Text ref={heading} variant="display" asHeading={1}>
                       {o.promise.title}
                     </Text>
-                    <Text variant="body">{o.promise.body2}</Text>
+                    {/*
+                     * BL-424: the three promises carry the same weight, so each is the same IconRow (same type, tone and
+                     * icon size); before, the first was body type and the other two muted callout, so two read as fine
+                     * print. The words are unchanged. The first row stays straight after the title, in the layout and in
+                     * VoiceOver order, because the title and that line together are the sentence the founder signed off.
+                     * Its icon is the eye, for "every word we change is marked": you can see each change. Not a pencil,
+                     * which in this app marks typed words and the parent's own edits, and beside "we never write for you"
+                     * could read as the app writing.
+                     */}
+                    <View className="gap-4">
+                      <IconRow icon={EyeIcon} text={o.promise.body2} />
+                      <IconRow icon={MicrophoneIcon} text={fill(o.promise.recordingBody, { child: o.childFallback })} />
+                      <IconRow icon={LockSimpleIcon} text={o.promise.privateNote} />
+                    </View>
                   </View>
-                  {/* A small fix, shown: the real engine's marks on a fictional sentence (S04). */}
+                  {/*
+                   * A small fix, shown: the real engine's marks on a fictional sentence (S04). It comes after the three
+                   * promises, not between them, so they stay one even group and the reading order stays title, the three
+                   * promises, then the example.
+                   */}
                   <PromiseSample />
-                  <View className="gap-6">
-                    <IconRow icon={MicrophoneIcon} text={fill(o.promise.recordingBody, { child: o.childFallback })} />
-                    <IconRow icon={LockSimpleIcon} text={o.promise.privateNote} />
-                  </View>
                 </>
               )}
 
@@ -684,13 +698,17 @@ function FirstRunSteps({ localStartChosen: chosenOnOutage = false, onPastWelcome
   );
 }
 
-/** One line on the promise with its glyph (Phosphor Regular 20 pt, textMuted). */
+/**
+ * One promise on the first-run promise screen, with its glyph (Phosphor Regular 20 pt, textMuted). BL-424: type, tone
+ * and icon size live here and nowhere else, so every promise has the same weight; a caller passes only the icon and the
+ * words. The 20 pt icon sits 2 pt down, centred on body's 24 pt first line.
+ */
 function IconRow({ icon: Icon, text }: { icon: PhosphorIcon; text: string }) {
   const { c } = useTheme();
   return (
     <View className="flex-row items-start gap-3">
       <Icon size={20} color={c.textMuted} style={{ marginTop: 2 }} />
-      <Text variant="callout" tone="muted" className="flex-1">
+      <Text variant="body" tone="default" className="flex-1">
         {text}
       </Text>
     </View>
