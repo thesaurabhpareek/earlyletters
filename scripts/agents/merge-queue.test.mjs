@@ -1572,6 +1572,12 @@ test("BL-2318 item 4: check names are matched as GitHub gave them, so a hidden-c
   const iosOnly = [...good, MAC[0], run(12, twin(MAC[0].name), "success")];
   const w = await verdict({ comments: [review("A", HEAD, "Lens: security\n"), review("B", HEAD)], runs: iosOnly, files: ["package-lock.json"] });
   assert.equal(w.verdict, "WAIT-CI");
+  // A twin alone, with its real check never run, fills no place either way round.
+  const sec = [review("A", HEAD, "Lens: security\n"), review("B", HEAD)];
+  const iosTwinOnly = [...good, run(12, twin(MAC[0].name), "success"), MAC[1]];
+  assert.equal((await verdict({ comments: sec, runs: iosTwinOnly, files: ["package-lock.json"] })).verdict, "WAIT-CI");
+  const storeTwinOnly = [...good, MAC[0], run(13, twin(MAC[1].name), "success")];
+  assert.equal((await verdict({ comments: sec, runs: storeTwinOnly, files: ["package-lock.json"] })).verdict, "WAIT-CI");
   // Required contexts from branch protection are matched raw as well (an admin's name with a hidden character is not "required").
   const prot = { required_status_checks: { contexts: [twin("required"), "compliance-fence", "applied migrations unchanged"] } };
   assert.equal((await verdict({ comments, protection: prot })).verdict, "WAIT-CI");
