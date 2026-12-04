@@ -4,8 +4,9 @@
  * phone (sync/outbox.ts bookTakesUploads). A book waiting in Recently deleted (BL-559 keeps it 'local' after sign-in), a
  * book this person left ('left', BL-1959) and a book the server closed as deleted ('deleted') queue nothing through
  * `enqueueEntryUpsert` or `enqueueHeldDraft`, whoever calls them. Change words (BL-413) on a letter in a Recently
- * deleted book is the caller the review of #2116 found: it now behaves as the other edits there do (the local write
- * stands, nothing is queued) and the words travel when the book is restored.
+ * deleted book is the caller the review of #2116 found. Karma's call (4 Dec 2026, BL-2351): a book in Recently deleted
+ * takes no new words until someone puts it back, so Change words and putting an edit back refuse there and queue nothing;
+ * once the book is restored they work again and the words go up.
  *
  * Mutants each test was checked against (each one turned tests here red when it was made):
  *  M1 outbox.ts enqueueEntryUpsert: the bookTakesUploads guard removed;
@@ -159,8 +160,8 @@ describe('[FU-10c] enqueueEntryUpsert and enqueueHeldDraft queue nothing for a b
   });
 });
 
-describe('[FU-10d, BL-413] Change words on a letter in a Recently deleted book queues nothing, as its other edits do', () => {
-  it('the words change on the phone (raw_transcript untouched), every edit can be put back, and no op is queued', () => {
+describe('[FU-10d, BL-413, BL-2351] Change words on a letter in a Recently deleted book is refused until the book is put back', () => {
+  it('Change words is refused there: the words, raw_transcript and the queue stay as they were', () => {
     const { gone } = signedInWithADeletedBook();
     const raw = () => db.get<{ raw_transcript: string }>('SELECT raw_transcript FROM entries WHERE id = ?', gone.saved)!.raw_transcript;
     const rawBefore = raw();
@@ -170,25 +171,39 @@ describe('[FU-10d, BL-413] Change words on a letter in a Recently deleted book q
     expect(store.setEntryInBook(gone.saved, true)).toBe(true);
     expect(opsOf(gone.saved)).toEqual([]);
 
-    // Change words does the same.
-    expect(store.canChangeLetterWords(gone.saved)).toBe(true);
-    expect(store.changeLetterWords(gone.saved, CHANGED)).toBe(true);
-    expect(store.getEntry(gone.saved)).toMatchObject({ finalText: CHANGED });
-    expect(raw()).toBe(rawBefore);
-    expect(opsOf(gone.saved)).toEqual([]);
-
-    const layer = store.letterAuthorEdits(gone.saved)!;
-    expect(layer.edits.length).toBeGreaterThan(0);
-    for (const e of layer.edits) expect(store.putBackLetterEdit(gone.saved, e)).toBe(true);
+    // Change words is not offered and does not write.
+    expect(store.canChangeLetterWords(gone.saved)).toBe(false);
+    expect(store.changeLetterWords(gone.saved, CHANGED)).toBe(false);
     expect(store.getEntry(gone.saved)).toMatchObject({ finalText: SAID });
+    expect(raw()).toBe(rawBefore);
+    expect(store.letterAuthorEdits(gone.saved)?.edits ?? []).toEqual([]);
     expect(outbox()).toEqual([]);
   });
 
-  it('when the book is restored, the letter goes up once, with the words the person changed', () => {
-    const { gone } = signedInWithADeletedBook();
-    expect(store.changeLetterWords(gone.saved, CHANGED)).toBe(true);
+  it('an edit made before the book was deleted cannot be put back while it is deleted, and can once it is restored', () => {
+    const live = bookOf('Asha', '2026-03-01');
+    expect(store.changeLetterWords(live.saved, CHANGED)).toBe(true);
+    const layer = store.letterAuthorEdits(live.saved)!;
+    expect(layer.edits.length).toBeGreaterThan(0);
+
+    expect(store.deleteBook(live.book)).toBe(true);
+    db.run('DELETE FROM sync_outbox');
+    for (const e of layer.edits) expect(store.putBackLetterEdit(live.saved, e)).toBe(false);
+    expect(store.getEntry(live.saved)).toMatchObject({ finalText: CHANGED });
     expect(outbox()).toEqual([]);
+
+    expect(store.restoreBook(live.book)).toBe(true);
+    for (const e of store.letterAuthorEdits(live.saved)!.edits) expect(store.putBackLetterEdit(live.saved, e)).toBe(true);
+    expect(store.getEntry(live.saved)).toMatchObject({ finalText: SAID });
+  });
+
+  it('when the book is restored, Change words works again and the letter goes up with the words the person changed', () => {
+    const { gone } = signedInWithADeletedBook();
+    expect(store.changeLetterWords(gone.saved, CHANGED)).toBe(false);
     expect(store.restoreBook(gone.book)).toBe(true);
+    expect(store.canChangeLetterWords(gone.saved)).toBe(true);
+    db.run('DELETE FROM sync_outbox');
+    expect(store.changeLetterWords(gone.saved, CHANGED)).toBe(true);
     const ups = opsOf(gone.saved);
     expect(ups.map((o) => o.type)).toEqual(['entry.upsert']);
     expect((JSON.parse(ups[0].payload) as { data: { final_text: string; raw_transcript: string } }).data).toMatchObject({
