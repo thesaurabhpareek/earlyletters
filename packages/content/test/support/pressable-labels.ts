@@ -8,9 +8,12 @@
  * no dependency and runs no app code.
  *
  * It resolves `authCopy.x.y`, local aliases (`const a = authCopy.account`, `const { termsLink } = authCopy.consent.terms`),
- * both sides of `?:`, `??` and `||`, and the first argument of `fill(...)`. A computed key (`a.sync[state]`) comes back
- * as `prefix.*`, every string under it. Anything it cannot resolve (a prop, another copy object) is not reported, so a
- * site it misses is one the list keeps by hand, as before; it never hides a key it did resolve.
+ * both sides of `?:`, `??` and `||`, and the first argument of `fill(...)`. It also reads the `label` of an object literal
+ * given to a wrapper that draws it on a `Button`: `primary` and `quiet` (an object, or an array of objects) on
+ * `StateScreen` and `StateScreenView` (components/ui/state-screen.tsx), and `closeLabel` on `SheetFrame`. A computed key (`a.sync[state]`) comes back
+ * as `prefix.*`, every string under it. Anything it cannot resolve (a prop, another copy object, a label built in a helper such
+ * as `rest.map(act)`) is not reported, so a site it misses is one the list keeps by hand; it never hides a key it did
+ * resolve, and it does not claim to see every wrapper.
  * Nothing in this file is a test, so vitest does not run it on its own.
  */
 import ts from 'typescript';
@@ -20,6 +23,14 @@ import { get, leaves } from './copy-surfaces';
 const BUTTONS = new Set(['Button', 'QuietButton', 'ProviderButton']);
 /** `ListRow` attributes a person reads on the row they press. */
 const ROW_TEXT = new Set(['title', 'value', 'trailing']);
+
+/** Wrapper components whose object-literal `label` is drawn on a `Button`, and the props that carry it. */
+const WRAPPER_OBJECTS: Record<string, Set<string>> = {
+  StateScreen: new Set(['primary', 'quiet']),
+  StateScreenView: new Set(['primary', 'quiet']),
+};
+/** Wrapper components whose string prop is drawn on a pressable close control. */
+const WRAPPER_STRINGS: Record<string, Set<string>> = { SheetFrame: new Set(['closeLabel']) };
 
 export type PressableSite = { key: string; file: string; line: number; tag: string };
 
@@ -84,10 +95,33 @@ export function pressableAuthKeys(source: string, file: string): PressableSite[]
   const attrs = (el: ts.JsxOpeningLikeElement) =>
     el.attributes.properties.filter(ts.isJsxAttribute).map((a) => ({ name: a.name.getText(sf), init: a.initializer }));
 
+  /** The object literals an expression holds: itself, or each element of an array literal (`quiet={[{ label }]}`). */
+  const objectLiterals = (e: ts.Expression): ts.ObjectLiteralExpression[] => {
+    if (ts.isParenthesizedExpression(e)) return objectLiterals(e.expression);
+    if (ts.isObjectLiteralExpression(e)) return [e];
+    if (ts.isArrayLiteralExpression(e)) return e.elements.flatMap((x) => objectLiterals(x));
+    return [];
+  };
+
   const record = (el: ts.JsxOpeningLikeElement) => {
     const tag = el.tagName.getText(sf);
     const all = attrs(el);
-    let wanted: Set<string> | null = null;
+    const objects = WRAPPER_OBJECTS[tag];
+    if (objects) {
+      for (const a of all) {
+        if (!objects.has(a.name) || !a.init || !ts.isJsxExpression(a.init) || !a.init.expression) continue;
+        for (const lit of objectLiterals(a.init.expression)) {
+          for (const p of lit.properties) {
+            const named = ts.isPropertyAssignment(p) || ts.isShorthandPropertyAssignment(p);
+            if (!named || !ts.isIdentifier(p.name) || p.name.text !== 'label') continue;
+            const expr = ts.isShorthandPropertyAssignment(p) ? p.name : p.initializer;
+            const line = sf.getLineAndCharacterOfPosition(p.getStart(sf)).line + 1;
+            for (const key of resolve(expr)) if (key) out.push({ key, file, line, tag });
+          }
+        }
+      }
+    }
+    let wanted: Set<string> | null = WRAPPER_STRINGS[tag] ?? null;
     if (BUTTONS.has(tag)) wanted = new Set(['label', 'busyLabel']);
     else if (tag === 'ListRow' && all.some((a) => a.name === 'onPress')) wanted = ROW_TEXT;
     if (!wanted) return;

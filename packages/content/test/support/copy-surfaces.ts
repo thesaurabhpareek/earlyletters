@@ -346,6 +346,9 @@ export const AUTH_PRESSABLE = [
   'consent.terms.privacyLink',
   // The quiet Button under the new-phone line on Book.
   'newPhone.recordingsElsewhereDismiss',
+  // The region-refused screen's two quiet Buttons, given to StateScreen as object-literal labels (CDesO-63).
+  'region.terms',
+  'region.contact',
 ] as const;
 
 /** Every label P8b's screens put on a button (the keys do not end in "Button", so they are listed). */

@@ -98,6 +98,41 @@ describe('[CDesO-63] every authCopy label on a pressable control is held to the 
     expect(pressableProblems(sites, copy, ['account.tooLong'], AUTH.vars)).toEqual(['mutant.tsx:5 <ListRow> account.tooLong: over 22 characters (23)']);
   });
 
+  // Review B at 130265b5: the scan did not see an object-property label, so region.terms and region.contact were on no list.
+  it('[CDesO-63] sees the label of an object given to StateScreen primary or quiet, and a SheetFrame closeLabel', () => {
+    const source = [
+      "import { authCopy } from '@scribe/content';",
+      'export function Page() {',
+      '  const t = authCopy.region;',
+      '  const label = t.shorthand;',
+      '  return (<>',
+      '    <StateScreen primary={{ label: t.main, onPress: go }} quiet={[{ label: t.terms, onPress: go }, { label, onPress: go }]} />',
+      '    <StateScreenView quiet={[{ label: t.contact }]} />',
+      '    <SheetFrame closeLabel={t.close} />',
+      '    <StateScreen primary={{ label: other.x }} title={t.title} />',
+      '  </>);',
+      '}',
+    ].join('\n');
+    expect(pressableAuthKeys(source, 'x.tsx').map((s) => s.key)).toEqual(['region.main', 'region.terms', 'region.shorthand', 'region.contact', 'region.close']);
+  });
+
+  it('[CDesO-63] mutant: a 23-character StateScreen quiet label on no list fails (the old scan passed it)', () => {
+    const source = [
+      "import { authCopy } from '@scribe/content';",
+      'export const S = () => <StateScreen quiet={[{ label: authCopy.region.contact, onPress: go }]} />;',
+    ].join('\n');
+    const copy = { region: { contact: 'Send us a note for help' } };
+    expect(copy.region.contact).toHaveLength(23);
+    expect(pressableProblems(pressableAuthKeys(source, 'm.tsx'), copy, [], AUTH.vars)).toEqual([
+      'm.tsx:2 <StateScreen> region.contact: on no button list',
+      'm.tsx:2 <StateScreen> region.contact: over 22 characters (23)',
+    ]);
+  });
+
+  it('[CDesO-63] finds the region screen quiet Buttons, which the ruling holds to the list rule', () => {
+    for (const key of ['region.terms', 'region.contact']) expect([...KEYS], key).toContain(key);
+  });
+
   it('[CDesO-63] resolves the ways the screens name a label: aliases, destructuring, both sides of a choice', () => {
     const source = [
       "import { authCopy as copyA } from '@scribe/content';",
