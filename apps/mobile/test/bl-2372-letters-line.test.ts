@@ -1,10 +1,11 @@
 /// <reference types="node" />
 /**
- * BL-2372 (BL-475 point 4): "Your letters are still on this phone." is drawn on the sign-in code step only when a book
- * on this phone holds a letter. A book is made before its first letter, so the old signal (a book here) drew the line
- * over a newborn's empty book, where there are no letters to be anywhere. A hidden book's letter still counts (BL-489
- * point 3). A quiet-day mark is not a letter and a letter in Recently deleted is not counted, as the Book counts them
- * (`countBookLetters`). Run on a real store; the hook through the mini React stand-in.
+ * BL-2372 (BL-475 point 4): "Your letters are still on this phone." is drawn on the sign-in code step only when the
+ * active book, the one in front of the person, holds a letter, as the council approved (exec read on #2398). A book is
+ * made before its first letter, so the old signal (a book here) drew the line over a newborn's empty book, where there
+ * are no letters to be anywhere. A letter in another book, or in a hidden book, does not draw it. A quiet-day mark is
+ * not a letter and a letter in Recently deleted is not counted, as the Book counts them (`countBookLetters`). Run on a
+ * real store; the hook through the mini React stand-in.
  * Fixtures: the fictional family Asha.
  */
 import { readFileSync } from 'node:fs';
@@ -77,22 +78,25 @@ describe('[BL-2372] the code step says "still on this phone" only with a letter 
     expect(holdsALetter()).toBe(false);
   });
 
-  it('a letter in another book counts, though the book shown is empty', () => {
+  it('a letter in another book draws no line while the book shown is empty', () => {
     const asha = addAsha();
     const second = store.addChild({ name: 'Asha', birthday: '2026-11-20', dueDate: null, signsAs: 'Papa' });
     expect(store.saveEntry(letter({ id: newId(), childId: asha.id }))).toBe(true);
     store.setActiveChildId(second.id);
     expect(store.getActiveChild()?.id).toBe(second.id);
     expect(store.countBookLetters(second.id)).toBe(0);
+    expect(holdsALetter()).toBe(false);
+    // Back to the book that holds the letter: the line is true again.
+    store.setActiveChildId(asha.id);
     expect(holdsALetter()).toBe(true);
   });
 
-  it("a hidden book's letter still counts (BL-489 point 3)", () => {
+  it("a hidden book's letter draws no line: no book is in front of the person (BL-489 point 3 stays on the quiet side)", () => {
     const asha = addAsha();
     expect(store.saveEntry(letter({ id: newId(), childId: asha.id }))).toBe(true);
     store.hideChild(asha.id);
     expect(store.getActiveChild()).toBeNull();
-    expect(holdsALetter()).toBe(true);
+    expect(holdsALetter()).toBe(false);
   });
 
   it('the hook reads again when a letter arrives, and when the last one leaves', () => {

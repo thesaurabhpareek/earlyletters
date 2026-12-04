@@ -435,9 +435,8 @@ describe('[S54] Check your email', () => {
     const frame = between(ui, 'export function SheetFrame(', 'export function');
     expect(frame).toMatch(/\{closeLabel \? \(\s*<ModalHeader onClose=\{close\} closeLabel=\{closeLabel\} closeDisabled=\{closeDisabled\}/);
     expect(frame.indexOf('<ModalHeader'), 'the header is outside the keyboard-avoiding scroll').toBeLessThan(frame.indexOf('<KeyboardAvoidingView'));
-    // "Your letters are still on this phone." only while waiting, and only when this phone holds a letter, in any book,
-    // a hidden one included (BL-489 point 3, BL-2372, test/bl-2372-letters-line.test.ts): a fresh install or an empty
-    // book has no letters here.
+    // "Your letters are still on this phone." only while waiting, and only when the active book holds a letter (BL-2372,
+    // test/bl-2372-letters-line.test.ts): a fresh install or an empty book has no letters here.
     expect(codeStep).toMatch(/const letterHere = useHoldsALetter\(\);/);
     expect(codeStep).toMatch(/\{message \? \(\s*<ErrorLine message=\{message\} \/>\s*\) : letterHere \? \(\s*<Text variant="subhead" tone="muted">\s*\{k\.lettersSafe\}\s*<\/Text>\s*\) : null\}/);
   });
