@@ -1,0 +1,128 @@
+# Proposed: copy unchanged to .github/workflows/journey-record.yml (BL-2286; CR-236 item 4; BL-495 point 3).
+# The why, what it shares with web-journeys.yml and what it does not do: docs/ops/proposed/journey-artifact-ci.md.
+#
+# Journey record. Runs every web flow with screenshots on (JOURNEY_SHOTS=1), rebuilds INDEX.md from the steps the run
+# wrote, builds the PDF, and uploads the whole record (README.md, INDEX.md, steps/, critiques/, screens/, the PDF) as
+# one workflow artifact. It commits nothing and pushes nothing: the screens and the PDF are gitignored generated output
+# (docs/release/journey/README.md), and the journey-record PR is still the only change that commits steps/ and INDEX.md.
+#
+# When: by hand (workflow_dispatch, any branch) and nightly. Never on pull_request or pull_request_target: a feature PR
+# never commits the record, and a run takes about as long as the web journeys (12 to 17 minutes on develop, 28 Nov to
+# 3 Dec 2026). Not required for merging (it is not in the `required` job of ci.yml). GitHub runs the schedule only from
+# the default branch (develop).
+#
+# Trust: no secrets, read-only GITHUB_TOKEN, checkout without persisted credentials, install without lifecycle scripts
+# (npm ci --ignore-scripts), no node_modules or Chromium cache read or written (each run installs from the lockfile and
+# downloads the browser for the locked @playwright/test version). The artifact holds only the fictional family Asha.
+#
+# Actions are pinned to commit SHAs (CI-06), the same pins web-journeys.yml and the setup action use; the comment names
+# the tag.
+name: Journey record
+
+on:
+  schedule:
+    - cron: '17 12 * * *' # 12:17 UTC daily, after web-journeys.yml's 10:41 (04:17 in California in standard time)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: journey-record-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CI: '1'
+  EXPO_NO_TELEMETRY: '1'
+
+jobs:
+  journey:
+    name: journey record (web flows with screenshots, INDEX.md, PDF)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      # The npm cache holds tarballs only; npm ci checks each against the lockfile's integrity hash.
+      - name: Install from the lockfile, no lifecycle scripts
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      # --with-deps installs the OS libraries Chromium needs (apt). The flows read PLAYWRIGHT_CHROMIUM_PATH
+      # (e2e-web/playwright.config.ts) and the PDF builder reads CHROMIUM (e2e-web/support/build-pdf.py).
+      - name: Chromium for the locked Playwright version
+        working-directory: apps/mobile
+        run: |
+          npx --no-install playwright install --with-deps chromium
+          path="$(node -p "require('@playwright/test').chromium.executablePath()")"
+          test -x "$path" || { echo "::error::Chromium not found at $path"; exit 1; }
+          echo "PLAYWRIGHT_CHROMIUM_PATH=$path" >> "$GITHUB_ENV"
+          echo "CHROMIUM=$path" >> "$GITHUB_ENV"
+
+      # build-pdf.sh needs ImageMagick (convert) and python3 markdown (e2e-web/support/build-pdf.sh, "Needs").
+      - name: PDF tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends imagemagick python3-markdown
+          command -v convert
+          python3 -c 'import markdown'
+
+      # The recorder never deletes a step file, so a renumbered or removed step would survive into the record
+      # (docs/release/journey/README.md, "The procedure"). Start from none: the record is this run and nothing else.
+      - name: Start from an empty steps folder
+        run: rm -f docs/release/journey/steps/*.json
+
+      - name: Every flow, with screenshots
+        run: npm run e2e:web:journey -w @scribe/mobile
+
+      # build-index.mjs exits 1 when any step has no screenshot, so a partial run cannot publish an index.
+      - name: INDEX.md from the steps
+        run: npm run e2e:web:index -w @scribe/mobile
+
+      - name: The PDF
+        run: |
+          bash apps/mobile/e2e-web/support/build-pdf.sh
+          test -s docs/release/journey/Early-Letters-iOS-Journey.pdf
+
+      # Reports, never fails: a difference means the journey-record PR is due, not that this run is wrong.
+      - name: Compare with the committed record
+        run: |
+          J=docs/release/journey
+          changed="$(git status --porcelain -- "$J/INDEX.md" "$J/steps" | wc -l | tr -d ' ')"
+          {
+            echo "### Journey record"
+            echo "- steps: $(find "$J/steps" -name '*.json' | wc -l | tr -d ' ')"
+            echo "- screenshots: $(find "$J/screens" -name '*.png' | wc -l | tr -d ' ')"
+            echo "- PDF: $(du -h "$J/Early-Letters-iOS-Journey.pdf" | cut -f1)"
+            if [ "$changed" = "0" ]; then
+              echo "- INDEX.md and steps/ match the committed record"
+            else
+              echo "- INDEX.md and steps/ differ from the committed record in $changed files: the journey-record PR is due (docs/release/journey/README.md)"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the record
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: journey-record-${{ github.sha }}-${{ github.run_attempt }}
+          path: docs/release/journey
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Keep the report, traces and screenshots (on failure)
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: journey-record-report-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            apps/mobile/e2e-web/.results/report
+            apps/mobile/e2e-web/.results/artifacts
+          if-no-files-found: ignore
+          retention-days: 14
