@@ -9,9 +9,11 @@
  * runs. The phone's side is its own code: the calls are api.ts's requestDeletion, cancelDeletion and loadStatus over a
  * small PostgREST stand-in (`pgClient` below, the same rows and error shapes supabase-js hands back), the phones are
  * real stores over node:sqlite with the sync engine, and what a screen shows is what its own pure modules decide
- * (open-request.ts, first-run-gate.logic.ts, logic.ts, delete-account.logic.ts), with each page's use of them pinned in
- * its source. Nothing here renders React Native and nothing mocks the Delete account hook: the hook's own tests hold its
- * session rules, and these hold whatever it calls.
+ * (open-request.ts, first-run-gate.logic.ts, logic.ts, delete-account.logic.ts, first-run/gate.logic.ts and
+ * settings-home.logic.ts for the Settings row), with each page's use of them pinned in its source. Nothing here renders
+ * React Native and nothing mocks the Delete account hook or the first-run gate hook: their own tests
+ * (account-deletion-gate-hook.test.ts and the use-account-deletion files) hold their effects and session rules, and
+ * these hold whatever they call. Where a row rests on one of those files, its test says so.
  *
  * Not proved here: a real Supabase project or a store build (PGlite and node:sqlite stand in), and the screens on a
  * device. Fictional family "Asha" only (CLAUDE.md).
@@ -22,6 +24,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { accountDeletionCopy as c } from '@scribe/content';
 import { failureLine, scheduledDay } from '@/components/settings/delete-account.logic';
+import { youTabView } from '@/components/settings/settings-home.logic';
 import { cancelDeletion, loadStatus, requestDeletion, type DeletionClient } from '../src/lib/account-deletion/api';
 import { decideGate } from '../src/lib/account-deletion/first-run-gate.logic';
 import { GRACE_DAYS, localDay, stepFor, type ServerStatus } from '../src/lib/account-deletion/logic';
@@ -29,6 +32,7 @@ import { deletionView, noteAfterCancel, noteAfterRead, OPEN_REQUEST_KEY, parseOp
 import { bookVisibleTo } from '../src/lib/auth/account-scope.logic';
 import { authReducer, isSignedIn, type AuthState } from '../src/lib/auth/machine.logic';
 import { fill } from '../src/lib/copy';
+import { firstRunGate } from '../src/lib/first-run/gate.logic';
 import { longDate } from '../src/lib/dates';
 import type { SqlDb } from '../src/lib/db/sql';
 import type { SupabaseLike } from '../src/lib/sync/types';
@@ -45,6 +49,7 @@ vi.mock('../src/lib/db/repos/open-native', () => ({
 // Asha's family, one account per row so no row's requests count against another's limits.
 const MAMA = '45450000-0000-4000-8000-000000000001'; // sole parent of Asha's book: R9 and R10
 const DATED = '45450000-0000-4000-8000-000000000002'; // R6: the request and its date
+const ONCE = '45450000-0000-4000-8000-000000000007'; // R6: one open request per account
 const CAPPED = '45450000-0000-4000-8000-000000000003'; // R6: the daily limit
 const QUIET = '45450000-0000-4000-8000-000000000004'; // R15: offline
 const NEVER = '45450000-0000-4000-8000-000000000005'; // R7: has agreed to nothing
@@ -211,8 +216,8 @@ const gateOf = (p: Phone, o: { userId: string | null; checked: boolean; confirme
 const shownDate = (scheduledFor: string) => longDate(localDay(scheduledFor));
 
 beforeAll(async () => {
-  server = await startSyncServer({ users: [MAMA, DATED, CAPPED, QUIET, NEVER, STALE], protocol: 'v1' });
-  await server.consent(MAMA, DATED, CAPPED, QUIET, STALE);
+  server = await startSyncServer({ users: [MAMA, DATED, ONCE, CAPPED, QUIET, NEVER, STALE], protocol: 'v1' });
+  await server.consent(MAMA, DATED, ONCE, CAPPED, QUIET, STALE);
 }, 180_000);
 
 beforeEach(async () => {
@@ -261,17 +266,23 @@ describe('[NS-45-R6] deletion is scheduled with a date', () => {
   });
 
   it('[NS-45-R6] one open request per account: a second Delete account answers the same request with the same date, and opens no second one', async () => {
-    const first = (await openRequests(DATED))[0];
+    // Its own account and its own first request, so this test passes alone (`-t`) as well as after the one above.
+    expect(await allRequests(ONCE)).toBe(0);
+    const made = await requestDeletion(pgClient(ONCE), false);
+    expect(made.ok).toBe(true);
+    const first = (await openRequests(ONCE))[0];
     expect(first).toBeDefined();
-    const client = pgClient(DATED);
+    expect(made).toEqual({ ok: true, value: { requestId: first.id, scheduledFor: first.scheduled_for } });
+
+    const client = pgClient(ONCE);
     const again = await requestDeletion(client, false);
     expect(again).toEqual({ ok: true, value: { requestId: first.id, scheduledFor: first.scheduled_for } });
     // The server's own answer to the repeat is the open request (no refusal the phone had to recover from by reading).
     expect(client.calls).toEqual(['request_account_deletion']);
-    const direct = (await server.userSql(DATED, `select * from public.request_account_deletion('ios', false)`)).rows.map(row);
+    const direct = (await server.userSql(ONCE, `select * from public.request_account_deletion('ios', false)`)).rows.map(row);
     expect(direct).toEqual([{ request_id: first.id, scheduled_for: first.scheduled_for }]);
-    expect(await openRequests(DATED)).toHaveLength(1);
-    expect(await allRequests(DATED)).toBe(1);
+    expect(await openRequests(ONCE)).toHaveLength(1);
+    expect(await allRequests(ONCE)).toBe(1);
   });
 
   it('[NS-45-R6] at most 5 new requests a day: the sixth is refused, schedules nothing, and the page says nothing has changed', async () => {
@@ -285,7 +296,8 @@ describe('[NS-45-R6] deletion is scheduled with a date', () => {
 
     const sixth = await requestDeletion(client, false);
     expect(sixth).toEqual({ ok: false, reason: 'failed' });
-    // Refused by the server's own limit (SCRAT), and nothing was scheduled: no sixth row, nothing open, no letter closed.
+    // Refused by the server's own limit (SCRAT), and nothing was scheduled: no sixth row and nothing open. (CAPPED has no
+    // letters, so whether a refused request closes any is not this test's to say; R15 holds that with letters.)
     const refused = await server.userSql(CAPPED, `select * from public.request_account_deletion('ios', false)`).then(() => 'ok', (e: { code?: string }) => e.code);
     expect(refused).toBe('SCRAT');
     expect(await allRequests(CAPPED)).toBe(5);
@@ -293,7 +305,15 @@ describe('[NS-45-R6] deletion is scheduled with a date', () => {
     expect(failureLine(sixth.ok ? null : sixth.reason)).toBe(c.errors.failed);
     expect(c.errors.failed).toMatch(/Nothing has changed\./);
 
-    // The day is rolling: once the five are older than 24 hours, a request goes through again.
+    // The day is 24 hours, held from both sides. At 23 hours old the five still count: the sixth is still refused, so a
+    // window shorter than a day (an hour, say) fails here.
+    await server.sys(`update deletion_requests set requested_at = now() - interval '23 hours' where profile_id = $1`, [CAPPED]);
+    expect(await requestDeletion(client, false)).toEqual({ ok: false, reason: 'failed' });
+    const stillRefused = await server.userSql(CAPPED, `select * from public.request_account_deletion('ios', false)`).then(() => 'ok', (e: { code?: string }) => e.code);
+    expect(stillRefused).toBe('SCRAT');
+    expect(await allRequests(CAPPED)).toBe(5);
+    expect(await openRequests(CAPPED)).toEqual([]);
+    // And the day rolls: once the five are older than 24 hours, a request goes through again.
     await server.sys(`update deletion_requests set requested_at = now() - interval '25 hours' where profile_id = $1`, [CAPPED]);
     expect((await requestDeletion(client, false)).ok).toBe(true);
     expect(await openRequests(CAPPED)).toHaveLength(1);
@@ -325,6 +345,10 @@ describe('[NS-45-R9] a pending deletion can be cancelled anywhere', () => {
     expect(second.store.listChildren()).toEqual([]); // the sole parent's book went with the request
     expect(second.note()).toBeNull(); // nothing on this phone knew of it
     // The gate asks the server for this account (its with-no-book read runs for the account's own book or a new phone).
+    // This test composes the gate's steps by hand (loadStatus, then noteAfterRead, then decideGate) and does not run the
+    // hook. That use-first-run-gate.ts really makes the read for a signed-in phone with no book, as this account, is held
+    // by test/account-deletion-gate-hook.test.ts, which runs the hook: a no-book effect that never asks is caught there
+    // and not here (Review A's mutant 3 on #2329). This row rests on both files.
     expect(bookVisibleTo({ owner: second.store.getSetting('sync.ownerId'), sessionUser: MAMA })).toBe(true);
 
     const status = await loadStatus(pgClient(MAMA));
@@ -379,14 +403,19 @@ describe('[NS-45-R9] a pending deletion can be cancelled anywhere', () => {
 });
 
 describe('[NS-45-R10] cancel restores everything', () => {
+  // Two more sole parents of their own Asha books, so R9's cancel does not stand in for this one: Papa cancels, and Nani,
+  // a second account with its own open request, shows that Papa's cancel reaches nothing of Nani's (Review B on #2329).
   const ASHA_PAPA = '45450000-0000-4000-8000-000000000010';
-  let mama: Phone;
+  const ASHA_NANI = '45450000-0000-4000-8000-000000000011';
+  let papa: Phone;
   let BOOK = '';
   const kept: string[] = [];
   let gone = '';
+  let NANI_BOOK = '';
+  const naniLetters: string[] = [];
 
   /**
-   * The book and her letters as the server holds them, every column but the sync bookkeeping a cancel is meant to move:
+   * Papa's book and letters as the server holds them, every column but the sync bookkeeping a cancel is meant to move:
    * the row's change stamp (`sync_xid`, `updated_at`), which is how the next pull brings it back, and the stamps of when
    * a letter last left a reader's view (`left_parents_xid`, `left_family_xid`), which by design keep their latest value.
    */
@@ -402,25 +431,36 @@ describe('[NS-45-R10] cancel restores everything', () => {
     letters: p.store.listEntriesForChild(BOOK).map((e) => ({ id: e.id, text: e.finalText, inBook: e.inBook, on: e.occurredOn })),
     recentlyDeleted: p.store.listDeleted().map((e) => e.id).sort(),
   });
+  /** Nani's side on the server: the open requests, the letters the request closed, and whether the book is closed. */
+  const naniOnServer = async () => ({
+    open: (await openRequests(ASHA_NANI)).map((r) => ({ id: r.id, status: r.status })),
+    closedLetters: (await server.sys(`select count(*)::int as n from entries where id = any($1::uuid[]) and deleted_at is not null and deleted_reason = 'account_deletion'`, [naniLetters])).rows[0].n as number,
+    book: (await server.sys('select deleted_at is not null as closed, deletion_request_id from children where id = $1', [NANI_BOOK])).rows.map(row),
+  });
 
   beforeAll(async () => {
-    // A second sole parent's book, so R9's cancel does not stand in for this one.
-    await server.sys(`insert into auth.users values ('${ASHA_PAPA}')`);
-    await server.consent(ASHA_PAPA);
-    mama = await phone(ASHA_PAPA);
-    BOOK = mama.store.addChild({ name: 'Asha', birthday: '2026-03-01', dueDate: null, signsAs: 'Papa' }).id;
-    kept.push(writeLetter(mama, BOOK, 'You found your feet today.'));
-    kept.push(writeLetter(mama, BOOK, 'Bath time, and you splashed us both.'));
-    gone = writeLetter(mama, BOOK, 'A letter I let go of.');
-    await mama.signIn();
-    // One letter she deleted herself before the request: it stays deleted after the cancel ("as they were").
-    expect(mama.store.deleteEntry(gone)).toBe(true);
-    await mama.sync();
+    await server.sys(`insert into auth.users values ('${ASHA_PAPA}'), ('${ASHA_NANI}')`);
+    await server.consent(ASHA_PAPA, ASHA_NANI);
+    papa = await phone(ASHA_PAPA);
+    BOOK = papa.store.addChild({ name: 'Asha', birthday: '2026-03-01', dueDate: null, signsAs: 'Papa' }).id;
+    kept.push(writeLetter(papa, BOOK, 'You found your feet today.'));
+    kept.push(writeLetter(papa, BOOK, 'Bath time, and you splashed us both.'));
+    gone = writeLetter(papa, BOOK, 'A letter I let go of.');
+    await papa.signIn();
+    // One letter Papa deleted before the request: it stays deleted after the cancel ("as they were").
+    expect(papa.store.deleteEntry(gone)).toBe(true);
+    await papa.sync();
+
+    const nani = await phone(ASHA_NANI);
+    NANI_BOOK = nani.store.addChild({ name: 'Asha', birthday: '2026-03-01', dueDate: null, signsAs: 'Nani' }).id;
+    naniLetters.push(writeLetter(nani, NANI_BOOK, 'You fell asleep on my shoulder.'));
+    naniLetters.push(writeLetter(nani, NANI_BOOK, 'We sang the mango song twice.'));
+    await nani.signIn();
   }, 120_000);
 
-  it('[NS-45-R10] cancel restores everything: after Cancel within the 30 days, the book and her letters are on the server exactly as before the request, and her phone lists them again', async () => {
+  it('[NS-45-R10] cancel restores everything: after Cancel within the 30 days, the book and Papa\'s letters are on the server exactly as before the request, and Papa\'s phone lists them again', async () => {
     const serverBefore = await serverCopy();
-    const phoneBefore = phoneCopy(mama);
+    const phoneBefore = phoneCopy(papa);
     expect(phoneBefore.books).toHaveLength(1);
     expect(phoneBefore.letters.map((l) => l.id).sort()).toEqual([...kept].sort());
     expect(phoneBefore.recentlyDeleted).toEqual([gone]);
@@ -430,14 +470,14 @@ describe('[NS-45-R10] cancel restores everything', () => {
     const r = await requestDeletion(client, false);
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    // Arrange: the request closed the book and her letters on the server, and her phone's pull stopped listing them.
+    // Arrange: the request closed the book and Papa's letters on the server, and Papa's phone's pull stopped listing them.
     expect((await server.sys('select deleted_at from children where id = $1', [BOOK])).rows[0].deleted_at).not.toBeNull();
     const closed = (await server.sys(`select count(*)::int as n from entries where id = any($1::uuid[]) and deleted_reason = 'account_deletion'`, [kept])).rows[0].n;
     expect(closed).toBe(2);
-    mama.store.setSetting(OPEN_REQUEST_KEY, JSON.stringify({ state: 'scheduled', requestId: r.value.requestId, scheduledFor: r.value.scheduledFor, userId: ASHA_PAPA }));
+    papa.store.setSetting(OPEN_REQUEST_KEY, JSON.stringify({ state: 'scheduled', requestId: r.value.requestId, scheduledFor: r.value.scheduledFor, userId: ASHA_PAPA }));
     tick();
-    await mama.sync();
-    expect(mama.store.listChildren()).toEqual([]);
+    await papa.sync();
+    expect(papa.store.listChildren()).toEqual([]);
 
     // Cancel within the 30 days (the server's request is still scheduled).
     expect(Date.parse(r.value.scheduledFor)).toBeGreaterThan(Date.now());
@@ -446,24 +486,58 @@ describe('[NS-45-R10] cancel restores everything', () => {
     expect(await serverCopy()).toEqual(serverBefore);
 
     // The phone: the note waits for the book, the next pull brings it back as it was, and the page's toast says so.
-    mama.store.setSetting(OPEN_REQUEST_KEY, JSON.stringify(noteAfterCancel({ hasBook: mama.store.listChildren().length > 0, userId: ASHA_PAPA }, nowIso())));
+    papa.store.setSetting(OPEN_REQUEST_KEY, JSON.stringify(noteAfterCancel({ hasBook: papa.store.listChildren().length > 0, userId: ASHA_PAPA }, nowIso())));
     tick();
-    await mama.sync();
-    expect(phoneCopy(mama)).toEqual(phoneBefore);
+    await papa.sync();
+    expect(phoneCopy(papa)).toEqual(phoneBefore);
     expect(c.scheduled.cancelled).toBe('Deletion cancelled. Your letters and books are back, just as they were.');
+  }, 120_000);
+
+  it('[NS-45-R10] cancel restores only the caller\'s own account: another account\'s open request stays open, and its letters and book stay closed', async () => {
+    // Papa asks first and Nani second, so Nani's is the newest open request on the server when Papa cancels.
+    const papaClient = pgClient(ASHA_PAPA);
+    const papaReq = await requestDeletion(papaClient, false);
+    expect(papaReq.ok).toBe(true);
+    tick();
+    const naniReq = await requestDeletion(pgClient(ASHA_NANI), false);
+    expect(naniReq.ok).toBe(true);
+    if (!naniReq.ok) return;
+    const naniBefore = await naniOnServer();
+    expect(naniBefore).toEqual({ open: [{ id: naniReq.value.requestId, status: 'scheduled' }], closedLetters: 2, book: [{ closed: true, deletion_request_id: naniReq.value.requestId }] });
+
+    // Papa's Cancel deletion. Nani's side is exactly as it was: the request still scheduled, both letters and the book
+    // still closed by it, and Nani's own read still finds the request.
+    expect(await cancelDeletion(papaClient, ASHA_PAPA)).toEqual({ ok: true, value: true });
+    expect(await naniOnServer()).toEqual(naniBefore);
+    expect(await loadStatus(pgClient(ASHA_NANI))).toEqual({ ok: true, value: { state: 'scheduled', requestId: naniReq.value.requestId, scheduledFor: naniReq.value.scheduledFor } });
+    // And the cancel did reach Papa's own: Papa's request is closed and Papa's letters are back.
+    expect(await openRequests(ASHA_PAPA)).toEqual([]);
+    const papaClosed = await server.sys(`select count(*)::int as n from entries where id = any($1::uuid[]) and deleted_at is not null`, [kept]);
+    expect(papaClosed.rows[0].n).toBe(0);
   }, 120_000);
 });
 
 describe('[NS-45-R15] deletion offline is clear', () => {
+  /** QUIET's letters on the server that are still open (not deleted for any reason). */
+  const openLetters = async () => (await server.sys(`select count(*)::int as n from entries where author_id = $1 and deleted_at is null`, [QUIET])).rows[0].n as number;
+
+  beforeAll(async () => {
+    // A book with a letter on the server, so "nothing has changed" is checked against something a request would close.
+    const p = await phone(QUIET);
+    const book = p.store.addChild({ name: 'Asha', birthday: '2026-03-01', dueDate: null, signsAs: 'Mama' }).id;
+    writeLetter(p, book, 'You waved at the moon.');
+    await p.signIn();
+  }, 120_000);
+
   it('[NS-45-R15] deletion offline is clear: with no connection the line says nothing has changed and a connection is needed, and the server holds no request', async () => {
-    const before = await server.sys(`select count(*)::int as n from entries where author_id = $1 and deleted_at is not null`, [QUIET]);
+    expect(await openLetters()).toBe(1);
     const client = offlineClient();
     const r = await requestDeletion(client, false);
     expect(r).toEqual({ ok: false, reason: 'offline' });
     // One try at the request, then one read to check no request was made after all; neither reached the server.
     expect(client.calls).toEqual(['request_account_deletion', 'select deletion_requests']);
     expect(await allRequests(QUIET)).toBe(0);
-    expect((await server.sys(`select count(*)::int as n from entries where author_id = $1 and deleted_at is not null`, [QUIET])).rows[0]).toEqual(before.rows[0]);
+    expect(await openLetters()).toBe(1);
 
     // The line, word for word as the card's section 5 gives it, under the Delete account button on step 2.
     expect(failureLine('offline')).toBe('Nothing has changed. Deleting an account needs a connection.');
@@ -475,15 +549,22 @@ describe('[NS-45-R15] deletion offline is clear', () => {
   });
 
   it('[NS-45-R15] nothing is half-requested: the phone writes no note and stays on step 2, and a request whose answer was lost is found, never reported as nothing changed', async () => {
-    // The hook writes the phone's note and stops analytics only after an answer that went through: its first step on a
-    // failed request is to return false, before recordRequested, clearConsentCopy or withdrawAnalytics.
+    // The hook writes the phone's note and stops analytics only after an answer that went through: a failed request
+    // returns false from its own branch, and every write (recordRequested, clearConsentCopy, withdrawAnalytics, the
+    // scheduled status) comes after that branch has closed. This is a pin on the hook's source, not a run of it: running
+    // the hook needs `react` replaced by test/helpers/mini-react.ts and the store, analytics and note-store modules mocked
+    // for the whole file, which would take away the real store and sync engine every other row here runs on.
+    // test/export-consent-copy-account-deletion.test.ts runs the hook and holds one of those writes for a refused
+    // request (the consent copy is kept).
     const hook = code('lib/account-deletion/use-account-deletion.ts');
     const req = hook.slice(hook.indexOf('const request = useCallback('), hook.indexOf('const cancel = useCallback('));
-    const failed = req.indexOf('if (!r.ok) {');
-    expect(failed).toBeGreaterThan(0);
-    expect(req.slice(failed, req.indexOf('}', failed))).toContain('return false;');
-    for (const later of ['recordRequested(', 'clearConsentCopy(', 'withdrawAnalytics(', 'setStatus(']) {
-      expect(req.indexOf(later), later).toBeGreaterThan(failed);
+    const branch = /const r = await requestDeletion\([^;]*\);\s*if \(!r\.ok\) \{(?<body>[^{}]*)\}/.exec(req);
+    expect(branch, 'the failed-request branch right after requestDeletion').not.toBeNull();
+    expect(branch!.groups!.body).toMatch(/return false;\s*$/);
+    expect(branch!.groups!.body).not.toMatch(/recordRequested|clearConsentCopy|withdrawAnalytics|forgetAnalytics|setStatus/);
+    const afterBranch = branch!.index + branch![0].length;
+    for (const later of ['recordRequested(', 'clearConsentCopy(', 'withdrawAnalytics(', 'forgetAnalytics(', 'setStatus(']) {
+      expect(req.indexOf(later), later).toBeGreaterThanOrEqual(afterBranch);
     }
     // With no status the page stays where it was: step 2, the typed word kept, the line under the button.
     expect(stepFor({ state: 'none' }, 'confirm')).toBe('confirm');
@@ -543,5 +624,34 @@ describe('[NS-45-R7] deletion without agreeing', () => {
     expect(page).toContain('if (!d.configured || !d.signedIn)');
     expect(page).not.toMatch(/needsConsent|termsCurrent|policy_actions_needed|\/sign-in\/consent|useAccountGate|consentHandoff/);
     expect(code('lib/account-deletion/api.ts')).not.toMatch(/policy|consent|terms/i);
+  });
+
+  it('[NS-45-R7] deletion without agreeing: a phone that still holds the book, signed in with Terms owed, shows Delete account in Settings and the row opens the page', async () => {
+    // Review A Must on #2329 (QA FR-92, "Hide Delete behind agree"): the held screen's Delete account link is drawn only on
+    // a phone with no book, so on a phone with the book the Settings row is the one way in, and it has to be there while
+    // the Terms are owed.
+    const p = await phone(STALE);
+    p.store.addChild({ name: 'Asha', birthday: '2026-03-01', dueDate: null, signsAs: 'Mama' });
+    const owes = authReducer({ status: 'checkingConsent', userId: STALE, method: null }, { type: 'GATE_LOADED', gate: { termsCurrent: false, ageAttested: true, sensitiveData: true, contentAllowed: false }, sensitiveDeclined: false });
+    expect(owes.status).toBe('needsConsent');
+
+    // The app opens on the book (no held screen), even when the account itself says consent is owed.
+    const gate = firstRunGate({ serverFeatures: true, ageAnswered: 'yes', hasSession: true, hasLocalBook: p.store.listChildren().length > 0, online: true, signInFailed: false, newPhone: 'consent' });
+    expect(gate.step).toBe('openTonight');
+
+    // Settings home: the Delete account row, by its own condition in settings/index.tsx, with the build switch on and the
+    // You tab's view for this session (index.tsx passes auth.state.status and the sync owner).
+    const home = code('app/settings/index.tsx');
+    expect(home).toContain('youTabView({ signIn: capabilities.signIn, status: auth.state.status, owner: currentUserId() })');
+    const deleteRow = /\{([^{}?]+)\?\s*\(\s*<ListSection>\s*<ListRow title=\{h\.deleteAccountLabel\} variant="destructive" trailing="chevron" onPress=\{go\(ROUTES\.deleteAccount\)\} \/>/.exec(home);
+    expect(deleteRow, 'the Delete account row, its condition and where it goes').not.toBeNull();
+    const shown = new Function('capabilities', 'auth', 'you', `return Boolean(${deleteRow![1]});`) as (c: unknown, a: unknown, y: unknown) => boolean;
+    const you = youTabView({ signIn: true, status: owes.status, owner: STALE });
+    expect(shown({ accountDeletion: true }, { signedIn: isSignedIn(owes) }, you)).toBe(true);
+    expect(shown({ accountDeletion: false }, { signedIn: isSignedIn(owes) }, you)).toBe(false); // the build switch still rules
+
+    // The row goes to the Delete account page, whose route asks only for the build switch.
+    expect(home).toContain("deleteAccount: '/settings/delete-account',");
+    expect(code('app/settings/delete-account.tsx')).toMatch(/return capabilities\.accountDeletion \? <DeleteAccount \/> : <Redirect href="\/settings" \/>;/);
   });
 });

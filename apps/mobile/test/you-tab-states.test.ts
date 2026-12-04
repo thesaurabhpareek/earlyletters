@@ -65,13 +65,14 @@ describe('the named states', () => {
 });
 
 describe('Delete account: one meaning of signed in for the card and the row (GAP 2)', () => {
-  it('the row needs the build flag, a session and a settled session; absent during checkingConsent, needsConsent and signingOut', () => {
+  it('the row needs the build flag and a session that is settled or owes agreement; absent during checkingConsent and signingOut, shown during needsConsent (NS-45-R7)', () => {
     const m = home.match(/\{([^{}?]+)\?\s*\(\s*<ListSection>\s*<ListRow title=\{h\.deleteAccountLabel\}/);
     expect(m, 'the Delete account row and its condition').not.toBeNull();
     const shown = new Function('capabilities', 'auth', 'you', `return Boolean(${m![1]});`) as (c: unknown, a: unknown, y: unknown) => boolean;
     for (const status of SESSION) {
       const you = youTabView({ signIn: true, status, owner: 'user-1' });
-      const want = status === 'ready';
+      // needsConsent too: Delete account works without agreeing to outstanding Terms (NS-45-R7, NS-10-R4a; QA FR-92).
+      const want = status === 'ready' || status === 'needsConsent';
       expect(shown({ accountDeletion: true }, { signedIn: true }, you), status).toBe(want);
       // The card is the Account card in the same four statuses: the two cannot disagree about having an account.
       expect(you.state, status).toBe('account');
