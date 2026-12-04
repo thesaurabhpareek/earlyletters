@@ -85,11 +85,35 @@ export function parseBacklog(text) {
   return tasks;
 }
 
+// The Status vocabulary: the "Status values" line in the header of docs/BACKLOG.md, which extends
+// the values ADR 0011 names (ready, blocked, needs-decision, in-review, done). "partly done" is the
+// one two-word value; "in-review" and "in-progress" are hyphenated, so "in review" is not a status.
+// check.mjs fails a row whose status starts with anything else (BL-2277).
+export const STATUS_VALUES = Object.freeze([
+  "proposed", "ready", "partly done", "blocked", "needs-founder", "needs-decision",
+  "in-progress", "in-review", "done", "superseded", "deferred",
+]);
+// Longest value first, so "partly done" is tried as a whole. The lookahead stops "done-ish" or
+// "readyx" from passing as "done" or "ready"; a space, comma, period or parenthesis may follow.
+const STATUS_VALUE_RE = new RegExp(
+  `^(${[...STATUS_VALUES].sort((a, b) => b.length - a.length).map((v) => v.replace(/ /g, "\\s+")).join("|")})(?![\\w-])`,
+  "i",
+);
+
+/** The listed Status value a status text starts with ("partly done", "blocked", ...), or undefined. */
+export function statusValue(statusText) {
+  const m = String(statusText ?? "").trim().match(STATUS_VALUE_RE);
+  return m ? m[1].toLowerCase().replace(/\s+/g, " ") : undefined;
+}
+
 function parseStatusLine(task, line) {
   const body = line.replace(/^- /, "");
   const status = body.match(/Status:\s*(.+?)\.\s+(?:Mode:|Owner:|Milestone:|Depends on:|Size:|$)/);
   task.statusText = status ? status[1].trim() : (body.match(/Status:\s*([^.]*)/)?.[1] ?? "").trim();
+  // `status` stays the first word ("partly" for "partly done"): the dispatcher, brief and rank
+  // check compare it with single words. `statusValue` is the listed value, for check.mjs.
   task.status = task.statusText.split(/[\s(]/)[0].toLowerCase();
+  task.statusValue = statusValue(task.statusText);
   const mode = body.match(/Mode:\s*([a-z]+)/i);
   task.mode = mode ? mode[1].toLowerCase() : undefined;
   // The owner list ends at a period followed by a space or the end of the
