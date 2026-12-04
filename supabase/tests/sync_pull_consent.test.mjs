@@ -136,7 +136,7 @@ const acts = (await as(G, `select document, action from public.policy_acceptance
 check('[T7-23] export: the person still reads their own consent history, withdraw included',
   acts.some((a) => a.document === 'sensitive-data' && a.action === 'withdraw'));
 check('[T7-23] export: my_policy_state still reads', (await as(G, `select document, action from public.my_policy_state`)).rows.some((s) => s.action === 'withdraw'));
-const del = await codeOf(() => as(G, `select * from public.request_account_deletion('ios')`));
+const del = await codeOf(() => as(G, `select * from public.request_account_deletion('ios')`, [], { fresh: true }));
 check('[T7-23] request_account_deletion works without consent', del === 'ok');
 check('[T7-23] the deletion request is recorded', (await sys(`select count(*)::int c from deletion_requests where profile_id = $1`, [G])).rows[0].c === 1);
 

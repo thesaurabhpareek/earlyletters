@@ -236,7 +236,7 @@ const R = await newChild(N, 'Asha', '2025-10-01');
 await join(B, 'parent', R, N);
 const bR = await letter(B, R, 'Asha waved at the moon.');
 const nR = await letter(N, R);
-const dreqN = (await one(N, `select request_id from public.request_account_deletion('ios')`)).request_id;
+const dreqN = (await one(N, `select request_id from public.request_account_deletion('ios')`, [], { fresh: true })).request_id;
 check('at the request the book still has two parents, so it is not deleted with the account', (await book(R))?.tombstoned === false);
 await one(B, `select public.leave_child($1, true) r`, [R]);
 await sys(`update deletion_requests set status = 'executing', executing_at = now() where id = $1`, [dreqN]);

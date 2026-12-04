@@ -87,7 +87,7 @@ const executing = (req) => sys(`update deletion_requests set status = 'executing
 const prepare = async (req) => (await sys(`select public.prepare_account_purge($1) r`, [req])).rows[0].r;
 const purgeDue = async (days) => (await sys(`select public.purge_due(now() + make_interval(days => $1)) r`, [days])).rows[0].r;
 const overdue = async () => (await sys(`select public.ops_deletion_sla(now() + interval '40 days') r`)).rows[0].r.tombstones_overdue;
-const requestFor = async (u) => (await one(u, `select request_id from public.request_account_deletion('ios')`)).request_id;
+const requestFor = async (u) => (await one(u, `select request_id from public.request_account_deletion('ios')`, [], { fresh: true })).request_id;
 const book = async (id) => (await sys(`select deleted_at is not null tombstoned, purged_at is not null kept, deletion_request_id
   from children where id = $1`, [id])).rows[0];
 const ledger = async (type, id) => (await sys(`select 1 from purge_ledger where entity_type = $1 and entity_id = $2`, [type, id])).rows.length === 1;

@@ -108,7 +108,7 @@ const age = (u, interval) => sys(`update children set created_at = now() - $2::i
   const missing = async () => (await sys(`select (public.ops_deletion_sla(now()) ->> 'consent_pepper_missing')::int n`)).rows[0].n;
   await setPepper('');
   check('[G-12] no deletion waiting: no pepper alert', (await missing()) === 0);
-  await as(S, `select public.request_account_deletion('ios')`);
+  await as(S, `select public.request_account_deletion('ios')`, [], { fresh: true });
   check('[G-12] a deletion waiting and no pepper: consent_pepper_missing is 1 (worker alert pepper_missing)', (await missing()) === 1);
   await setPepper(TEST_CONSENT_PEPPER);
   check('[G-12] with the pepper set the alert clears', (await missing()) === 0);

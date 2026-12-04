@@ -33,7 +33,7 @@ const letter = async (author, child, text = 'Asha laughed.') => {
     [id, child, author, text, `${child}/${author}/${id}.jpg`]);
   return id;
 };
-const requestFor = async (u) => (await one(u, `select request_id from public.request_account_deletion('ios')`)).request_id;
+const requestFor = async (u) => (await one(u, `select request_id from public.request_account_deletion('ios')`, [], { fresh: true })).request_id;
 const openRequest = async (u) => (await sys(`select id from deletion_requests where profile_id = $1 and kind = 'account'
   and status in ('scheduled', 'held', 'executing')`, [u])).rows[0]?.id;
 const status = async (req) => (await sys(`select status from deletion_requests where id = $1`, [req])).rows[0]?.status;

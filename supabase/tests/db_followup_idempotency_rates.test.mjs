@@ -109,7 +109,7 @@ await backdate(E, '25 hours');
 check('a day later it records again', (await codeOf(() => act(E))) === 'ok');
 
 // ── Account deletion: 5 requests and 5 cancellations per rolling 24 h ───
-const req = () => as(D, `select * from public.request_account_deletion('ios')`);
+const req = () => as(D, `select * from public.request_account_deletion('ios')`, [], { fresh: true });
 const cancel = async () => (await one(D, `select public.cancel_account_deletion() ok`)).ok;
 let cycles = 0;
 for (let i = 0; i < 5; i++) { await req(); if (await cancel()) cycles++; }

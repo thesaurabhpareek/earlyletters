@@ -15,6 +15,7 @@
  * anchored edits, while no migration defines held_drafts (`heldStandIn`).
  * Fictional family "Asha" only (CLAUDE.md).
  */
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { PGlite } from '@electric-sql/pglite';
@@ -32,8 +33,11 @@ export interface SyncServer {
   eraseStandIn: boolean;
   /** SQL as the migration role (no RLS). */
   sys: (sql: string, params?: unknown[]) => Promise<{ rows: Record<string, unknown>[] }>;
-  /** SQL as a signed-in user (RLS applies). */
-  userSql: (uid: string, sql: string, params?: unknown[]) => Promise<{ rows: Record<string, unknown>[] }>;
+  /**
+   * SQL as a signed-in user (RLS applies). `fresh` signs in within the last 10 minutes on a live session
+   * (an amr of now and an auth.sessions row for this one call), as a step-up such as account deletion needs (BL-362).
+   */
+  userSql: (uid: string, sql: string, params?: unknown[], opts?: { fresh?: boolean }) => Promise<{ rows: Record<string, unknown>[] }>;
   /** A SupabaseLike for one account; `calls` records every RPC. */
   serverFor: (uid: string) => SupabaseLike & { calls: { fn: string; args: Record<string, unknown> }[] };
   /** Accepts Terms (with the age attestation) and sensitive-data consent for each account. */
@@ -51,14 +55,25 @@ export async function startSyncServer(opts: { users: string[]; protocol?: 'v0' |
     lock = next.catch(() => undefined);
     return next;
   };
-  const asUser = async <T>(uid: string, run: () => Promise<T>): Promise<T> => {
-    const claims = JSON.stringify({ sub: uid, role: 'authenticated', is_anonymous: false });
+  const asUser = async <T>(uid: string, run: () => Promise<T>, session: string | null = null): Promise<T> => {
+    const fresh = session ? { session_id: session, amr: [{ method: 'otp', timestamp: Math.floor(Date.now() / 1000) }] } : {};
+    const claims = JSON.stringify({ sub: uid, role: 'authenticated', is_anonymous: false, ...fresh });
     await pg.query(`select set_config('request.jwt.claim.sub', $1, false), set_config('request.jwt.claims', $2, false)`, [uid, claims]);
     await pg.exec('set role authenticated');
     try {
       return await run();
     } finally {
       await pg.exec(`reset role; select set_config('request.jwt.claim.sub', '', false), set_config('request.jwt.claims', '', false);`);
+    }
+  };
+  /** A fresh sign-in: the auth.sessions row lives only for the one call. */
+  const asFreshUser = async <T>(uid: string, run: () => Promise<T>): Promise<T> => {
+    const session = randomUUID();
+    await pg.query(`insert into auth.sessions (id, user_id) values ($1, $2)`, [session, uid]);
+    try {
+      return await asUser(uid, run, session);
+    } finally {
+      await pg.query(`delete from auth.sessions where id = $1`, [session]);
     }
   };
 
@@ -106,8 +121,8 @@ export async function startSyncServer(opts: { users: string[]; protocol?: 'v0' |
   }
 
   const sys = (sql: string, params: unknown[] = []) => serial(() => pg.query<Record<string, unknown>>(sql, params));
-  const userSql = (uid: string, sql: string, params: unknown[] = []) =>
-    serial(() => asUser(uid, () => pg.query<Record<string, unknown>>(sql, params)));
+  const userSql = (uid: string, sql: string, params: unknown[] = [], opts: { fresh?: boolean } = {}) =>
+    serial(() => (opts.fresh ? asFreshUser : asUser)(uid, () => pg.query<Record<string, unknown>>(sql, params)));
 
   const serverFor = (uid: string) => {
     const calls: { fn: string; args: Record<string, unknown> }[] = [];

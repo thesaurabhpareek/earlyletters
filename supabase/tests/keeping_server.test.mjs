@@ -51,7 +51,7 @@ await sys(`insert into policy_versions (document, version, change_class, require
 const needs = async (uid) => JSON.stringify((await as(uid, `select * from public.policy_actions_needed()`)).rows);
 check('[NS-10-R4a] arrange: the person with no acceptance and the person with a stale one both owe Terms',
   (await needs(U)).includes('terms') && (await needs(B)).includes('terms'));
-const ask = async (uid) => { try { return (await as(uid, `select * from public.request_account_deletion('ios')`)).rows[0]; } catch { return null; } };
+const ask = async (uid) => { try { return (await as(uid, `select * from public.request_account_deletion('ios')`, [], { fresh: true })).rows[0]; } catch { return null; } };
 let q = await ask(U);
 check('[NS-10-R4a] deletion works for a caller with no terms acceptance', !!q?.request_id && !!q.scheduled_for);
 q = await ask(B);

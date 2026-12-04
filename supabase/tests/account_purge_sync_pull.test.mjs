@@ -52,7 +52,7 @@ check('before any request: both books and all three of the parent\'s letters com
   bookOf(first, SOLE)?.rows.length === 2 && bookOf(first, SHARED)?.rows.some((x) => x.id === h1) && bookOf(first, SHARED)?.visible.n === 2);
 
 // ── 1. The request (day 0) ──
-const req = (await one(A, `select request_id from public.request_account_deletion('ios')`)).request_id;
+const req = (await one(A, `select request_id from public.request_account_deletion('ios')`, [], { fresh: true })).request_id;
 const afterReq = await pull(A, requestFrom(first, [SOLE, SHARED]));
 const goneSole = goneOf(afterReq, SOLE);
 check('[C-REQ-019] after the request the book that goes with the account is in gone (reason deleted) with the parent\'s two letters, tombstoned',

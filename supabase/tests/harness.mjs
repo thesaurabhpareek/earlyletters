@@ -5,9 +5,15 @@
 // sets (`request.jwt.claim.sub` and `request.jwt.claims` JSON). Pass
 // `{ anonymous: true }` as the 4th argument for an anonymous sign-in (claim
 // is_anonymous = true). `asAnon(sql)` runs as the `anon` role with no JWT.
+// Pass `{ fresh: true }` for a person who has just signed in: the claims then carry
+// `amr` [{ method: 'otp', timestamp: now }] and a `session_id` that is a live
+// auth.sessions row for that one call (inserted before it, deleted after it), which is
+// what backup_recent_sign_in() asks for ("Delete the backup", request_account_deletion,
+// BL-362). Without it the claims carry no amr and no session_id, so those calls are
+// refused (SCSTP). A test of the step-up itself builds its own claims (deletion_step_up).
 import { PGlite } from '@electric-sql/pglite';
 import { readFileSync } from 'node:fs';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 
 // The consent pepper fails closed since 20261015010000 (BL-334); tests run with a fixed test value.
 export const TEST_CONSENT_PEPPER = 'test-pepper-0123456789abcdef0123456789abcdef';
@@ -99,15 +105,27 @@ export async function createDb(files, options = {}) {
   let failures = 0;
   let passes = 0;
   const check = (name, ok) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}`); if (ok) passes++; else failures++; };
-  const signIn = (uid, anonymous = false) => {
-    const claims = JSON.stringify({ sub: uid, role: 'authenticated', is_anonymous: anonymous }).replace(/'/g, "''");
+  // `session` (fresh sign-ins only): the auth.sessions id the claims name, inserted by the caller.
+  const signIn = (uid, anonymous = false, session = null) => {
+    const fresh = session ? { session_id: session, amr: [{ method: 'otp', timestamp: Math.floor(Date.now() / 1000) }] } : {};
+    const claims = JSON.stringify({ sub: uid, role: 'authenticated', is_anonymous: anonymous, ...fresh }).replace(/'/g, "''");
     return db.exec(`reset role; select set_config('request.jwt.claim.sub', '${uid}', false),
       set_config('request.jwt.claims', '${claims}', false); set role authenticated;`);
   };
   const signOut = () => db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false), set_config('request.jwt.claims', '', false);`);
   const as = async (uid, sql, params = [], opts = {}) => {
-    await signIn(uid, !!opts.anonymous);
-    try { return await db.query(sql, params); } finally { await signOut(); }
+    const session = opts.fresh ? randomUUID() : null;
+    if (session) {
+      await db.exec('reset role');
+      await db.query(`insert into auth.sessions (id, user_id) values ($1, $2)`, [session, uid]);
+    }
+    try {
+      await signIn(uid, !!opts.anonymous, session);
+      return await db.query(sql, params);
+    } finally {
+      await signOut();
+      if (session) await db.query(`delete from auth.sessions where id = $1`, [session]);
+    }
   };
   const asAnon = async (sql, params = []) => {
     await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false), set_config('request.jwt.claims', '', false); set role anon;`);
