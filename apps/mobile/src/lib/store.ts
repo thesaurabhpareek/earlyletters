@@ -1851,6 +1851,11 @@ export function discardFailures(id: string): number {
   return drafts.discardFailures(ctx(), id);
 }
 
+/** Let-go recordings still on the phone after the persisted failure threshold (NS-09-R6). Ids only, never a count to show. */
+export function stuckLetGoIds(): string[] {
+  return drafts.listStuckLetGos(ctx());
+}
+
 /**
  * Removes a draft's picture, the file first and then its row (photos/device.ts erasePictureOf). capture/erase.ts hands
  * it in when it loads, which the launch sweep does at every start; until then nothing is erased here, and the photo

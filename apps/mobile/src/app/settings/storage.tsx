@@ -20,13 +20,19 @@ import { announce } from '@/lib/a11y';
 import { track } from '@/lib/analytics/track';
 import { languagesInUse, packsShownAsLanguages, SpeechRow } from '@/components/settings/speech-row';
 import { speechSettingsCopy } from '@/lib/models/copy';
+import { removeNow, showRemoveNow } from '@/components/settings/remove-now.logic';
+import { finishLetGo } from '@/lib/capture/sweep';
+import { stuckLetGoIds, subscribeTo } from '@/lib/store';
+import { copy } from '@/lib/copy';
 import { useWordsTick } from '@/lib/transcription-queue/use-words';
 
 /**
  * Settings > Storage (founder decision 15): what is downloaded, how big, and
  * a way to remove it. Downloads in progress show their state with Stop and
  * Try again. Letters and recordings never appear here and are never touched
- * (they live in Documents, not in the packs folder).
+ * (they live in Documents, not in the packs folder). The one exception is NS-09-R6 (BL-1446): when a recording a
+ * person let go is still on the phone after its removal failed 3 times, one line and a Remove now button show, never
+ * a list or a count.
  *
  * Reached from a Settings row (the coordinator adds it to settings/index.tsx).
  *
@@ -78,6 +84,30 @@ function ProgressBar({ done, total }: { done: number; total: number }) {
   );
 }
 
+const REMOVE_DEPS = { stuckIds: stuckLetGoIds, finish: finishLetGo };
+
+/** The let-go recording that would not delete: one line, one button that tries again (NS-09-R6). */
+function StuckLetGo() {
+  const [stuck, setStuck] = useState(() => showRemoveNow(REMOVE_DEPS));
+  useEffect(() => subscribeTo('drafts', () => setStuck(showRemoveNow(REMOVE_DEPS))), []);
+  if (!stuck) return null;
+  return (
+    <View className="gap-3">
+      <Text variant="body">{copy.listen.letGoStuck}</Text>
+      <View className="flex-row">
+        <Button
+          variant="quiet"
+          size="sm"
+          accessibilityLabel={copy.listen.removeNowButton}
+          accessibilityHint={copy.listen.removeNowA11yHint}
+          onPress={() => setStuck(removeNow(REMOVE_DEPS))}>
+          <Text>{copy.listen.removeNowButton}</Text>
+        </Button>
+      </View>
+    </View>
+  );
+}
+
 export default function Storage() {
   const { installed, progress } = usePacks();
   const [cellular, setCellular] = useState(allowCellular);
@@ -106,6 +136,8 @@ export default function Storage() {
       <Text variant="subhead" tone="muted">
         {t.intro}
       </Text>
+
+      <StuckLetGo />
 
       <ListSection title={speechSettingsCopy.title} footer={speechSettingsCopy.footer}>
         {languages.map((lang) => (

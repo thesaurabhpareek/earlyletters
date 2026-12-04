@@ -243,6 +243,17 @@ export function discardFailures({ db }: RepoContext, id: string): number {
   return Number.isSafeInteger(n) && n > 0 ? n : 0;
 }
 
+/** A let-go recording counts as stuck once its delete has failed this many times (NS-09-R6: "3 launches"). */
+export const DISCARD_STUCK_AFTER = 3;
+
+/** Ids of let-go drafts still on the phone whose delete has failed at least `after` times. Ids only; never logged. */
+export function listStuckLetGos(ctx: RepoContext, after: number = DISCARD_STUCK_AFTER): string[] {
+  return ctx.db
+    .all<{ id: string }>("SELECT id FROM drafts WHERE state = 'discarding' ORDER BY created_at, id")
+    .map((r) => r.id)
+    .filter((id) => discardFailures(ctx, id) >= after);
+}
+
 /** One more failed delete for a draft that is still marked `discarding`; a gone or other draft keeps no counter. Returns the new count. */
 export function noteDiscardFailure(ctx: RepoContext, id: string): number {
   const { db } = ctx;
