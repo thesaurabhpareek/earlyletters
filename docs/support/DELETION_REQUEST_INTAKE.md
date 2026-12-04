@@ -10,7 +10,7 @@ This is the support side of one sentence that the 0.9.0 Terms 10.1 and Privacy 7
 
 | Step | State | Where it is tracked |
 |---|---|---|
-| Start a deletion for someone else with `source='support'` | **NOT BUILT.** `public.request_account_deletion` works only for the signed-in person and accepts only `ios`, `android` and `web`. The service-role function meant for this, `ops_open_account_deletion`, is in no migration under `supabase/`. There is no script that does it either. | BL-551 (runbook section 3) |
+| Start a deletion for someone else with `source='support'` | Built in BL-551, not yet applied to any hosted project (founder step, D-041): `public.ops_open_account_deletion(p_profile, p_reason, p_ticket, p_skip_grace)`, service role only. Same 30-day grace and same purge worker as the in-app request; a repeat returns the open request. Reasons: `under_13`, `under_18_closure`, `verified_request`. `safety_removal` is deliberately absent until a ruling reopens it (its runbook is a draft and counsel Q50 is open). `p_skip_grace = true` is closed (error 0A000) until counsel confirms DATA-REQ-027 and a ruling reopens it, so no deletion is faster than 30 days. The person can undo a `verified_request` deletion but not one opened for the other two reasons (CR-176). There is no script that calls it yet. | BL-551 |
 | A `privacy_requests` table for the log (DSR-R05) | **NOT BUILT.** The log is a private file the founder keeps (runbook section 1, step 2). | BL-237 remainder |
 | The acknowledgement and refusal macros | Drafted below as PROPOSED WORDING. Not in use until counsel has read them. | This PR |
 | A tool or wording for the DSR-R02 check | No tool. The runbook gives an interim method (its section 2). | Runbook section 2 |
@@ -105,7 +105,7 @@ Notes for whoever sends it:
 
 | What | To |
 |---|---|
-| Build `ops_open_account_deletion` | `data-architect` (BL-551) |
+| Call `ops_open_account_deletion` (built, BL-551; waits for the hosted apply) | `data-architect` built it; the operator runs it |
 | The `privacy_requests` table | `compliance-engineer` (BL-237 remainder) |
 | Whether the 45 days start on arrival; the reply wording | `legal` and counsel |
 | Whether the 0.9.0 sentence stays while the route is closed | Karma and the exec team (CR-60, `docs/agents/cto/RULINGS.md`) |
