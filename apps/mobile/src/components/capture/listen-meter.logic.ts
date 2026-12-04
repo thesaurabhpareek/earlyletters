@@ -75,3 +75,11 @@ export const PAUSED_OPACITY = 0.12;
 export function auraRestOpacity(state: AuraState, opacityMin: number): number {
   return state === 'ready' ? 0 : state === 'paused' ? PAUSED_OPACITY : opacityMin;
 }
+
+/**
+ * BL-417: the paused disc's opacity over the recording disc. 1 while paused, 0 otherwise; the aura fades between them
+ * over `fadeMs`, so the disc changes look in place and never moves.
+ */
+export function pausedDiscOpacity(state: AuraState): number {
+  return state === 'paused' ? 1 : 0;
+}

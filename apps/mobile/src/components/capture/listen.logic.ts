@@ -15,6 +15,8 @@
  *   paused     the same, the aura at rest; "Paused."; Keep talking and Finish
  *   finishing  the take is being kept; the aura releases (breath.releaseMs) as Review dissolves in (5.8 row 4)
  *
+ * While a take is recording or paused a tap on the red circle pauses or keeps talking (`discPauses`, BL-417).
+ *
  * Controls never move between moments (MOTION principle 2, 5.8 rule 3): Pause and Finish hold their place from the
  * first frame (disabled before a take exists) and Let it go keeps its slot even when it is not offered.
  *
@@ -252,6 +254,16 @@ export function listenRoom(phase: RoomPhase): {
     // deletes it.
     discard: phase === 'recording' || phase === 'paused',
   };
+}
+
+/**
+ * BL-417: the red circle is the Pause target while a take is recording or paused. A tap on it runs the same toggle as
+ * the Pause / Keep talking button, so it pauses a live take and keeps talking from a paused one. At rest it is the
+ * start control instead (`startControl`, S12), and while iOS asks or the take is being kept it does nothing. Never both
+ * at once, and only while Pause and Finish can be pressed (`controls`).
+ */
+export function discPauses(phase: RoomPhase): boolean {
+  return phase === 'recording' || phase === 'paused';
 }
 
 /**
