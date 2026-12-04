@@ -81,7 +81,7 @@ describe('[BL-489 point 1] a note VoiceOver could not hear is spoken when it is 
   });
 });
 
-describe('[BL-489 point 3] "still on this phone" counts a hidden book', () => {
+describe('[BL-489 point 3] "still on this phone" and a hidden book: no line, the book in front of the person decides (BL-2372)', () => {
   let close: () => void = () => {};
   let seq = 0;
   const newId = () => `0199a5b0-0000-7000-8000-${String(++seq).padStart(12, '0')}`;
@@ -96,16 +96,16 @@ describe('[BL-489 point 3] "still on this phone" counts a hidden book', () => {
     close();
   });
 
-  it('a fresh install holds no letter; a listed book with a letter holds; a phone whose only book is hidden still holds one', () => {
+  it('a fresh install holds no letter; the active book with a letter holds; a phone whose only book is hidden does not (BL-2372)', () => {
     expect(holdsALetter()).toBe(false);
     const asha = store.addChild({ name: 'Asha', birthday: '2026-03-01', dueDate: null, signsAs: 'Mama' });
     expect(store.saveEntry(letter({ id: newId(), childId: asha.id }))).toBe(true);
     expect(holdsALetter()).toBe(true);
     store.hideChild(asha.id);
-    // The old signal: no active book once the only book is hidden.
+    // No active book once the only book is hidden: no book is in front of the person, so no line (BL-2372).
     expect(store.getActiveChild()).toBeNull();
     expect(store.listHiddenChildren().map((c) => c.name)).toEqual(['Asha']);
-    expect(holdsALetter()).toBe(true);
+    expect(holdsALetter()).toBe(false);
     store.unhideChild(asha.id);
     expect(holdsALetter()).toBe(true);
   });
