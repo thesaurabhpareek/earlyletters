@@ -53,6 +53,8 @@ vi.mock('@/lib/analytics', () => ({
   analyticsHoldsIds: () => Promise.resolve(false),
   forgetAnalyticsIds: () => Promise.resolve(),
   forgetAnalyticsIdsSome: () => Promise.resolve(),
+  // Read by the hook once #2307 lands (an answer for a session that ended); harmless before it.
+  stopAnalyticsForDeletion: () => Promise.resolve(),
   withdrawAnalytics: () => Promise.resolve(),
 }));
 vi.mock('@/lib/auth/machine.logic', () => ({ authUserId: (s: { userId?: string }) => s.userId ?? null }));
