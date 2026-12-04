@@ -77,3 +77,23 @@ export function withoutNewFields(args: Record<string, unknown>): Record<string, 
   const { p_app_build: _build, p_os_major: _os, ...old } = args;
   return old;
 }
+
+/**
+ * The named arguments of `withdraw_sensitive_data` (BL-1044, BL-1040): the server picks the version, the action, the
+ * method and the surface, so only what the phone knows goes: the build facts, the language and hash of the words the
+ * withdrawal sheet showed, and the phone's time. The same build rules as `buildConsentAct` (the OS major only, no model).
+ */
+export function buildWithdrawArgs(a: { shownText: string; locale: string; clientRecordedAt: string }, env: ConsentEnv): Record<string, unknown> {
+  if (!a.shownText) throw new Error('withdrawal without the words shown');
+  if (!a.locale) throw new Error('withdrawal without the language shown');
+  const build = env.appBuild && BUILD.test(env.appBuild) ? env.appBuild : null;
+  return {
+    p_app_version: env.appVersion.slice(0, 32),
+    p_platform: env.platform,
+    p_locale: a.locale,
+    p_client_recorded_at: a.clientRecordedAt,
+    p_rendered_sha256: `\\x${env.sha256(a.shownText)}`,
+    p_app_build: build,
+    p_os_major: osMajor(env.osVersion),
+  };
+}

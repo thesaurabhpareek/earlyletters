@@ -1091,6 +1091,24 @@ export const en = {
       sensitiveOn: "On",
       sensitiveOff: "Off, kept on this phone",
       sensitiveSignedOut: "Not signed in",
+      // BL-1040 (NS-42-R17, FR-CMP-16, D-128, CL-081): the sheet the "Sync across your phones" row opens while sync is On.
+      // PROPOSED: needs an exec-team reading and counsel Q48 before it ships as final (D-172). It says only what the build does:
+      // withdrawing records the act and stops syncing and fetching (withdraw_sensitive_data); it deletes nothing, on the phone
+      // or on our servers. The server line has two forms because Delete account is a build switch (D-129): the first names it
+      // only where it exists. The turn-on line is true because Settings, Account offers "Agree and sync" after a no or a withdrawal.
+      withdraw: {
+        title: "Stop syncing?",
+        stops: "Syncing stops right away. New letters stay on this phone.",
+        phoneKept: "Everything here stays on this phone. You can still record, read and save a copy.",
+        serverKept: "Letters you already synced stay on our servers until you delete your account.",
+        serverKeptNoDelete: "Letters you already synced stay on our servers.",
+        turnOnLater: "You can turn syncing on again in Settings, Account.",
+        saveCopy: "Save a copy first",
+        confirm: "Stop syncing",
+        keep: "Keep syncing",
+        failed: "That didn't go through. Syncing is still on. Try again.",
+        offline: "No connection right now. Syncing is still on. Try again when you're back online.",
+      },
       lockScreenLabel: "Names in notifications",
       // The Names in notifications row's value on Privacy: its own words, not the sync status words.
       namesValueOn: "On",

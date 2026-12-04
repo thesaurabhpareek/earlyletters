@@ -3,9 +3,9 @@
  * "Show On or Off now; withdrawal before any friend"). The session provider registers this one source; the row reads
  * it. It reads the auth state and subscribes to it, and nothing more:
  *
- *   - NO `open`. There is still no control that withdraws the consent (BL-485 option (a): the sheet, `withdraw` in
- *     `recordConsent`, `withdraw_sensitive_data`; counsel's OQ-L1). So the row is not pressable, shows no chevron and
- *     records nothing. Do not add one here without that work.
+ *   - NO `open`. The source only reads. The withdrawal control (BL-1040, `withdraw_sensitive_data`) lives on the Privacy page:
+ *     it opens a sheet while this status is `on` (components/settings/privacy.logic.ts `canWithdrawSync`) and records through
+ *     the session provider's `withdrawSync`. Do not add a press or a consent write here.
  *   - Pure: no React Native, so test/privacy-sensitive-row.test.ts runs it in Node against the real state machine.
  *
  * Which status each auth state shows (the unread-answer cases match Settings > Account's Sync row, components/auth/

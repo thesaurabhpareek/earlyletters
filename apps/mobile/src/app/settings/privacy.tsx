@@ -4,7 +4,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { ScrollView } from 'react-native';
 import { brand } from '@scribe/brand';
 import { consentCopy } from '@/components/consent/copy';
-import { privacyPage } from '@/components/settings/privacy.logic';
+import { canWithdrawSync, privacyPage } from '@/components/settings/privacy.logic';
+import { WithdrawSensitiveSheet } from '@/components/settings/withdraw-sensitive-sheet';
 import { Text } from '@/components/ui/text';
 import { capabilities } from '@/lib/capabilities';
 import { ListRow, ListSection, ToggleRow } from '@/components/ui/list-row';
@@ -47,6 +48,7 @@ export default function PrivacySettings() {
   const analytics = useAnalyticsConsent();
   const sensitive = useSensitiveDataStatus();
   const [busy, setBusy] = useState(false);
+  const [withdrawOpen, setWithdrawOpen] = useState(false);
   const [names, setNames] = useState(lockScreenNamesOn);
   // The tester switch (BL-1250, CPrivO-61): no row, and no read of the setting, in a store build.
   const testerRow = internalTesterRowShown();
@@ -81,6 +83,7 @@ export default function PrivacySettings() {
     }
   };
 
+  const rowOpen = sensitive.open ?? (canWithdrawSync(sensitive.status) ? () => setWithdrawOpen(true) : undefined);
   const open = (url: string) => () => void WebBrowser.openBrowserAsync(url);
   const go = (route: string) => () => router.push(route as Href);
 
@@ -100,15 +103,16 @@ export default function PrivacySettings() {
           <ListRow title={p.iphoneBackupTitle} subtitle={p.iphoneBackup} testID="privacy.iphoneBackup" />
         </ListSection>
 
-        {/* Sync and family sharing (build 2, D-128): read-only, no withdrawal yet (BL-485). */}
+        {/* Sync and family sharing (D-128, BL-1040): while sync is On the row opens the withdrawal sheet; in every other
+            status it is the plain status row it was (an owner's `open`, if one registers, still wins). */}
         {page.syncRow ? (
           <ListSection footer={fill(p.sensitiveHelp, { child })}>
             <ListRow
               title={p.sensitiveLabel}
               value={sensitiveStatusWords(sensitive.status)}
-              trailing={sensitive.open ? 'chevron' : 'none'}
-              onPress={sensitive.open}
-              disabled={!sensitive.open && sensitive.status === 'signed_out'}
+              trailing={rowOpen ? 'chevron' : 'none'}
+              onPress={rowOpen}
+              disabled={!rowOpen && sensitive.status === 'signed_out'}
             />
           </ListSection>
         ) : null}
@@ -165,6 +169,7 @@ export default function PrivacySettings() {
           <ListRow accessibilityRole="link" title={p.termsLink} trailing="chevron" onPress={open(brand.web.terms)} />
         </ListSection>
       </ScrollView>
+      {page.syncRow ? <WithdrawSensitiveSheet open={withdrawOpen} onClose={() => setWithdrawOpen(false)} /> : null}
     </>
   );
 }
