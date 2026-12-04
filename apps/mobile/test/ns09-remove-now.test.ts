@@ -89,7 +89,9 @@ describe('[NS-09-R6] a stuck recording is visible in Storage', () => {
   });
 
   it('[NS-09-R6] the screen shows the approved line and button with the approved hint, and no count or list', () => {
-    const src = readFileSync(new URL('../src/app/settings/storage.tsx', import.meta.url), 'utf8');
+    const raw = readFileSync(new URL('../src/app/settings/storage.tsx', import.meta.url), 'utf8');
+    const src = raw.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\{\/\*[\s\S]*?\*\/\}/g, '').replace(/^\s*\/\/.*$/gm, '');
+    expect(src).toMatch(/<StuckLetGo\s*\/>/); // the screen mounts it (a definition alone is not enough)
     expect(src).toMatch(/copy\.listen\.letGoStuck/);
     expect(src).toMatch(/copy\.listen\.removeNowButton/);
     expect(src).toMatch(/accessibilityHint=\{copy\.listen\.removeNowA11yHint\}/);
