@@ -18,13 +18,19 @@
  * on 0c5e013c2): a module that speaks only through such a call speaks too, so its exports are speaking calls, and so on
  * until no new name is found; a wrapper hook around useToast or useArrival is a speaker however many hops deep.
  * NOT_SPEAKING lists the exports of speaking modules that are read and found to say nothing for their caller
- * (useColors and the like), so a call to one alone is not speaking. lib/a11y.ts itself and state-screen.tsx (the
- * block, whose own line `callerSpeaks` turns off) are not speaking modules. Source is read with comments stripped.
+ * (useColors and the like), so a call to one alone is not speaking. Each entry is keyed by its name and the module it
+ * comes from, so it never hides a speaking export of the same name in another module (BL-2328, review A note 3 on
+ * #2216). lib/a11y.ts itself and state-screen.tsx (the block, whose own line `callerSpeaks` turns off) are not speaking
+ * modules. Source is read with comments stripped.
  * Known gaps, which no unlisted caller has today: a namespace import (`import * as a11y`, then `a11y.announce(...)`) and
  * an aliased import (`useWordsSaid as useSaid`) are not seen (the tree has neither), and a speaking component drawn as
- * JSX is not counted, since only lower-case calls are read. Two files draw one beside a block today (app/settings/erase.tsx
- * draws ErrorLine, components/onboarding/new-phone-screens.tsx draws RevocationWaitLine), and both are already under
- * SPEAKS_BESIDE for their other speech.
+ * JSX is not counted, since only lower-case calls are read. Four files draw one beside a block today, each already
+ * listed: app/settings/erase.tsx (ErrorLine) and components/onboarding/new-phone-screens.tsx (RevocationWaitLine) under
+ * SPEAKS_BESIDE, app/letter/[id].tsx (ChangeWordsSheet, LetterPhoto, TextField) under SPEAKS_BESIDE and app/review.tsx
+ * (PlusGate, SavedMoment, EarlyStopLine, TextField) under SPEAKS_OWN (BL-2328, review A finding 2 and review B finding 3
+ * on 684f31de8 of #2216). A hook that hands back such a component is the same gap: useHelpLink says nothing itself, but
+ * the fallback sheet it returns says its own "copied" line once drawn. Its entry names the sheet (`handsBack`), and a
+ * file that calls it and draws a block must be on one of the two lists (BL-2328, review A note 2 on 273f4a30b of #2216).
  * Whether VoiceOver says each line once is a device check.
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
@@ -97,25 +103,34 @@ const sources: Source[] = files(SRC).map((p) => ({ rel: relative(SRC, p).split('
 /**
  * The exports of speaking modules that say nothing for their caller, as read in the source: a call to one alone does
  * not make a file speak, and a module that calls only these does not speak either. A hand list: a name here that
- * later starts to speak is not caught, so re-read its entry when its module changes.
+ * later starts to speak is not caught, so re-read its entry when its module changes. An entry holds only for its own
+ * module (`from`): the same name exported by another speaking module still speaks. `handsBack` names a component the
+ * call returns for its caller to draw, which speaks once drawn (the header's speaking-component gap).
  */
-const NOT_SPEAKING: Record<string, { from: string; why: string }> = {
+const NOT_SPEAKING: Record<string, { from: string; why: string; handsBack?: string }> = {
   useColors: { from: 'lib/auth/ui.tsx', why: 'returns the theme colours' },
   useCloseSheet: { from: 'lib/auth/ui.tsx', why: 'returns the handler that closes the sign-in sheet' },
   escapeHandler: { from: 'lib/auth/ui.tsx', why: "picks the sheet's Close handler" },
   useSchemeSafely: { from: 'components/resilience/plain-screen.tsx', why: 'reads the colour scheme' },
   usePhoneAbility: { from: 'components/settings/help-fallback.tsx', why: 'probes whether the phone can place a call' },
-  useHelpLink: { from: 'components/settings/help-fallback.tsx', why: 'opens a help link; the fallback sheet it hands back says only its own "copied" line' },
+  useHelpLink: {
+    from: 'components/settings/help-fallback.tsx',
+    why: 'opens a help link and says nothing itself; the fallback sheet it hands back says its own "copied" line once drawn',
+    handsBack: 'HelpFallbackSheet',
+  },
 };
 
 const calls = (source: string, name: string) => new RegExp(`\\b${name}\\(`).test(source);
 
+/** NOT_SPEAKING as the scan reads it: each name with the one module it is excluded from. */
+const NOT_SPEAKING_FROM: ReadonlyMap<string, string> = new Map(Object.entries(NOT_SPEAKING).map(([name, { from }]) => [name, from]));
+
 /**
  * Every call that speaks for its caller, with the module it comes from, built to a fixpoint: a module speaks when it
- * says something directly or calls a name already found, and then each of its exports (bar NOT_SPEAKING) is found;
- * repeated until a pass finds no new speaking module.
+ * says something directly or calls a name already found, and then each of its exports (bar a NOT_SPEAKING entry from
+ * that same module) is found; repeated until a pass finds no new speaking module.
  */
-function speakingCalls(all: readonly Source[], notSpeaking: ReadonlySet<string> = new Set(Object.keys(NOT_SPEAKING))): Map<string, string> {
+function speakingCalls(all: readonly Source[], notSpeaking: ReadonlyMap<string, string> = NOT_SPEAKING_FROM): Map<string, string> {
   const found = new Map<string, string>();
   const speaking = new Set<string>();
   for (let grew = true; grew; ) {
@@ -125,7 +140,7 @@ function speakingCalls(all: readonly Source[], notSpeaking: ReadonlySet<string> 
       if (!saysDirectly(f.source) && ![...found.keys()].some((name) => calls(f.source, name))) continue;
       speaking.add(f.rel);
       grew = true;
-      for (const name of exportedCalls(f.source)) if (!notSpeaking.has(name) && !found.has(name)) found.set(name, f.rel);
+      for (const name of exportedCalls(f.source)) if (notSpeaking.get(name) !== f.rel && !found.has(name)) found.set(name, f.rel);
     }
   }
   return new Map([...found].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
@@ -163,6 +178,20 @@ function unflaggedBesideSpeech(all: readonly Source[]): string[] {
     );
 }
 
+/**
+ * Each file that draws a block, calls a NOT_SPEAKING entry that hands back a speaking component, and is on neither
+ * list: the component speaks once the file draws it, so the file speaks beside its block (BL-2328).
+ */
+function handedBackSpeech(all: readonly Source[]): string[] {
+  return blockCallers(all)
+    .filter((f) => !(f.rel in SPEAKS_OWN) && !(f.rel in SPEAKS_BESIDE))
+    .flatMap((f) =>
+      Object.entries(NOT_SPEAKING)
+        .filter(([name, { handsBack }]) => handsBack && calls(f.source, name))
+        .map(([name, { handsBack }]) => `${f.rel} calls ${name}, whose ${handsBack} speaks once drawn`),
+    );
+}
+
 describe('[PER4-018][BL-1953] every state block beside a caller that speaks is accounted for', () => {
   it('[BL-1953] the scan finds the callers and the speaking hooks (it reads what it should)', () => {
     expect(callers.length).toBeGreaterThanOrEqual(10);
@@ -176,7 +205,7 @@ describe('[PER4-018][BL-1953] every state block beside a caller that speaks is a
       expect(speaks(f!.source), `${rel} no longer speaks by the scan: take it off the list only if it says nothing; if it speaks through a call the scan cannot see (the header's gaps), fix the scan`).toBe(true);
     }
     // NOT_SPEAKING stays true to the tree: each name is still an export of a module that otherwise counts as speaking.
-    const unnarrowed = speakingCalls(sources, new Set());
+    const unnarrowed = speakingCalls(sources, new Map());
     for (const [name, { from }] of Object.entries(NOT_SPEAKING)) {
       const actual = unnarrowed.get(name);
       const advice =
@@ -225,6 +254,40 @@ describe('[PER4-018][BL-1953] every state block beside a caller that speaks is a
     ).toEqual([]);
   });
 
+  it('[BL-2328] a caller of a hook that hands back a speaking component, beside a block, is listed with its reason', () => {
+    // Review A note 2 on 273f4a30b of #2216: useHelpLink says nothing itself, but the sheet it hands back does.
+    for (const [name, { from, handsBack }] of Object.entries(NOT_SPEAKING)) {
+      if (!handsBack) continue;
+      const m = sources.find((f) => f.rel === from)!;
+      expect(saysDirectly(m.source), `${from} no longer says anything: ${name}'s handsBack can go`).toBe(true);
+      expect(m.source, `${from} no longer exports ${handsBack}: re-read ${name}'s entry`).toMatch(new RegExp(`\\bexport\\s+function\\s+${handsBack}\\b`));
+      expect(m.source, `${name} no longer hands back ${handsBack}: re-read its entry`).toMatch(new RegExp(`<${handsBack}\\b`));
+    }
+    expect(handedBackSpeech(sources), 'draws a state block and the speaking sheet a call hands back: list the file under SPEAKS_OWN or SPEAKS_BESIDE with why').toEqual([]);
+  });
+
+  it('[BL-2328] control: a new screen that calls useHelpLink beside a bare block is caught; a listed one is not', () => {
+    const screen: Source = {
+      rel: 'app/zz-help.tsx',
+      source: "import { useHelpLink } from '@/components/settings/help-fallback';\nexport default function H() {\n  const help = useHelpLink();\n  return <StateScreen kind=\"empty\" title=\"x\" />;\n}",
+    };
+    expect(handedBackSpeech([...sources, screen])).toEqual(['app/zz-help.tsx calls useHelpLink, whose HelpFallbackSheet speaks once drawn']);
+    // The same call in a file already listed with its reason is accounted for.
+    const listen = sources.find((f) => f.rel === 'app/listen.tsx')!;
+    const listed = sources.map((f) => (f === listen ? { ...f, source: `${f.source}\nconst help = useHelpLink();` } : f));
+    expect(handedBackSpeech(listed)).toEqual([]);
+    // The call alone still does not make a file speak (it is a NOT_SPEAKING entry).
+    expect(speaks(screen.source)).toBe(false);
+  });
+
+  it('[BL-2328] control: a NOT_SPEAKING entry hides only its own module, never a speaking export of the same name elsewhere', () => {
+    // Review A note 3 on 273f4a30b of #2216: the exclusion was keyed by the bare name.
+    const loud: Source = { rel: 'lib/zz/loud-colors.ts', source: "import { announce } from '@/lib/a11y';\nexport function useColors() { announce('x'); }" };
+    expect(SPEAKING.has('useColors')).toBe(false);
+    expect(speakingCalls([...sources, loud]).get('useColors')).toBe('lib/zz/loud-colors.ts');
+    expect(speakingCalls([loud, ...sources]).get('useColors')).toBe('lib/zz/loud-colors.ts');
+  });
+
   it('[BL-1953] control: the reader tells a passed flag from a missing or false one', () => {
     expect(passesCallerSpeaks('<InlineState\n  callerSpeaks\n  kind={card.kind}>')).toBe(true);
     expect(passesCallerSpeaks('<StateScreen callerSpeaks={true} kind="error" />')).toBe(true);
@@ -252,8 +315,9 @@ describe('[PER4-018][BL-1953] every state block beside a caller that speaks is a
       { rel: 'lib/zz/ink.ts', source: "import { useColors } from './quiet';\nexport const useInk = () => useColors();" },
     ];
     // Given out of dependency order (each wrapper before the module it calls), so a single pass cannot find the chain
-    // and the fixpoint has to repeat (review A finding 1 and review B finding 1 on 273f4a30b).
-    const speaking = speakingCalls([...world].reverse());
+    // and the fixpoint has to repeat (review A finding 1 and review B finding 1 on 273f4a30b). This world's own
+    // NOT_SPEAKING entry names its own module, as each real one does.
+    const speaking = speakingCalls([...world].reverse(), new Map([['useColors', 'lib/zz/quiet.ts']]));
     expect(speaking.get('useSpeak')).toBe('lib/zz/speaker.ts');
     expect(speaking.get('useWrap')).toBe('lib/zz/wrap.ts');
     expect(speaking.get('useWrapTwice')).toBe('lib/zz/wrap-twice.ts');
@@ -262,7 +326,7 @@ describe('[PER4-018][BL-1953] every state block beside a caller that speaks is a
     expect(speaking.has('useColors')).toBe(false);
     expect(speaking.has('useInk')).toBe(false);
     expect(speaksWith('function S() { useInk(); }', speaking)).toBe(false);
-    expect(speakingCalls([...world].reverse(), new Set()).get('useInk')).toBe('lib/zz/ink.ts');
+    expect(speakingCalls([...world].reverse(), new Map()).get('useInk')).toBe('lib/zz/ink.ts');
   });
 
   it('[BL-1953] control: a new screen that speaks through a wrapper around useToast, beside a bare block, is caught (review B M1 on #2216)', () => {
