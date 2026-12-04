@@ -624,3 +624,21 @@ Not changed by this erratum: section 18 "Label effect" (it already says the labe
 Evidence: `apps/mobile/src/lib/auth/apple.ts` lines 1 to 7 and 44 to 58; `apps/mobile/src/lib/auth/session-provider.tsx` line 562, and lines 510 to 518 at `638227e2` (the old write at Terms); `apps/mobile/src/lib/export/server-records.logic.ts` lines 28 and 197; `apps/mobile/test/auth-apple-fp9.test.ts` lines 55 to 69 (`[NS-54-R2]`); CR-232; BL-582. Read on develop `ba634177` on 27 Nov 2026.
 
 Edited in place: card 19 (the five lines above). Also, outside the cards, the comment on the Name row in `apps/mobile/src/lib/privacy-manifest.ts`, which said the Name type covers "the name Sign in with Apple shares on first sign-in"; the row itself stays (the parent's signature and `signs_as` are names), so the manifest output does not change. Plan delta: none; BL-582's migration stays `privacy`'s and `mobile`'s, and `privacy` carries the legal and label texts.
+
+## Eleventh round, E102 (4 Dec, Karma with product; E101 is taken by open PR #2358, so this takes the next free number, assigned again at merge)
+
+### E102: NS-50-R11's "no screen shows a count" means Home's waiting slips (4 Dec, Karma with product; NS-50-R11, CR-269)
+
+Question: NS-50-R11 (`docs/product/prd/21-days-cultural-photos-home.md:1095`) ends "and no screen shows a count of things waiting". Read on its own, "no screen" reaches past Home. Settings > Where letters live shows `settings.recordings.orphansOne` and `orphansMany` ("{count} recordings on this phone are not part of a letter yet. They stay on this phone.", `packages/content/src/strings.en.ts:916-917`, shown at `apps/mobile/src/app/settings/where-letters-live.tsx:80`), and the same page shows `unplayableOne` and `unplayableMany` at line 86. `storageUsed` ("{count} MB used on this phone") has the same shape; no screen reads it on develop. Whether those lines break R11 came up on the BL-1319 tests (#2373).
+
+Ruling (CR-269, Karma, 4 Dec 2026, recorded in Karma's next rulings PR): R11 is about Home's waiting slips. The row opens "Given Home on any day", and "things waiting" is the waiting slip set, a nudge to act. The Settings lines are facts a parent goes looking for, and they say the files are safe. FR-DAT-37 (`docs/product/prd/functions/data-and-measurement.md:312`) draws the same line: a count made for measurement is out, and "a fact a parent looks up, such as the size of what is kept in C-S18 Storage, stays allowed". So `orphansOne`, `orphansMany`, `unplayableOne`, `unplayableMany` and `storageUsed` stay as they are, and R11's wording is clarified. No behaviour changes.
+
+| Where | Was | Now |
+|---|---|---|
+| NS-50-R11, statement | "Given Home on any day, Then at most one slip rank shows at a time (rank 1, the waiting set, keeps its list) and no screen shows a count of things waiting" | "Given Home on any day, Then at most one slip rank shows at a time (rank 1, the waiting set, keeps its list) and no Home slip or screen shows a count of slips waiting (E102)" |
+
+Not changed by this erratum: the R11 test (`[NS-50-R11] Home is not a feed` in `apps/mobile/test/slip-registry.test.ts`, as #2373 adds it), which checks Home and the held row only and already matches the clarified wording; `docs/tdd/new-scope/15-home-and-picture-first.md:17`, which says the same in Home's terms; the R11a and R11b split proposed in `docs/product/prd/tools/review/ns46-50/qa.md:154`; FR-DAT-37 itself; every Settings string.
+
+Evidence: read on develop on 4 Dec 2026. Card 21 line 1095; strings.en.ts lines 916 and 917; where-letters-live.tsx lines 80 and 86; data-and-measurement.md line 312.
+
+Edited in place: none (the card stays locked; it takes this wording when the errata are next applied under CR-66). Plan delta: none. Roles: `product` (this text), `content` (no string change).
