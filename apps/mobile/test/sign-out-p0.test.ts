@@ -29,6 +29,10 @@
  *  M5 app/settings/index.tsx draws Erase everything only with sign-in (`capabilities.signIn && localDeletionAllowed()`):
  *     R16 fails.
  *  M6 machine.logic.ts SIGNED_OUT from a signed-in state drops the line: R3 fails for the revoked refresh token.
+ *  F  sync/engine.ts pushAll reports drained when a batch is handed to the network, before the server answers: R2, R3
+ *     epoch and R3 Apple fail (at the local sign-out the queue still holds the batch).
+ *  SM-A sync/index.ts ensureEngine never stops the engine when sync stops being allowed: the three R3 session-loss cases
+ *     fail (a sync_push goes out after the phone is signed out).
  * Fictional family "Asha" only. No entry text beyond made-up words.
  */
 import { randomBytes } from 'node:crypto';
@@ -68,6 +72,10 @@ const h = vi.hoisted(() => ({
   waiting: [] as Array<() => void>,
   /** Every RPC the phone made, by name. */
   calls: [] as string[],
+  /** The session is gone (the local sign-out ran, or supabase-js ended it): the server refuses every call answered now. */
+  sessionGone: false,
+  /** Run at the moment the local sign-out is called, before it does anything (the test reads the phone and server there). */
+  atSignOut: null as null | (() => void),
   disk: null as unknown as Disk,
   signOut: vi.fn(async (_o?: unknown) => ({ error: null })),
   createClient: vi.fn(),
@@ -107,7 +115,8 @@ vi.mock('../src/lib/supabase/client', async () => {
   const client = {
     rpc: (fn: string, args?: Record<string, unknown>) => {
       h.calls.push(fn);
-      const go = () => h.serverRpc!(fn, args);
+      // Answered after the session is gone (held, or sent after the sign-out): refused, as the server refuses an old token.
+      const go = () => (h.sessionGone ? Promise.resolve({ data: null, error: { code: 'PGRST301', message: 'JWT expired' }, status: 401 }) : h.serverRpc!(fn, args));
       if (!h.held) return go();
       return new Promise((resolve) => h.waiting.push(() => resolve(go())));
     },
@@ -119,6 +128,8 @@ vi.mock('../src/lib/supabase/client', async () => {
       getSession: async () => ({ data: { session: { user: { id: h.user, app_metadata: { provider: h.provider } } } } }),
       // supabase-js removes the session and tells its listener before signOut answers (auth-js _removeSession).
       signOut: async (o?: unknown) => {
+        h.atSignOut?.();
+        h.sessionGone = true;
         const r = await h.signOut(o);
         h.onAuth?.('SIGNED_OUT', null);
         return r;
@@ -197,6 +208,8 @@ let stopSync: () => void = () => {};
 let providerRun: HookRun<{ props: { value: AuthApi } }> | null = null;
 /** Every state the provider published, in order (what the screens and the sync engine read). */
 let published: AuthState[] = [];
+/** How many RPCs the phone had made when each of those states was published (same index). */
+let callsAt: number[] = [];
 let stopWatching: () => void = () => {};
 let used = 0;
 
@@ -244,6 +257,48 @@ function holdNetwork(): void {
 function releaseNetwork(): void {
   h.held = false;
   for (const go of h.waiting.splice(0)) go();
+}
+
+/** What the phone and the server held at the moment the local sign-out was called, before it did anything. */
+interface AtSignOut {
+  queued: number;
+  /** The query is sent at that moment; the server answers it in order after anything sent before. */
+  onServer: Promise<string[]>;
+}
+function watchLocalSignOut(ids: string[]): AtSignOut[] {
+  const seen: AtSignOut[] = [];
+  h.atSignOut = () => {
+    seen.push({ queued: queued(), onServer: onServer(ids) });
+  };
+  return seen;
+}
+
+/** Another phone pressed Sign out other devices: the refresh token is revoked and supabase-js removes the session itself. */
+function sessionEndsElsewhere(): void {
+  h.sessionGone = true;
+  h.onAuth!('SIGNED_OUT', null);
+}
+
+/** RPCs the phone had made when it last became signed out (the first state of the trailing signed-out run). */
+function callsWhenSignedOut(): number {
+  let i = published.length - 1;
+  while (i > 0 && published[i - 1].status === 'signedOut') i--;
+  expect(published[i]?.status).toBe('signedOut');
+  return callsAt[i];
+}
+
+/**
+ * Nothing reaches a server after the phone is signed out: real time passes, the network answers anything still held, a
+ * letter is written (the outbox asks for a sync) and the sync loop is asked to run twice; not one new RPC is made.
+ */
+async function nothingSentAfter(n: number, childId: string): Promise<void> {
+  releaseNetwork();
+  writeLetter(childId, 'Asha drew a circle');
+  await new Promise((r) => setTimeout(r, 300));
+  await sync.syncNow();
+  await new Promise((r) => setTimeout(r, 300));
+  await sync.syncNow();
+  expect(h.calls.slice(n)).toEqual([]);
 }
 
 /** A book on this phone (before any account), as first run makes it. */
@@ -309,6 +364,8 @@ beforeEach(async () => {
   h.held = false;
   h.waiting.length = 0;
   h.calls.length = 0;
+  h.sessionGone = false;
+  h.atSignOut = null;
   h.signOut.mockClear();
   h.createClient.mockClear();
   h.disk = createDisk(iosContainer('A5A1A5A1-0000-4000-8000-000000001161'));
@@ -323,7 +380,11 @@ beforeEach(async () => {
   caps.setServerFeaturesForTests(true);
   auth.setClaimReaders({ owner: () => store.currentUserId(), hasLocalData: () => phoneHoldsAnyRow(store.localSqlDb()) });
   published = [];
-  stopWatching = auth.subscribeAuth(() => published.push(auth.getAuthSnapshot()));
+  callsAt = [];
+  stopWatching = auth.subscribeAuth(() => {
+    published.push(auth.getAuthSnapshot());
+    callsAt.push(h.calls.length);
+  });
   stopSync = sync.startSync();
 });
 
@@ -363,15 +424,18 @@ describe('[NS-45-R2] sign-out never drops a letter', () => {
     expect(api().canSync).toBe(true); // sync may still run for them
     expect(queued()).toBe(3);
 
+    const atCall = watchLocalSignOut(letters);
     releaseNetwork(); // the network answers: the letters go up, and only then does the session end
     await until(() => api().state.status === 'signedOut', 'the sign-out finishes after the upload');
     expect(queued()).toBe(0);
     expect(await onServer(letters)).toEqual([...letters].sort()); // the letters exist on the server afterwards
     expect(h.signOut).toHaveBeenCalledTimes(1);
     expect(h.signOut).toHaveBeenCalledWith({ scope: 'local' });
-    // Every published state before the end still held the session: the sign-out never came before the upload.
-    const firstOut = published.findIndex((s) => s.status === 'signedOut');
-    expect(published.slice(0, firstOut).every((s) => s.status !== 'signedOut')).toBe(true);
+    // At the moment the local sign-out was called, the queue was already empty and every letter was on the server: the
+    // sign-out came after the upload was answered, not after it was only sent.
+    expect(atCall).toHaveLength(1);
+    expect(atCall[0].queued).toBe(0);
+    expect(await atCall[0].onServer).toEqual([...letters].sort());
     expect(api().state).toEqual({ status: 'signedOut' }); // asked for: no expired line
     expect(letterIds(book)).toEqual([...letters].sort()); // and the book stays on the phone (D1)
   }, 30_000);
@@ -395,16 +459,26 @@ describe('[NS-45-R3] a lost session never locks the book', () => {
     bookStillWorks(book, letters); // the wait never blocks reading, recording or export
     const all = letterIds(book);
 
+    const atCall = watchLocalSignOut(all);
     releaseNetwork();
     await until(() => api().state.status === 'signedOut', 'the forced sign-out finishes');
-    expect(await onServer(all)).toEqual(all); // every letter went up first, the one written during the wait too
+    // After uploads: at the moment the local sign-out was called, the queue was empty and every letter (the one written
+    // during the wait too) was on the server.
+    expect(atCall).toHaveLength(1);
+    expect(atCall[0].queued).toBe(0);
+    expect(await atCall[0].onServer).toEqual(all);
+    expect(queued()).toBe(0);
+    expect(await onServer(all)).toEqual(all);
     expect(h.signOut).toHaveBeenCalledTimes(1);
     expect(api().state).toEqual({ status: 'signedOut', error: 'session_expired' });
     expect(published.filter(expiredLineShown)).toHaveLength(1); // said once: one state carries it
     expect(store.getSetting(REAUTH_EPOCH_KEY)).toBe('1');
+    const sent = callsWhenSignedOut();
     bookStillWorks(book, all); // signed out: the book stays and still works (D1)
+    await nothingSentAfter(sent, book); // and nothing reaches a server under the old session
 
     // Once: signing back in with the same epoch is not signed out again, and the line goes.
+    h.sessionGone = false;
     h.onAuth!('SIGNED_IN', { user: { id: ASHA, email: null, app_metadata: { provider: 'email' } } });
     await until(() => h.gateReads.length === 2, 'the gate read after signing back in');
     h.gateReads[1].ok({ gate: FULL, sensitiveDeclined: false });
@@ -433,13 +507,20 @@ describe('[NS-45-R3] a lost session never locks the book', () => {
     bookStillWorks(book, letters);
     const all = letterIds(book);
 
+    const atCall = watchLocalSignOut(all);
     releaseNetwork();
     await until(() => api().state.status === 'signedOut', 'the revocation sign-out finishes');
+    expect(atCall).toHaveLength(1); // after uploads: at the local sign-out, nothing queued and every letter on the server
+    expect(atCall[0].queued).toBe(0);
+    expect(await atCall[0].onServer).toEqual(all);
+    expect(queued()).toBe(0);
     expect(await onServer(all)).toEqual(all);
     expect(h.signOut).toHaveBeenCalledTimes(1);
     expect(api().state).toEqual({ status: 'signedOut', error: 'session_expired' });
     expect(published.filter(expiredLineShown)).toHaveLength(1);
+    const sent = callsWhenSignedOut();
     bookStillWorks(book, all);
+    await nothingSentAfter(sent, book);
   }, 30_000);
 
   it('[NS-45-R3] a lost session never locks the book: a refresh token revoked elsewhere (Sign out other devices) ends it once, the queue kept', async () => {
@@ -453,14 +534,19 @@ describe('[NS-45-R3] a lost session never locks the book', () => {
 
     // Another phone pressed Sign out other devices: this phone's refresh token is revoked, and supabase-js removes the
     // session itself (SIGNED_OUT). Twice, as a foreground refresh can repeat it.
-    h.onAuth!('SIGNED_OUT', null);
-    h.onAuth!('SIGNED_OUT', null);
+    sessionEndsElsewhere();
+    sessionEndsElsewhere();
     await settle();
     expect(api().state).toEqual({ status: 'signedOut', error: 'session_expired' });
     expect(published.filter(expiredLineShown)).toHaveLength(1); // once
     expect(h.signOut).not.toHaveBeenCalled(); // supabase-js already ended it: the phone asks for nothing more
     expect(queued()).toBe(2); // the letters wait on the phone for the next sign-in, never dropped
+    const sent = callsWhenSignedOut();
     bookStillWorks(book, letters);
+    // The held upload is answered now (refused: the session is gone), and nothing more is sent under the old session.
+    await nothingSentAfter(sent, book);
+    expect(queued()).toBe(4); // every letter still waits on the phone, the two written after the sign-out too
+    expect(await onServer(letterIds(book))).toEqual([]);
   }, 30_000);
 
   it('[NS-45-R3] a lost session never locks the book: Me shows the session_expired line, and only for a signed-out state that carries it', () => {
@@ -469,9 +555,17 @@ describe('[NS-45-R3] a lost session never locks the book', () => {
     expect(account).toContain("const expired = s.status === 'signedOut' && s.error === 'session_expired';");
     expect(account).toContain('{expired ? <ErrorLine message={authCopy.errors.session_expired} /> : null}');
     expect(account.match(/authCopy\.errors\.session_expired/g)).toHaveLength(1); // one line, drawn in one place
-    expect(authCopy.errors.session_expired.length).toBeGreaterThan(0);
-    // The signed-out page reads no auth state to hide the book or the way to export: it has no gate on either.
-    expect(account).not.toMatch(/router\.replace\(['"]\/sign-in/);
+    // The line is drawn in the signed-out page itself, above the book's cover, and nowhere else on Account.
+    const out = account.slice(account.indexOf('if (!auth.signedIn) {'), account.indexOf('if (!auth.signedIn) {') + 2000);
+    expect(out).toMatch(/key="signedOut"[^]*\{expired \? <ErrorLine message=\{authCopy\.errors\.session_expired\} \/> : null\}\s*\{active \? <BookCover /);
+    expect(authCopy.errors.session_expired.trim()).not.toBe('');
+    // The page never moves the person away by itself: no replace, the one Redirect is the servers-off one (R16), and
+    // every push sits in a button's onPress (Sign in, Finish setup, the sensitive consent row).
+    expect(account).not.toMatch(/router\.(replace|navigate|back|dismiss)/);
+    expect(account.match(/<Redirect /g)).toHaveLength(1);
+    const pushes = account.match(/router\.push\(/g) ?? [];
+    expect(pushes.length).toBeGreaterThan(0);
+    expect(account.match(/onPress=\{\(\) => router\.push\(/g)).toHaveLength(pushes.length);
   });
 });
 
