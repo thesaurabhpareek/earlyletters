@@ -1380,7 +1380,9 @@ test("BL-2371: a line a reader takes for a Status or Mode line but the parser ig
     "- M\u03bfde: human.",
   ];
   fakes.forEach((fake, i) => {
-    for (const order of [[real, fake], [fake, real]]) {
+    // A blank line after the real Status line: a fake right under it continues the Status line's
+    // item, which holds the row for that reason instead (tested below).
+    for (const order of [[real, "", fake], [fake, real]]) {
       const id = `BL-${300 + i}`;
       const backlog = ["## M1", `#### ${id} A row`, ...order, ""].join("\n");
       const tasks = parseBacklog(backlog);
@@ -1490,6 +1492,28 @@ test("BL-2371: a line a reader takes for a Status or Mode line but the parser ig
   const blm = new Map(parseBacklog(block).map((t) => [t.id, t]));
   assert.equal(eligibility(blm.get("BL-358"), blm).ok, false);
   assert.equal(statusErrors(checkWithBacklog(block)).length, 1);
+  // A Status line that runs onto the next line is one item to a reader; the parser reads one
+  // line, so the row is held, and the Depends label is read in any case and with any blanks.
+  for (const [i, lines] of [
+    ["- Status: ready. Mode: agent. Owner: qa. Size: S. Depends on:", "  BL-200."],
+    ["- Status: ready. Mode: agent. Owner: qa. Size: S. Mode", "  : human."],
+    ["- Status: ready. Mode: agent. Owner: qa. Size: S.", "Status: blocked (BL-200)."],
+    ["- Status: ready. Mode: agent. Owner: qa. Size: S. depends on: BL-200."],
+    ["- Status: ready. Mode: agent. Owner: qa. Size: S. Depends on : BL-200."],
+    ["- Status: ready. Mode: agent. Owner: qa. Size: S. Depends On: BL-200."],
+  ].entries()) {
+    const id = `BL-${350 + i}`;
+    const text = ["## M1", done, `#### ${id} A row`, ...lines, ""].join("\n");
+    const m = new Map(parseBacklog(text).map((t) => [t.id, t]));
+    const r = eligibility(m.get(id), m);
+    assert.equal(r.ok, false, lines.join(" / "));
+    assert.match(r.reason, lines.length > 1 ? /hides or moves a field/ : /BL-200/, lines.join(" / "));
+    if (lines.length > 1) assert.equal(statusErrors(checkWithBacklog(text)).filter((x) => x.startsWith(`backlog ${id} `)).length, 1);
+  }
+  // A new item, heading, quote, table row, blank line or indented sub-item does not continue it.
+  const after = ["## M1", "#### BL-349 A row", real, "* Note: x", "1. Step", "> quoted", "| a |", "", "  more text", ""].join("\n");
+  const afm = new Map(parseBacklog(after).map((t) => [t.id, t]));
+  assert.deepEqual(eligibility(afm.get("BL-349"), afm), { ok: true });
   // An entity with leading zeros reads as its letter, as a browser shows it.
   const zeros = ["## M1", "#### BL-359 A row", real, "- &#00000083;tatus: blocked", ""].join("\n");
   const zm = new Map(parseBacklog(zeros).map((t) => [t.id, t]));

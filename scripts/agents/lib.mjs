@@ -92,6 +92,12 @@ export function parseBacklog(text) {
       // The last Status line wins, as before; check.mjs fails a row with more than one.
       cur.statusLines = (cur.statusLines ?? 0) + 1;
       parseStatusLine(cur, line);
+      // A next line that is not blank and starts no new block (an item, heading, quote, table,
+      // tag or fence, each checked on its own) continues the Status line's list
+      // item, so a reader sees "Depends on:" and "BL-101." on separate lines as one field the
+      // parser never reads. develop has no such line; the row is held (statusHidden).
+      const next = lines[i + 1] ?? "";
+      if (next.trim() && !/^ {0,3}(?:[-*+](?=[ \t]|$)|\d{1,9}[.)](?=[ \t]|$)|[#>|<]|```|~~~)/.test(next)) cur.statusHidden = true;
     } else if (cur) {
       // A line a reader takes for a field the parser does not read (BL-2371).
       const seen = readerLabel(line);
@@ -230,8 +236,9 @@ function parseStatusLine(task, line) {
   // the field no longer drops it. On a line with one "Depends on:" followed by a "." this is the
   // field /Depends on:\s*([^.]+)\./ read.
   task.dependsOn = dependsOnIds(body);
-  // As rendered, with runs of blanks as one ("Depends  on: BL-*200*" reads as Depends on: BL-200).
-  for (const id of dependsOnIds(seen.replace(/[ \t]+/g, " "))) if (!task.dependsOn.includes(id)) task.dependsOn.push(id);
+  // As rendered, with the label in any case and with any blanks ("depends on :", "Depends  On:"),
+  // as Mode is read, so "Depends  on: BL-*200*" counts as Depends on: BL-200.
+  for (const id of dependsOnIds(seen.replace(/depends[ \t]+on[ \t]*:/gi, "Depends on:"))) if (!task.dependsOn.includes(id)) task.dependsOn.push(id);
   // The first "(" with a ")" after it, up to that ")": what /\(([^)]*)\)/ matched. It says whether
   // the row waits on backlog rows at all; every backlog id in a later parenthesis, closed or not,
   // is a blocker too, since a reader takes "blocked (BL-1) (BL-2)" to wait on both (BL-2371).
