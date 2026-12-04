@@ -251,6 +251,43 @@ describe('[BL-1532] a pending claim becomes a claim only when the person chooses
  * Mutant (run by hand, see the PR): readDays or readMoments skipping the owner comparison lets the second account
  * read the first account's file, which the second-account case catches.
  */
+describe('[BL-388] a phone that holds only orphan recordings still asks before anything is claimed', () => {
+  // No book, no letter, no held draft, no owner: only recordings the launch sweep found in no letter or draft.
+  // The export carries them for the phone's owner (BL-388), so an account must not become that owner without the choice.
+  const orphansOnly = (): SqlDb => {
+    const { db } = nodeDb();
+    migrate(db, { now: ctx.now, newId: id7 });
+    db.run("INSERT INTO orphan_audio (file_name, bytes, found_at) VALUES ('recording-stray.m4a', 10, '2026-11-01T00:00:00.000Z')");
+    return db;
+  };
+
+  it('signing in on it shows the claim, claims nothing on its own, and the choice claims it', async () => {
+    const db = orphansOnly();
+    expect(owner(db)).toBeNull();
+    expect(phoneHoldsAnyRow(db)).toBe(true);
+    const { store, claimedFor, send } = await wiredStore(db);
+    send({ type: 'RESTORED', userId: null }, { type: 'SIGNED_IN', userId: PARENT, method: 'apple' }, { type: 'GATE_LOADED', gate: CONSENTED, sensitiveDeclined: false });
+    expect(store.accountClaimPending()).toBe(true);
+    expect(store.currentAuthUserId()).toBeNull();
+    expect(store.syncAllowed()).toBe(false);
+    expect(claimedFor).toEqual([]);
+    expect(owner(db)).toBeNull();
+    store.confirmAccountClaim(PARENT);
+    expect(claimedFor).toEqual([PARENT]);
+    expect(owner(db)).toBe(PARENT);
+  });
+
+  it('the same phone without the recording is empty: no claim screen, the account simply signs in', async () => {
+    const db = orphansOnly();
+    db.run('DELETE FROM orphan_audio');
+    expect(phoneHoldsAnyRow(db)).toBe(false);
+    const { store, claimedFor, send } = await wiredStore(db);
+    send({ type: 'RESTORED', userId: null }, { type: 'SIGNED_IN', userId: PARENT, method: 'apple' }, { type: 'GATE_LOADED', gate: CONSENTED, sensitiveDeclined: false });
+    expect(store.accountClaimPending()).toBe(false);
+    expect(claimedFor).toEqual([PARENT]);
+  });
+});
+
 describe('[BL-1559] the device-only files through the claim step', () => {
   const DAY = 'seasonal.synthetic-day';
   const MOMENT = '2026-10-03';
