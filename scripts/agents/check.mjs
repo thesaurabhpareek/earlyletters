@@ -137,9 +137,13 @@ function hint(statusText, value) {
   const inner = /^\([^()]*\)$/.test(core) && /\S/.test(core.slice(1, -1)) ? core.slice(1, -1).trim() : core;
   const shown = echo(inner, REST_MAX);
   // "blocked (<rest>)" runs once the rows it names are done, or never if it names anything else.
-  const asBlocked = `"blocked (${shown})" if that says what it waits on`;
-  if (value === "blocked") return `${BLOCKED_HINT}, or ${asBlocked}`;
-  if (value === "ready") return `write "ready" if it is ready now, "blocked (BL-n)" with the ids of the rows it waits on, or ${asBlocked}`;
+  // Offered only when the rest has no parenthesis: a ")" in it would close the dispatcher's
+  // parenthesis early, so "BL-100) then BL-200" would run once BL-100 alone is done.
+  const asBlocked = /[()]/.test(inner) ? "" : `"blocked (${shown})" if that says what it waits on`;
+  if (value === "blocked") return asBlocked ? `${BLOCKED_HINT}, or ${asBlocked}` : BLOCKED_HINT;
+  if (value === "ready") return asBlocked
+    ? `write "ready" if it is ready now, "blocked (BL-n)" with the ids of the rows it waits on, or ${asBlocked}`
+    : `write "ready" if it is ready now, or "blocked (BL-n)" with the ids of the rows it waits on`;
   if (value === "done") return `write "done" if the row is finished now, or "in-review (${shown})" if it waits on a merge or review`;
   if (!RUNS.has(value) && !COUNTS_DONE.has(value)) return `write "${value} (${shown})"`;
   // A value the dispatcher runs or counts done that no case above names: offer only the author's own.
@@ -155,7 +159,7 @@ const REST_MAX = 80;
 
 /**
  * Backlog text as a message shows it: printable ASCII only (visible), cut to `max` with "...".
- * The cut is made between whole escapes, never inside "\u2069" or "\"".
+ * The cut is made between whole escapes, never inside one such as "\u2069" or "\u0022".
  */
 function echo(s, max = ECHO_MAX) {
   const str = String(s);
@@ -171,12 +175,14 @@ function echo(s, max = ECHO_MAX) {
 }
 
 /**
- * Shows characters outside printable ASCII, such as a zero-width space, as \u escapes, and a
- * double quote or backslash as \" or \\, so backlog text can neither close the quotes a message
- * puts around it (and forge a `write "done"`) nor pass a typed "\u202e" off as an escape.
+ * Shows characters outside printable ASCII, such as a zero-width space, and every double quote
+ * and backslash as \u escapes (a quote as \u0022), so the only double quotes in a message are
+ * its own. Backlog text then cannot close the quotes a message puts around it and forge an option
+ * such as `"blocked (BL-1)"`, even for a reader that splits on quotes without decoding escapes,
+ * nor pass a typed "\u202e" off as an escape.
  */
 function visible(s) {
-  return s.replace(/["\\]|[^\x20-\x7e]/g, (c) => (c === '"' || c === "\\" ? `\\${c}` : `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`));
+  return s.replace(/["\\]|[^\x20-\x7e]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
 }
 
 export function check(root = ROOT) {

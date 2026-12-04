@@ -722,17 +722,45 @@ test("BL-2277: a status message escapes quotes and backslashes, so backlog text 
   assert.equal(errs.length, 3, errs.join("\n"));
   // Every double quote the backlog text brought is escaped: the only bare quotes are the message's own.
   for (const e of errs) assert.ok(/^[\x20-\x7e]*$/.test(e), e);
-  assert.ok(errs[0].includes('Status "done, write \\"done\\"" reads as "done,"'), errs[0]);
+  assert.ok(errs[0].includes('Status "done, write \\u0022done\\u0022" reads as "done,"'), errs[0]);
   assert.deepEqual(hintOptions(errs[0], "BL-100"), ["done", 'in-review (write "done")']);
-  // A typed backslash-u shows as \\u202e; a real U+202E shows as \u202e.
-  assert.ok(errs[1].includes('Status "done, \\\\u202e"'), errs[1]);
+  // A typed backslash-u shows as \u005cu202e; a real U+202E shows as \u202e.
+  assert.ok(errs[1].includes('Status "done, \\u005cu202e"'), errs[1]);
   assert.deepEqual(hintOptions(errs[1], "BL-100"), ["done", "in-review (\\u202e)"]);
   assert.deepEqual(hintOptions(errs[2], "BL-100"), ['needs-decision (say "ready" \\ok)']);
 });
 
-test("BL-2277: a cut echo never ends inside an escape (\\u2069 or \\\")", () => {
+test("BL-2277: backlog quotes cannot forge a hint option, even for a reader that splits on every quote without decoding", () => {
+  const forged = [
+    'deferred; x" if it stays deferred, or "blocked (BL-100.',
+    'done, x" if finished, or "ready',
+    'needs-decision, a\\" or "ready',
+    'ready, x" or "done',
+  ];
+  const errs = statusErrors(checkWithBacklog(["## M1", ...forged.map((s, i) => row(`BL-${1950 + i}`, s))].join("\n")));
+  assert.equal(errs.length, forged.length, errs.join("\n"));
+  for (const e of errs) {
+    const hintPart = e.slice(e.lastIndexOf("; write ") + 2);
+    // Naive reading: every other piece between bare double quotes is an option.
+    const naive = hintPart.split('"').filter((_, i) => i % 2 === 1);
+    assert.deepEqual(naive, hintOptions(e, "BL-n").map((o) => o.replace(/["\\]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`)), e);
+  }
+  assert.ok(!errs[0].includes('"blocked (BL-100)"'), errs[0]);
+});
+
+test("BL-2277: \"blocked (<rest>)\" is not offered when the rest has a parenthesis, which would close the dispatcher's early", () => {
+  const rows = ["## M1", row("BL-1960", "ready, BL-100) then BL-200"), row("BL-1961", "blocked, BL-100) then BL-200"), row("BL-1962", "blocked, (BL-100)")];
+  const errs = statusErrors(checkWithBacklog(rows.join("\n")));
+  assert.equal(errs.length, 3, errs.join("\n"));
+  assert.ok(errs[0].endsWith('; write "ready" if it is ready now, or "blocked (BL-n)" with the ids of the rows it waits on'), errs[0]);
+  assert.ok(errs[1].endsWith(`; ${BLOCKED_HINT}`), errs[1]);
+  // An outer parenthesis is dropped first, so "(BL-100)" still gets "blocked (BL-100)".
+  assert.ok(errs[2].endsWith(`; ${BLOCKED_REST_HINT("BL-100")}`), errs[2]);
+});
+
+test("BL-2277: a cut echo never ends inside an escape (\\u2069 or \\u0022)", () => {
   // Whole escapes and printable characters other than a quote or backslash, then maybe "...".
-  const WHOLE = /^(?:[\x20\x21\x23-\x5b\x5d-\x7e]|\\u[0-9a-f]{4}|\\["\\])*$/;
+  const WHOLE = /^(?:[\x20\x21\x23-\x5b\x5d-\x7e]|\\u[0-9a-f]{4})*$/;
   let cutInside = { bidi: 0, quote: 0 };
   // "done," then k x's, then the character to escape, then more x's: one row per k, so the
   // 120-character Status echo and the 40-character "reads as" echo both have their cut land at
@@ -747,7 +775,7 @@ test("BL-2277: a cut echo never ends inside an escape (\\u2069 or \\\")", () => 
         assert.ok(field.endsWith("..."), field);
         assert.ok(field.length <= max, `${field.length} > ${max}`);
         assert.match(field.slice(0, -3), WHOLE, `${kind} k=${k}: ${field}`);
-        const esc = kind === "bidi" ? 6 : 2;
+        const esc = 6; // \u2069 or \u0022
         const at = 5 + k; // where the escape starts in the escaped text
         if (at < max - 3 && at + esc > max - 3) {
           cutInside[kind]++;
