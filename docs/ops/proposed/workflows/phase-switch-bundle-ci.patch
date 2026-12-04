@@ -1,0 +1,46 @@
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -156,6 +156,43 @@
+         working-directory: apps/mobile
+         run: npx tsc --noEmit
+ 
++  phase-switch-bundle:
++    # BL-2272 (NX-39-R37, R39; refines BL-858): every store bundle carries the seven NX-39 phase switches off, read
++    # from the JavaScript the bundler emits, not from the source (scripts/release/phase-switch-bundle-check.mjs says
++    # what it proves and what it cannot). Proposed in docs/ops/proposed/phase-switch-bundle-check.md. It sits with the
++    # other export checks (this job, seam-guard, and size-gate once pasted), runs on the same lane as seam-guard, and
++    # is advisory: it is not in the needs of `required` until Karma adds it. The check's own tests run on every pull
++    # request; the exports (four per store profile, twelve in all, about 40 s each on 4 cores; each profile's all-on
++    # export is its positive control) run only when base...head touches a path that can reach a store bundle or
++    # change the check. No secrets.
++    name: phase switches off in store bundles (BL-2272)
++    needs: install
++    if: needs.install.outputs.heavy == 'true'
++    runs-on: ubuntu-24.04
++    timeout-minutes: 30
++    permissions:
++      contents: read
++    steps:
++      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
++        with:
++          fetch-depth: 0
++          persist-credentials: false
++      - uses: ./.github/actions/setup
++      - name: Check tests
++        run: node --test scripts/release/phase-switch-bundle-check.test.mjs
++      - name: Can this change reach a store bundle, or change the check?
++        id: changed
++        env:
++          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
++          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
++        run: |
++          set -euo pipefail
++          node scripts/release/phase-switch-bundle-check.mjs --changed-since "$BASE" "$HEAD" | tee decision.txt
++          grep '^run=' decision.txt >> "$GITHUB_OUTPUT"
++      - name: Export each store profile four ways (canary, unset, all on, as it builds) and check
++        if: steps.changed.outputs.run == 'true'
++        run: node scripts/release/phase-switch-bundle-check.mjs --store-profiles
++
+   seam-guard:
+     # Release check B-8 (apps/mobile/e2e/TESTID_REQUESTS.md section 4): no e2e seam code in a bundle
+     # that can reach TestFlight or the App Store. It lives here, not in a path-filtered workflow, so
