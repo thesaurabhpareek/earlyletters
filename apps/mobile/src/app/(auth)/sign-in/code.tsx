@@ -15,8 +15,8 @@
  * Motion: a wrong code clears and refocuses the field, and its line fades in (swapMs, ErrorLine);
  * no shake, no red, no haptic.
  *
- * While the email is on its way, and only when this phone holds a book, "Your letters are still
- * on this phone." sits under the field (a fresh install has no letters here). "Not now" sits top right, in
+ * While the email is on its way, and only when the active book holds a letter, "Your letters are still
+ * on this phone." sits under the field (a fresh install, or an empty book, has no letters here). "Not now" sits top right, in
  * the header, so it stays in reach with the number pad up at every text size; it closes the sheet and
  * changes nothing on this phone, as on the first step (P8a critics S2, lens A3).
  * After five wrong codes the pause (S01's rule, errors.logic codeEntryPause; the server's own limit still
@@ -27,7 +27,7 @@
  * field comes back with the stale line gone (P8a critics S1, lens A2).
  */
 import { router } from 'expo-router';
-import { useHoldsABook } from '@/components/child/use-children';
+import { useHoldsALetter } from '@/components/child/use-children';
 import { useEffect, useRef, useState } from 'react';
 import { Linking, Platform, TextInput, View } from 'react-native';
 import { tokens } from '@scribe/design-tokens';
@@ -77,8 +77,8 @@ export default function CodeStep() {
   // memoised render would read once. (The compiler also skips it today for its try/finally; this says it on purpose.)
   'use no memo';
   const auth = useAuth();
-  // "Still on this phone" is true only with a book here, a hidden book included (BL-489 point 3).
-  const bookHere = useHoldsABook();
+  // "Still on this phone" is true only when the active book holds a letter (BL-2372).
+  const letterHere = useHoldsALetter();
   const c = useColors();
   const ax = useIsAccessibilitySize();
   const ready = useFontsReady();
@@ -331,10 +331,10 @@ export default function CodeStep() {
       </View>
 
       {/* While waiting, the one thing that is true whatever happens with the email (errors.network's first sentence),
-          and only when this phone holds a book: on a fresh install there are no letters here to be safe. */}
+          and only when the active book holds a letter: a fresh install or an empty book has no letters here (BL-2372). */}
       {message ? (
         <ErrorLine message={message} />
-      ) : bookHere ? (
+      ) : letterHere ? (
         <Text variant="subhead" tone="muted">
           {k.lettersSafe}
         </Text>

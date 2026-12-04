@@ -427,7 +427,7 @@ describe('[S54] Check your email', () => {
     for (const [name, src] of Object.entries(SCREENS)) expect(src, name).not.toMatch(/clearWrongCodes|noteWrongCode/);
   });
 
-  it('[P8a critics S2, lens A1 and A3] Not now sits top right, in reach with the number pad up; the safe line only with a book here', () => {
+  it('[P8a critics S2, lens A1 and A3] Not now sits top right, in reach with the number pad up; the safe line only with a letter here', () => {
     // Not now is the frame's header button (outside the scroll, above the keyboard), held while a code is being asked,
     // and closes the sheet with S52's rule: nothing else, so the wrong-code list stays as it was.
     expect(codeStep).toMatch(/<SheetFrame\s+closeLabel=\{authCopy\.sheet\.later\}\s+closeDisabled=\{busy\}\s+footer=\{/);
@@ -435,10 +435,10 @@ describe('[S54] Check your email', () => {
     const frame = between(ui, 'export function SheetFrame(', 'export function');
     expect(frame).toMatch(/\{closeLabel \? \(\s*<ModalHeader onClose=\{close\} closeLabel=\{closeLabel\} closeDisabled=\{closeDisabled\}/);
     expect(frame.indexOf('<ModalHeader'), 'the header is outside the keyboard-avoiding scroll').toBeLessThan(frame.indexOf('<KeyboardAvoidingView'));
-    // "Your letters are still on this phone." only while waiting, and only when this phone holds a book, a hidden book
-    // included (BL-489 point 3, test/bl-489-sign-in-notes.test.ts): a fresh install has no letters here.
-    expect(codeStep).toMatch(/const bookHere = useHoldsABook\(\);/);
-    expect(codeStep).toMatch(/\{message \? \(\s*<ErrorLine message=\{message\} \/>\s*\) : bookHere \? \(\s*<Text variant="subhead" tone="muted">\s*\{k\.lettersSafe\}\s*<\/Text>\s*\) : null\}/);
+    // "Your letters are still on this phone." only while waiting, and only when the active book holds a letter (BL-2372,
+    // test/bl-2372-letters-line.test.ts): a fresh install or an empty book has no letters here.
+    expect(codeStep).toMatch(/const letterHere = useHoldsALetter\(\);/);
+    expect(codeStep).toMatch(/\{message \? \(\s*<ErrorLine message=\{message\} \/>\s*\) : letterHere \? \(\s*<Text variant="subhead" tone="muted">\s*\{k\.lettersSafe\}\s*<\/Text>\s*\) : null\}/);
   });
 
   it('opening the link shows "Signing you in" with the small spinner and nothing read twice', () => {

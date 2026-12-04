@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { getActiveChild, listChildren, listHiddenChildren, setActiveChildId, subscribe, type Child } from '@/lib/store';
+import { countBookLetters, getActiveChild, listChildren, setActiveChildId, subscribe, type Child } from '@/lib/store';
 
 /** Children plus the active one; re-reads on any store change. */
 export function useChildren() {
@@ -10,16 +10,21 @@ export function useChildren() {
 }
 
 /**
- * Whether this phone holds a book, hidden books included (BL-489 point 3). `useChildren().active` comes from
- * `listChildren()`, which leaves hidden books out, so a phone whose only books are hidden read as holding none.
+ * Whether the active book, the one in front of the person, holds a letter (BL-2372, as the council approved in the exec
+ * read on #2398). "Your letters are still on this phone." is drawn only then: a book is made before its first letter,
+ * so a book alone (a newborn's empty book) is not letters (BL-475 point 4). A letter in another book, or in a hidden
+ * book, does not count: hidden books are never active, so a phone whose only books are hidden draws no line (BL-489
+ * point 3 stays on the quiet side). A quiet-day mark is not a letter, and a letter in Recently deleted is not counted
+ * (`countBookLetters`).
  */
-export function holdsABook(): boolean {
-  return getActiveChild() !== null || listHiddenChildren().length > 0;
+export function holdsALetter(): boolean {
+  const active = getActiveChild();
+  return active !== null && countBookLetters(active.id) > 0;
 }
 
-/** `holdsABook()`, re-read on any store change. */
-export function useHoldsABook(): boolean {
-  const [holds, setHolds] = useState(holdsABook);
-  useEffect(() => subscribe(() => setHolds(holdsABook())), []);
+/** `holdsALetter()`, re-read on any store change. */
+export function useHoldsALetter(): boolean {
+  const [holds, setHolds] = useState(holdsALetter);
+  useEffect(() => subscribe(() => setHolds(holdsALetter())), []);
   return holds;
 }
