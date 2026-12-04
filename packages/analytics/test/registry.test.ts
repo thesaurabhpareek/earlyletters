@@ -336,6 +336,7 @@ describe('V3: a name reaches track( only as a constant or a literal of a known e
       "a['track']('capture:letter_save', {});",
       "track<'capture:letter_save'>('capture:letter_save', {});",
       'function track<E extends EventName>(name: E, props: EventProps<E>): TrackResult {',
+      'export function track(name: string, props: object) {',
       '  track<E extends EventName>(name: E, props: EventProps<E>): TrackResult;',
       'const { track } = analytics;\ntrack(EV.letterSaved, {});',
       'const finishing = { track: (id: string) => id };',

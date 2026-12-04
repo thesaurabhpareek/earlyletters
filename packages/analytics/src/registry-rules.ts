@@ -295,7 +295,7 @@ export function scanTrackCalls(text: string, otherReceivers: readonly string[] =
     if (receiver && otherReceivers.includes(receiver)) continue;
     let p = fwd(end);
     if (/^as\s/.test(code.slice(p, p + 3))) {
-      escapes.push({ check: 'V3.alias', form: 'a rename on import (as)' });
+      escapes.push({ check: 'V3.alias', form: 'a rename on import with as' });
       continue;
     }
     const before = code[back(at - 1)];
