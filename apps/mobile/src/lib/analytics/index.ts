@@ -25,6 +25,7 @@ import * as Crypto from 'expo-crypto';
 import { AppState } from 'react-native';
 import {
   createAnalytics,
+  createBasics,
   createLazyPostHogAdapter,
   createLifecycle,
   createTrackers,
@@ -36,6 +37,7 @@ import {
   type Violation,
 } from '@scribe/analytics';
 import { makeForgetRetiredId } from './forget-retired';
+import { startForegroundSession } from './impression.logic';
 import { analyticsBuildOptions } from './internal-tester';
 import { currentAuthUserId } from '@/lib/auth/auth-store';
 import { analyticsEnabled, capabilities, postHogKeyForBuild } from '@/lib/capabilities';
@@ -95,6 +97,8 @@ export const analytics = createAnalytics({
 
 export const lifecycle = createLifecycle({ analytics, storage: settingsStorage });
 export const trackers = createTrackers(analytics);
+/** Taps, impressions and timed steps (BL-2122). Its impression dedupe is memory only and starts again with each new session (BL-1260). */
+export const basics = createBasics(analytics);
 
 // ---------------------------------------------------------------------------
 // Consent state for screens
@@ -236,7 +240,7 @@ export async function startAnalytics(opts: { ttfiMs?: number } = {}): Promise<vo
     await lifecycle.launch({ ttfiMs: opts.ttfiMs });
     AppState.addEventListener('change', (state) => {
       if (state === 'background') void lifecycle.background();
-      else if (state === 'active') void lifecycle.foreground();
+      else if (state === 'active') void startForegroundSession(lifecycle, basics);
     });
     let children = listChildren().length;
     subscribe(() => {
