@@ -22,6 +22,7 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
+import { RegionRefusedScreen } from '@/components/onboarding/region-refused-screen';
 import { BookCover } from '@/components/book/book-cover';
 import { useChildren } from '@/components/child/use-children';
 import { Text } from '@/components/ui/text';
@@ -98,6 +99,10 @@ export default function SignInSheet() {
   const blocked = busy !== null || auth.state.status === 'signingOut';
   const google = googleSignInAvailable();
   const passkey = passkeysAvailable();
+
+  // BL-1945 (NS-54-R8): a refused sign-up by Apple or Google shows the one refusal screen, never a line under the buttons.
+  // After every hook above, so the hook order never changes.
+  if (error === 'region_refused') return <RegionRefusedScreen />;
 
   return (
     <SheetFrame
