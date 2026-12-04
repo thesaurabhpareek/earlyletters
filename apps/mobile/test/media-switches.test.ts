@@ -497,7 +497,8 @@ function switchReads(files: string[]): string[] {
  * switch there hides the data right while the screens themselves stay clean. Settings home holds the Export and Erase
  * rows; the Settings stack, the root stack (which pushes Settings), the tab layout and the Me tab (which open it) wrap
  * them in navigators a guard could close; +native-intent.tsx rewrites deep links to them; and the other Settings pages
- * and the first-run held screen hold second links to Export.
+ * and the first-run held screen hold second links to Export (its route in held-screen.logic.ts, its button in
+ * new-phone-screens.tsx, and onboarding.tsx, which shows that screen; PR #2309 Review A round 2).
  */
 const DATA_RIGHT_ENTRIES = [
   join(SRC, 'app', 'settings', 'export.tsx'),
@@ -517,6 +518,8 @@ const DATA_RIGHT_ENTRIES = [
   join(SRC, 'app', 'settings', 'delete-account.tsx'),
   join(SRC, 'app', 'settings', 'children', 'delete-book.tsx'),
   join(SRC, 'lib', 'first-run', 'held-screen.logic.ts'),
+  join(SRC, 'components', 'onboarding', 'new-phone-screens.tsx'),
+  join(SRC, 'app', 'onboarding.tsx'),
 ];
 /**
  * The one switch read allowed inside that closure: `registerPhotoDevice` registers the picker (a screen's input) and
@@ -597,7 +600,7 @@ describe('[NX-39-R37] a phase switch removes screens and reads, never a data rig
 
     // Export and Erase read no switch: in everything they import, the only switch read is the picker registration.
     const closure = closureOf(DATA_RIGHT_ENTRIES);
-    expect(closure.map((f) => relative(SRC, f))).toEqual(expect.arrayContaining(['app/settings/export.tsx', 'app/settings/erase.tsx', 'components/settings/wipe.logic.ts', 'lib/export/index.ts', 'lib/erase-everything.ts', 'lib/store.ts', 'lib/photos/device.ts', 'app/settings/index.tsx', 'app/settings/_layout.tsx', 'app/_layout.tsx', 'app/+native-intent.tsx', 'app/(tabs)/_layout.tsx', 'app/(tabs)/you.tsx']));
+    expect(closure.map((f) => relative(SRC, f))).toEqual(expect.arrayContaining(['app/settings/export.tsx', 'app/settings/erase.tsx', 'components/settings/wipe.logic.ts', 'lib/export/index.ts', 'lib/erase-everything.ts', 'lib/store.ts', 'lib/photos/device.ts', 'app/settings/index.tsx', 'app/settings/_layout.tsx', 'app/_layout.tsx', 'app/+native-intent.tsx', 'app/(tabs)/_layout.tsx', 'app/(tabs)/you.tsx', 'components/onboarding/new-phone-screens.tsx', 'app/onboarding.tsx']));
     expect(switchReads(closure)).toEqual(ALLOWED_IN_DATA_RIGHTS);
 
     // Export works with every switch off: the plan is the same as with every switch on (nothing a switch hides is
