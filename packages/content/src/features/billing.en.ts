@@ -1,4 +1,6 @@
 // Moved from apps/mobile/src/lib/billing/copy.ts on 3 Oct 2026; that file now re-exports this one.
+import { en } from '../strings.en';
+
 /**
  * Plus words. VOICE.md rules apply. Store-required
  * disclosure may state prices, dates and renewal plainly (in-app-disclosures
@@ -112,6 +114,21 @@ export const billingCopy = {
     needsNewerIos: 'Plus can be added on iOS 17 or later.',
     unavailable: 'Plus is not available on this device yet.',
     isOn: 'Plus is on.',
+  },
+
+  // PROPOSED (FU-4b, BL-430): words wait for exec approval
+  /**
+   * The Plus plans (the App Store products) did not load: the phone could not reach the App Store, so Apple's plan
+   * buttons have nothing to show. Its own state with a retry, distinct from `gate.unavailable` (not offered on this
+   * device) and from `plan.restoreFailed` (a registered disclosure line that keeps its own words). Nothing the person
+   * kept changes, and reading, playing and export are never gated (D-082), so the body says that and no more. No price,
+   * no "free trial", no count (D-083). The retry button is the app's one Try again label, read from
+   * `en.common.tryAgainButton` so the words cannot drift. Nothing in the app reads these keys yet.
+   */
+  plansNotLoaded: {
+    title: "The Plus plans didn't load",
+    body: "This phone couldn't reach the App Store, and every letter you kept is still yours to read, play and export.",
+    retryButton: en.common.tryAgainButton,
   },
 
   /**

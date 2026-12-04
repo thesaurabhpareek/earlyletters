@@ -1235,6 +1235,8 @@ features/billing.en.ts#billingCopy.gate.opening,app screen,in-app,packages/conte
 features/billing.en.ts#billingCopy.gate.needsNewerIos,app screen,in-app,packages/content/src/features/billing.en.ts,en,Plus can be added on iOS 17 or later.,37,,,,,,content,live on develop,content
 features/billing.en.ts#billingCopy.gate.unavailable,app screen,in-app,packages/content/src/features/billing.en.ts,en,Plus is not available on this device yet.,41,,,,,,content,live on develop,content
 features/billing.en.ts#billingCopy.gate.isOn,app screen,in-app,packages/content/src/features/billing.en.ts,en,Plus is on.,11,,,,,,content,live on develop,content
+features/billing.en.ts#billingCopy.plansNotLoaded.title,app screen,in-app,packages/content/src/features/billing.en.ts,en,The Plus plans didn't load,26,,,,,,content,live on develop,content
+features/billing.en.ts#billingCopy.plansNotLoaded.body,app screen,in-app,packages/content/src/features/billing.en.ts,en,"This phone couldn't reach the App Store, and every letter you kept is still yours to read, play and export.",107,,,,,,content,live on develop,content
 features/billing.en.ts#billingCopy.plan.title,app screen,in-app,packages/content/src/features/billing.en.ts,en,Plan,4,,,,,,content,live on develop,content
 features/billing.en.ts#billingCopy.plan.statusTitle,app screen,in-app,packages/content/src/features/billing.en.ts,en,Plus,4,,,,,,content,live on develop,content
 features/billing.en.ts#billingCopy.plan.off,app screen,in-app,packages/content/src/features/billing.en.ts,en,Your first two letters are free. Plus lets you keep adding.,59,,,,,,content,live on develop,content
