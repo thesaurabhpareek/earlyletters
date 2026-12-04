@@ -216,6 +216,8 @@ export const ADDED = [
   'en.settings.delete.restoredToastNoName',
   // BL-1959: Restore refused for a letter in a left book.
   'en.settings.delete.restoreRefusedToast',
+  // CDesO-60: Undo refused when the phone cannot say why (closed book, or no row for the letter).
+  'en.settings.delete.restoreFailedToast',
   // P6c critics' pass (30 Oct, S1): Try again's busy words, and the line after an open that did not work. Neither is
   // registered or held text. (`launch.body` and `launch.exportNothing` are in CHANGED: S2 reworded them.)
   'en.errors.launch.tryingAgainButton',

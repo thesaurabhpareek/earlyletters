@@ -957,6 +957,11 @@ export const en = {
       restoredToastNoName: "Back in the book.",
       // Restore refused because the letter's book is one this person left (BL-1959). What did not happen, then what is true.
       restoreRefusedToast: "That letter wasn't restored. Its book is one you left.",
+      // CDesO-60: Undo refused when the book was closed as deleted, or the letter is no longer on this phone. The phone
+      // cannot tell why (an account deletion a cancel can undo, or a book deleted on another phone), so the line claims
+      // only what did not happen. The toast carries one action with the existing label `copy.settingsHome.helpValue`
+      // ("Write to us"), which opens the same mail as Settings, Help; no new key for the button.
+      restoreFailedToast: "That letter wasn't restored.",
       // The toast action after Restore (S38).
       openButton: "Open",
       // After Erase now. It carries no action, so it may time out.
