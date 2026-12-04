@@ -103,6 +103,7 @@ describe('[NS-13-R7] the hour follows the parent', () => {
     const inLa = plan(now, LA, { time: { hour: 20, minute: 30 } }, { anchorAt: anchor });
     expect(inLa.some((n) => n.date === '2026-10-05')).toBe(true);
     const inNy = plan(now, NY, { time: { hour: 20, minute: 30 } }, { anchorAt: anchor });
+    expect(inNy.length).toBeGreaterThan(0);
     expect(inNy.some((n) => n.date === '2026-10-05')).toBe(false);
     for (const n of inNy) {
       expect(n.fireAt).toBeGreaterThan(now);
@@ -127,7 +128,7 @@ describe('[NS-13-R30] quiet hours hold', () => {
     }
   });
 
-  it('a stored time outside the window plans at the nearest edge, in every zone, for every class', () => {
+  it('a stored time outside the window puts every evening at the nearest edge, in every zone, and no note outside it', () => {
     const now = Date.parse('2026-10-05T15:00:00.000Z');
     const cases: [{ hour: number; minute: number }, number][] = [
       [{ hour: 23, minute: 45 }, LATEST_MINUTES],
@@ -186,6 +187,7 @@ describe('[NS-13-R30] quiet hours hold', () => {
   });
 
   it('both time pickers offer only 07:00 to 21:30 in 15-minute steps, and clamp what they return', () => {
+    // A source check: what the picker shows is the platform's; this pins the bounds and the clamp each screen passes it.
     const files = ['../src/app/settings/reminders.tsx', '../src/components/asks/reminder-prime-ask.tsx'];
     for (const f of files) {
       const src = readFileSync(join(__dirname, f), 'utf8');

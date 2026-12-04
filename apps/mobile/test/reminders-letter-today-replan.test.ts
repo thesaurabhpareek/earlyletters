@@ -97,7 +97,8 @@ let stop: () => void = () => {};
 const realResolved = Intl.DateTimeFormat.prototype.resolvedOptions;
 beforeEach(async () => {
   vi.useFakeTimers({ now: NOW, toFake: ['Date', 'setTimeout', 'clearTimeout'] });
-  // The phone's zone, as the scheduler reads it (Intl's default zone); explicit-zone formatters are unaffected.
+  // The phone's zone, as the scheduler reads it (deviceTimeZone reads resolvedOptions().timeZone). The spy answers for
+  // every formatter, but tz.ts never calls resolvedOptions, so the explicit-zone maths the test uses is untouched.
   vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockImplementation(function (this: Intl.DateTimeFormat) {
     return { ...realResolved.call(this), timeZone: h.zone };
   });
@@ -127,14 +128,27 @@ describe('[NS-13-R8] no reminder after a made letter, through the store write an
     expect(eveningDates()[0]).toBe('2026-10-06');
   });
 
-  it('a draft waiting at Keep counts the same: the anchor and smart quiet both read it', async () => {
-    // lastOwnSaveAt is the newest of a kept letter and a waiting or held draft (prefs.ts); reminders-backoff covers the read.
+  // A letter made today moves both rules at once (the anchor's day 0 and smart quiet), so the test above passes if either
+  // one survives. The two below hold one still and move the other, so each rule is pinned on its own.
+  it('smart quiet alone hides tonight: a save at 11:30 today, the anchor left on yesterday (tonight is day 1)', async () => {
     h.lastSave = wall('2026-10-05', 11, 30, LA);
-    h.anchor = h.lastSave;
     h.storeListener?.();
     await vi.advanceTimersByTimeAsync(DEBOUNCE);
     await settle();
+    expect(eveningDates().length).toBeGreaterThan(0);
     expect(eveningDates()).not.toContain('2026-10-05');
+    expect(eveningDates()[0]).toBe('2026-10-06');
+  });
+
+  it('the anchor alone hides tonight: reminders turned on again at noon, the last save long past its quiet time', async () => {
+    // Yesterday's 18:00 save went quiet until 14:00 today, so smart quiet would allow 20:30; day 0 does not.
+    h.anchor = NOW;
+    h.storeListener?.();
+    await vi.advanceTimersByTimeAsync(DEBOUNCE);
+    await settle();
+    expect(eveningDates().length).toBeGreaterThan(0);
+    expect(eveningDates()).not.toContain('2026-10-05');
+    expect(eveningDates()[0]).toBe('2026-10-06');
   });
 });
 
@@ -151,14 +165,26 @@ describe('[NS-13-R7] the hour follows the parent, through the scheduler', () => 
   });
 
   it('iOS: back in the app after flying to Tokyo, the plan follows Tokyo\'s days', async () => {
-    h.zone = TOKYO; // 04:00 on Tuesday in Tokyo
+    // The last letter was Sunday morning, so in Los Angeles (or UTC) Monday 20:30 is still ahead and planned; in Tokyo
+    // it is already Tuesday 04:00, so the first evening must be Tuesday's. A plan left in the old zone fails here.
+    h.anchor = wall('2026-10-04', 8, 0, LA);
+    h.lastSave = h.anchor;
+    h.storeListener?.();
+    await vi.advanceTimersByTimeAsync(DEBOUNCE);
+    await settle();
+    expect(eveningDates()[0]).toBe('2026-10-05');
+    h.zone = TOKYO;
     h.appState?.('active');
     await settle();
     const today = isoDate(zonedParts(Date.now(), TOKYO));
     expect(today).toBe('2026-10-06');
-    for (const n of h.pending.values()) {
-      const date = `${n.trigger.year}-${String(n.trigger.month).padStart(2, '0')}-${String(n.trigger.day).padStart(2, '0')}`;
-      expect(date >= today).toBe(true);
+    const notes = [...h.pending.values()];
+    expect(notes.length).toBeGreaterThan(0);
+    const dates = notes.map((n) => `${n.trigger.year}-${String(n.trigger.month).padStart(2, '0')}-${String(n.trigger.day).padStart(2, '0')}`).sort();
+    expect(dates[0]).toBe('2026-10-06');
+    expect(eveningDates()[0]).toBe('2026-10-06');
+    for (const n of notes) {
+      expect(n.trigger.type).toBe('calendar');
       expect([n.trigger.hour, n.trigger.minute]).toEqual([20, 30]);
     }
   });
