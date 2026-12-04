@@ -1,0 +1,474 @@
+/**
+ * ER-A07 (BL-1242), P6 of the adapter split (BL-2149): the static validator rules V1 to V10 and V16 of
+ * `registry-rules.ts`. Each rule passes on the shipped registry, code and TRACKING_PLAN.md, and fails under its planted
+ * case (a positive and a negative self-test per rule). The shipped-registry canary stays for BL-2123.
+ *
+ * The rules are strict. Where the shipped data does not meet a check yet, the check is named in `REMAINDER` below with the
+ * row that closes it, and a test pins exactly what still fails, so the list can only shrink: a fixed item fails the pin
+ * until it is taken off. Planted rows use the fictional family Asha only. Nothing here sends or turns analytics on.
+ */
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import * as barrel from '../src';
+import { GLOBAL_PROPS, HELD_EVENTS, ROUTE } from '../src/catalog';
+import { AREAS, ID_ROWS } from '../src/ids';
+import { PLAN_BEGIN, PLAN_END } from '../src/plan-doc';
+import { EV, FUNNELS, PROP, REGISTRY } from '../src/registry';
+import {
+  checkRegistry,
+  generatedNames,
+  RULES,
+  trackCallArgs,
+  type CheckId,
+  type RegistryInput,
+  type RuleFailure,
+  type RuleId,
+  type RuleRow,
+} from '../src/registry-rules';
+import { bool, int, oneOf, type PropSpec } from '../src/schema';
+import { WIRE_ROWS, WIRE_VERBS, type RowKind } from '../src/wire-names';
+
+const ROOT = resolve(__dirname, '../../..');
+const read = (p: string) => readFileSync(join(ROOT, p), 'utf8');
+
+/** Files whose `track(` calls V3 and V10 read: the app's sources and the package's send path, without tests and the data and generator modules. */
+function sources(): Record<string, string> {
+  const out: Record<string, string> = {};
+  const walk = (dir: string, skip: (f: string) => boolean) => {
+    for (const e of readdirSync(join(ROOT, dir), { withFileTypes: true })) {
+      const rel = `${dir}/${e.name}`;
+      if (e.isDirectory()) walk(rel, skip);
+      else if (/\.tsx?$/.test(e.name) && !/\.test\.tsx?$/.test(e.name) && !skip(rel)) out[rel] = read(rel);
+    }
+  };
+  walk('packages/analytics/src', (f) => /\/(registry|registry-rules|catalog|values|plan-doc|wire-names)\.ts$/.test(f) || f.includes('/insights/'));
+  walk('apps/mobile/src', () => false);
+  return out;
+}
+
+/** The sendable event names in the generated tables of TRACKING_PLAN.md: every table row, less the "Held, not sendable" line. */
+function planEventNames(): string[] {
+  const plan = read('docs/analytics/TRACKING_PLAN.md');
+  const block = plan.slice(plan.indexOf(PLAN_BEGIN), plan.indexOf(PLAN_END));
+  const heldLine = block.split('\n').find((l) => l.startsWith('Held, not sendable')) ?? '';
+  const held = new Set([...heldLine.matchAll(/`([^`]+)`/g)].map((m) => m[1]!));
+  return [...block.matchAll(/^\| `([^`]+)` \|/gm)].map((m) => m[1]!).filter((n) => !held.has(n));
+}
+
+const patterns = Object.fromEntries(
+  Object.entries(WIRE_ROWS).flatMap(([k, r]: [string, RowKind]) => (r.status === 'pattern' ? [[k, { suffix: r.suffix, idKind: r.idKind }]] : [])),
+);
+const roster: string[] = (JSON.parse(read('agents/roster.json')) as { agents: { handle: string }[] }).agents.map((a) => a.handle);
+
+/** The shipped registry, code and docs, as the rules read them. */
+const SHIPPED: RegistryInput = {
+  registry: REGISTRY,
+  ev: EV,
+  prop: PROP,
+  globalProps: GLOBAL_PROPS,
+  funnels: FUNNELS,
+  funnelWindows: {},
+  areas: AREAS,
+  verbs: WIRE_VERBS,
+  patterns,
+  ids: ID_ROWS,
+  // `surface` ids are element ids (wire-names.ts: `surface_impressed` is the `<area>:<element_id>_view` pattern).
+  // `surface` is a plain enum on two other events, so the id-ref one is named by its event.
+  idRefProps: { route: 'screen', control: 'control', 'surface_impressed.surface': 'element', metric: 'metric' },
+  heldNames: Object.keys(HELD_EVENTS),
+  sources: sources(),
+  wrappers: { 'packages/analytics/src/trackers.ts': ['name'] },
+  planEventNames: planEventNames(),
+  roster,
+  // CR-186: analytics are off in every profile, so no build has sent a name yet.
+  shippedNames: [],
+};
+
+/**
+ * Checks the shipped data does not meet yet (BL-1242 remainder). Each one changes what the registry ships or needs a
+ * product or privacy call, so this PR names it instead of guessing. The pin below lists every subject that still fails.
+ */
+const REMAINDER: Readonly<Partial<Record<CheckId, string>>> = {
+  'V4.id_registered': 'CONTROL, SURFACE and PERF_METRIC values (registry.ts) are not in the id registry: ids.ts seeds screens only; each needs an area and an IA-FINAL id (ER-B01 follow-on)',
+  'V4.id_ends_in_verb': 'screen id `invite` (ids.ts) and metric `cold_start` (registry.ts PERF_METRIC) end in a verb token; renaming changes generated names',
+  'V5.standard_fields': 'RegistryRow has none of owner, side, consent_gate, v, supersedes, funnels, sampling, status (ER-A07)',
+  'V5.area_is_category': 'row `area` is the catalogue grouping (app, consent, entry, children, errors, moments), not the category; changing it re-renders TRACKING_PLAN.md',
+  'V6.bool_prefix': 'bool renames of posthog-standard.md 2.7 (signed_in, had_local_data, came_from_invite, from_notification_2h, added_together, in_first_run, shared, ok)',
+  'V9.area': 'funnel ids f_keep_plus_started and f_return_book_read name a stage, not one of the nine areas',
+  'V9.window': 'FUNNELS rows carry no window (session, d1, d7, d30)',
+};
+
+const key = (f: RuleFailure) => `${f.check}|${f.subject}|${f.detail}`;
+const shippedFailures = (rule: RuleId) => RULES[rule](SHIPPED);
+/** What a rule reports on the shipped data beyond the named remainder. Must be empty. */
+const beyondRemainder = (rule: RuleId) => shippedFailures(rule).filter((f) => !(f.check in REMAINDER));
+/** The findings a planted input adds to the shipped ones, as `check subject` lines. */
+function planted(rule: RuleId, input: RegistryInput): string[] {
+  const before = new Set(shippedFailures(rule).map(key));
+  return RULES[rule](input).filter((f) => !before.has(key(f))).map((f) => `${f.check} ${f.subject}`);
+}
+const checks = (rule: RuleId, input: RegistryInput) => [...new Set(planted(rule, input).map((l) => l.split(' ')[0]))].sort();
+
+/** A complete row in the shape of posthog-standard.md 6.1, for planted cases. */
+const row = (over: Partial<RuleRow> = {}): RuleRow => ({
+  stage: 'capture',
+  decision: 'Whether the Asha test family finishes a planted letter, so we decide what to fix first.',
+  area: 'capture',
+  when: 'A planted letter is saved',
+  reqs: ['PRD-REQ-016'],
+  level: 'L2',
+  tier: 'consented',
+  props: {},
+  owner: roster[0],
+  side: 'phone',
+  consent_gate: 'analytics_consent',
+  v: 1,
+  supersedes: 'none',
+  funnels: [],
+  sampling: 'always',
+  status: 'built',
+  ...over,
+});
+/** The shipped input with one planted row (and its EV constant and plan line, so V8 stays quiet unless the test wants it). */
+const withRow = (name: string, r: RuleRow, extra: Partial<RegistryInput> = {}): RegistryInput => ({
+  ...SHIPPED,
+  registry: { ...SHIPPED.registry, [name]: r },
+  ev: r.side && r.side !== 'phone' ? SHIPPED.ev : { ...SHIPPED.ev, planted: name },
+  planEventNames: [...SHIPPED.planEventNames, name],
+  ...extra,
+});
+const withProps = (props: Record<string, PropSpec>) => withRow('capture:planted_save', row({ props }));
+
+describe('the rules module', () => {
+  it('is exported from the barrel (one export line, P6) and imports only schema and registry', () => {
+    expect(barrel.checkRegistry).toBe(checkRegistry);
+    const src = readFileSync(resolve(__dirname, '../src/registry-rules.ts'), 'utf8');
+    expect([...src.matchAll(/^import .* from '([^']+)';$/gm)].map((m) => m[1]).sort()).toEqual(['./registry', './schema']);
+  });
+
+  it('finds nothing on the shipped registry, code and TRACKING_PLAN.md beyond the named remainder', () => {
+    expect(checkRegistry(SHIPPED).filter((f) => !(f.check in REMAINDER)).map((f) => `${f.check} ${f.subject}: ${f.detail}`)).toEqual([]);
+  });
+
+  it('the remainder is real and shrink-only: exactly these subjects still fail each named check', () => {
+    const by = (c: string) => [...new Set(checkRegistry(SHIPPED).filter((f) => f.check === c).map((f) => f.subject))].sort();
+    expect(Object.fromEntries(Object.keys(REMAINDER).map((c) => [c, by(c)]))).toEqual({
+      'V4.id_registered': [
+        ...['tonight_speak', 'tonight_write', 'review_keep', 'review_play_back', 'book_read_together', 'keep_sheet_start_plus', 'keep_sheet_hold', 'invite_share'].map((v) => `control_tapped.control=${v}`),
+        ...['cold_start', 'speak_to_mic', 'save_commit', 'book_first_render', 'transcription_ready'].map((v) => `perf_measured.metric=${v}`),
+        ...['tonight_prompt', 'keep_sheet', 'reminder_card', 'invite_card'].map((v) => `surface_impressed.surface=${v}`),
+      ].sort(),
+      'V4.id_ends_in_verb': ['metric:cold_start', 'screen:invite'],
+      'V5.standard_fields': Object.keys(REGISTRY).sort(),
+      'V5.area_is_category': [
+        'onboarding:book_create', 'onboarding:sign_in_complete', 'system:analytics_consent_accept', 'system:app_open', 'system:error_view',
+        'book:moments_card_open', 'book:moments_card_view',
+      ].sort(),
+      'V6.bool_prefix': [
+        'capture:letter_save.from_notification_2h', 'family:invite_create.shared', 'onboarding:book_create.added_together', 'onboarding:book_create.in_first_run',
+        'onboarding:sign_in_complete.had_local_data', 'perf_measured.ok', 'system:analytics_consent_accept.came_from_invite', 'system:analytics_consent_accept.signed_in',
+      ].sort(),
+      'V9.area': ['f_keep_plus_started', 'f_return_book_read'],
+      'V9.window': Object.keys(FUNNELS).sort(),
+    });
+  });
+});
+
+describe('V1: every phone name matches the colon grammar', () => {
+  it('passes on the shipped registry, and the four bare keys are exactly the pattern keys (no grandfathered list)', () => {
+    expect(beyondRemainder('V1')).toEqual([]);
+    expect(Object.keys(REGISTRY).filter((n) => !n.includes(':')).sort()).toEqual(Object.keys(patterns).sort());
+  });
+
+  it('accepts a wire name, a versioned category and a server row with a dotted name', () => {
+    expect(planted('V1', withRow('capture_v2:letter_save', row()))).toEqual([]);
+    expect(planted('V1', withRow('capture.letter.counted', row({ side: 'server', consent_gate: 'none_server_aggregate' })))).toEqual([]);
+  });
+
+  it('fails on planted names that break it, and on a generated name from an id with no area of the nine', () => {
+    for (const bad of ['capture:LetterSave', 'capture.letter.saved', 'garden:letter_save', 'capture:letter_save_', '$exception', `capture:${'a'.repeat(60)}_save`, 'letter_saved', 'capture:asha_save_v2']) {
+      expect(checks('V1', withRow(bad, row())), bad).toEqual(['V1.grammar']);
+    }
+    const ids = [...ID_ROWS, { kind: 'screen', id: 'asha_garden', area: 'garden', ia: 'A-S01' }];
+    expect(planted('V1', { ...SHIPPED, ids })).toEqual(['V1.generated garden:asha_garden_screen_view']);
+  });
+});
+
+describe('V2: a listed verb last, and click, measure and screen_view only on generated names', () => {
+  it('passes on the shipped registry', () => {
+    expect(beyondRemainder('V2')).toEqual([]);
+  });
+
+  it('accepts a domain verb and the four pattern pairings', () => {
+    expect(planted('V2', withRow('plus:planted_reach', row()))).toEqual([]);
+    expect(planted('V2', { ...SHIPPED, patterns: { ...patterns, screen_view: { suffix: 'screen_view', idKind: 'screen' } } })).toEqual([]);
+  });
+
+  it('fails on an unlisted verb, a domain click or measure, and a pattern whose suffix does not pair with its id kind', () => {
+    expect(planted('V2', withRow('capture:letter_saving', row()))).toEqual(['V2.verb capture:letter_saving']);
+    expect(planted('V2', withRow('capture:letter_generate', row()))).toEqual(['V2.verb capture:letter_generate']);
+    expect(planted('V2', withRow('capture:home_speak_click', row()))).toEqual(['V2.pairing capture:home_speak_click']);
+    expect(planted('V2', withRow('system:cold_start_measure', row()))).toEqual(['V2.pairing system:cold_start_measure']);
+    expect(planted('V2', { ...SHIPPED, patterns: { ...patterns, control_tapped: { suffix: 'click', idKind: 'screen' } } })).toEqual(['V2.pairing control_tapped']);
+  });
+});
+
+describe('V3: a name reaches track( only as a constant or a literal of a known event', () => {
+  it('passes on the shipped sources, and the scan really reads the call sites', () => {
+    expect(beyondRemainder('V3')).toEqual([]);
+    const calls = Object.values(SHIPPED.sources).flatMap(trackCallArgs);
+    expect(calls.length).toBeGreaterThanOrEqual(40);
+    expect(calls).toContain('EV.perfMeasured');
+    expect(calls).toContain("'capture:letter_save'");
+  });
+
+  it('accepts EV, a registered or held literal, a ternary of two, a typed wrapper parameter, a comment and another object\'s track', () => {
+    const ok = [
+      'analytics.track(EV.letterSaved, {});',
+      "track('capture:letter_save', {});",
+      "track('capture:review_update', { action: 'play_back' });",
+      "track(i.action === 'tapped' ? 'book:moments_card_open' : 'book:moments_card_view', {});",
+      "// track(`capture:${kind}_save`) is how not to do it",
+      '/* analytics.track(nameFromAsha) */',
+      'finalizing.track(draftId, job);',
+    ].join('\n');
+    expect(planted('V3', { ...SHIPPED, sources: { 'apps/mobile/src/asha.tsx': ok } })).toEqual([]);
+    expect(planted('V3', { ...SHIPPED, sources: { 'packages/analytics/src/trackers.ts': 'analytics.track(name, props);' } })).toEqual([]);
+  });
+
+  it('fails on a template string, a concatenation, a variable, an unknown literal, a wrapper parameter elsewhere and an unknown ternary branch', () => {
+    for (const bad of [
+      'track(`capture:${kind}_save`, {});',
+      "analytics.track('capture:' + verb, {});",
+      'track(eventFromAsha, {});',
+      "track('capture:asha_letter_save', {});",
+      'analytics.track(name, props);',
+      "track(ok ? 'capture:letter_save' : 'capture:asha_save', {});",
+    ]) {
+      expect(planted('V3', { ...SHIPPED, sources: { 'apps/mobile/src/asha.tsx': bad } }), bad).toEqual(['V3.call_site apps/mobile/src/asha.tsx']);
+    }
+  });
+
+  it('fails on a pattern key with no registry row (its generated names would not be in the registry)', () => {
+    expect(planted('V3', { ...SHIPPED, patterns: { ...patterns, element_seen: { suffix: 'view', idKind: 'element' } } })).toEqual(['V3.pattern_key element_seen']);
+  });
+});
+
+describe('V4: id-ref values are registered ids; no id ends in a verb, and only a screen id ends in _screen', () => {
+  it('passes on the shipped registry (route values are screen ids or their route values)', () => {
+    expect(beyondRemainder('V4')).toEqual([]);
+    expect(planted('V4', withProps({ route: ROUTE }))).toEqual([]);
+  });
+
+  it('fails on an unregistered screen value, a verb-ending id, a non-screen id ending in _screen, and a bad id or area', () => {
+    expect(planted('V4', withProps({ route: oneOf('tonight', 'asha_room') }))).toEqual(['V4.id_registered capture:planted_save.route=asha_room']);
+    const plant = (r: { kind: string; id: string; area: string; ia: string }) => planted('V4', { ...SHIPPED, ids: [...ID_ROWS, r] });
+    expect(plant({ kind: 'element', id: 'letter_card_open', area: 'book', ia: 'B-S01' })).toEqual(['V4.id_ends_in_verb element:letter_card_open']);
+    expect(plant({ kind: 'control', id: 'home_screen', area: 'capture', ia: 'A-S01' })).toEqual(['V4.screen_suffix control:home_screen']);
+    expect(plant({ kind: 'element', id: 'Asha Card', area: 'book', ia: 'B-S01' })).toEqual(['V4.id_shape element:Asha Card']);
+    expect(plant({ kind: 'element', id: 'asha_card', area: 'garden', ia: 'B-S01' })).toEqual(['V4.id_shape element:asha_card']);
+  });
+});
+
+describe('V5: every field, one requirement, one decision', () => {
+  it('passes on the shipped registry', () => {
+    expect(beyondRemainder('V5')).toEqual([]);
+  });
+
+  it('accepts a complete 6.1 row, a server row with its own gate, and a row that lists the funnels using it', () => {
+    expect(planted('V5', withRow('capture:planted_save', row()))).toEqual([]);
+    expect(planted('V5', withRow('capture.letter.counted', row({ side: 'server', consent_gate: 'none_server_aggregate' })))).toEqual([]);
+    const funnels = { ...FUNNELS, f_capture_asha_saved: ['capture:take_start', 'capture:planted_save'] };
+    expect(planted('V5', withRow('capture:planted_save', row({ funnels: ['f_capture_asha_saved'] }), { funnels }))).toEqual([]);
+  });
+
+  it('fails on a missing, short, double or repeated decision, and on a missing stage, trigger, requirement, level or tier', () => {
+    const cases: [Partial<RuleRow>, CheckId][] = [
+      [{ decision: '' }, 'V5.decision'],
+      [{ decision: 'too short, so we' }, 'V5.decision'],
+      [{ decision: 'Whether families save letters at all. Then, so we decide what to fix first.' }, 'V5.decision'],
+      [{ decision: REGISTRY['capture:letter_save'].decision }, 'V5.decision'],
+      [{ stage: 'nope' as never }, 'V5.row'],
+      [{ when: ' ' }, 'V5.row'],
+      [{ reqs: [] }, 'V5.row'],
+      [{ reqs: ['see the plan'] }, 'V5.row'],
+      [{ level: 'L3' as never }, 'V5.row'],
+      [{ tier: 'everyone' as never }, 'V5.row'],
+    ];
+    for (const [over, check] of cases) expect(checks('V5', withRow('capture:planted_save', row(over))), JSON.stringify(over)).toEqual([check]);
+  });
+
+  it('fails on a missing standard field, a bad standard value, and an area that is not the category', () => {
+    const { owner: _o, ...noOwner } = row();
+    void _o;
+    expect(planted('V5', withRow('capture:planted_save', noOwner))).toEqual(['V5.standard_fields capture:planted_save']);
+    const bad: Partial<RuleRow>[] = [
+      { owner: 'asha' },
+      { side: 'web' as never },
+      { consent_gate: 'n/a' },
+      { v: 0 },
+      { supersedes: 'capture:planted_save' },
+      { sampling: '150%' },
+      { status: 'live' as never },
+      { funnels: ['f_capture_letter_saved'] },
+    ];
+    for (const over of bad) expect(checks('V5', withRow('capture:planted_save', row(over))), JSON.stringify(over)).toEqual(['V5.standard_values']);
+    expect(planted('V5', withRow('capture:planted_save', row({ area: 'book' })))).toEqual(['V5.area_is_category capture:planted_save']);
+  });
+});
+
+describe('V6: property names and the three shapes', () => {
+  it('passes on the shipped registry and global properties', () => {
+    expect(beyondRemainder('V6')).toEqual([]);
+  });
+
+  it('accepts the three shapes, digit-led enum values, is_ and has_ bools, and twelve properties', () => {
+    const twelve = Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`count_${i}`, int(0, 9)]));
+    expect(planted('V6', withProps({ ...twelve, is_ok: bool(), has_date: bool() }))).toEqual([]);
+    expect(planted('V6', withProps({ words_bucket: oneOf('lt_25', '2_4') }))).toEqual([]);
+  });
+
+  it('fails on a bad name, a string type, loose bounds, a bad or repeated enum value, thirteen properties, a date suffix and a bool without is_', () => {
+    const cases: [Record<string, PropSpec>, CheckId][] = [
+      [{ Asha: int(0, 1) }, 'V6.prop_name'],
+      [{ $lib: int(0, 1) }, 'V6.prop_name'],
+      [{ [`k${'a'.repeat(30)}`]: int(0, 1) }, 'V6.prop_name'],
+      [{ kind: { type: 'string', level: 'L2' } as never }, 'V6.prop_shape'],
+      [{ count: { type: 'int', min: 0.5, max: 9, level: 'L2' } }, 'V6.prop_shape'],
+      [{ count: int(5, 5) }, 'V6.prop_shape'],
+      [{ kind: { type: 'enum', values: [], level: 'L2' } }, 'V6.prop_shape'],
+      [{ kind: oneOf('Has Space') }, 'V6.prop_shape'],
+      [{ kind: oneOf('a', 'a') }, 'V6.prop_shape'],
+      [{ kind: oneOf('x'.repeat(41)) }, 'V6.prop_shape'],
+      [{ count: { ...int(0, 1), level: 'L4' as never } }, 'V6.prop_shape'],
+      [{ ends_timestamp_bucket: int(0, 1), started_timestamp: int(0, 1) }, 'V6.date_suffix'],
+      [{ signed_in: bool() }, 'V6.bool_prefix'],
+      [{ is_count: int(0, 3) }, 'V6.bool_prefix'],
+    ];
+    for (const [props, check] of cases) expect(checks('V6', withProps(props)), Object.keys(props).join()).toEqual([check]);
+    const thirteen = Object.fromEntries(Array.from({ length: 13 }, (_, i) => [`count_${i}`, int(0, 9)]));
+    expect(planted('V6', withProps(thirteen))).toEqual(['V6.prop_count capture:planted_save']);
+    expect(planted('V6', { ...SHIPPED, globalProps: { ...GLOBAL_PROPS, sent_date: int(0, 1) } })).toEqual(['V6.date_suffix (global).sent_date']);
+  });
+});
+
+describe('V7: no banned whole token in a property name', () => {
+  it('passes on the shipped registry and global properties', () => {
+    expect(beyondRemainder('V7')).toEqual([]);
+  });
+
+  it('matches whole tokens only, some only before id, and exempts has_date alone', () => {
+    expect(planted('V7', withProps({ profile: bool(), child_count_bucket: int(0, 3), child_ordinal: int(0, 3), has_date: bool(), words_bucket: int(0, 3), route: bool() }))).toEqual([]);
+    for (const bad of ['file_kind', 'child_name', 'asha_name', 'email', 'transcript_kind', 'dob', 'child_id', 'device_ids', 'media_count', 'birthday', 'query', 'letter_id', 'birth_date', 'due_week', 'has_birth_date', 'event_timestamp', 'phone_kind', 'url_kind']) {
+      expect(checks('V7', withProps({ [bad]: bool() })), bad).toEqual(['V7.banned_token']);
+    }
+    expect(planted('V7', { ...SHIPPED, globalProps: { ...GLOBAL_PROPS, child_name: bool() } })).toEqual(['V7.banned_token (global).child_name']);
+  });
+});
+
+describe('V8: registry, code and TRACKING_PLAN.md agree both ways', () => {
+  it('passes on the shipped registry, EV, PROP and the generated plan tables', () => {
+    expect(beyondRemainder('V8')).toEqual([]);
+    expect(SHIPPED.planEventNames.length).toBe(Object.keys(REGISTRY).length);
+  });
+
+  it('exempts server, store and support rows from code, while they stay in the registry and docs', () => {
+    for (const side of ['server', 'store', 'support'] as const) {
+      const gate = side === 'server' ? 'none_server_aggregate' : 'n/a';
+      expect(planted('V8', withRow('capture.letter.counted', row({ side, consent_gate: gate })))).toEqual([]);
+    }
+  });
+
+  it('fails on an event missing from the plan, the registry or code, and on a server row in code', () => {
+    const first = Object.keys(REGISTRY)[0]!;
+    expect(planted('V8', { ...SHIPPED, planEventNames: SHIPPED.planEventNames.filter((n) => n !== first) })).toEqual([`V8.plan ${first}`]);
+    expect(planted('V8', { ...SHIPPED, planEventNames: [...SHIPPED.planEventNames, 'capture:asha_ghost_save'] })).toEqual(['V8.plan capture:asha_ghost_save']);
+    const { letterSaved: _l, ...noLetter } = EV;
+    void _l;
+    expect(planted('V8', { ...SHIPPED, ev: noLetter })).toEqual(['V8.code capture:letter_save']);
+    expect(planted('V8', { ...SHIPPED, ev: { ...EV, ghost: 'capture:asha_ghost_save' } })).toEqual(['V8.code capture:asha_ghost_save']);
+    const server = withRow('capture.letter.counted', row({ side: 'server', consent_gate: 'none_server_aggregate' }));
+    expect(planted('V8', { ...server, ev: { ...server.ev, counted: 'capture.letter.counted' } })).toEqual(['V8.code capture.letter.counted']);
+  });
+
+  it('fails on a property with no PROP constant and a constant no row uses', () => {
+    const { route: _r, ...noRoute } = PROP;
+    void _r;
+    expect(planted('V8', { ...SHIPPED, prop: noRoute })).toEqual(['V8.props route']);
+    expect(planted('V8', { ...SHIPPED, prop: { ...PROP, ashaGhost: 'asha_ghost' } })).toEqual(['V8.props asha_ghost']);
+  });
+});
+
+describe('V9: funnels', () => {
+  const windows = Object.fromEntries(Object.keys(FUNNELS).map((id) => [id, 'd7']));
+
+  it('passes on the shipped funnels, whose steps are registered or generated names', () => {
+    expect(beyondRemainder('V9')).toEqual([]);
+    expect(generatedNames(SHIPPED)).toContain('book:letter_detail_screen_view');
+  });
+
+  it('accepts a funnel with an area id, 2 to 8 registered or generated steps and a listed window', () => {
+    const funnels = { f_capture_asha_saved: ['capture:take_start', 'capture:home_screen_view', 'capture:letter_save'] };
+    expect(RULES.V9({ ...SHIPPED, funnels, funnelWindows: { f_capture_asha_saved: 'session' } })).toEqual([]);
+  });
+
+  it('fails on an unregistered, pattern or deprecated step, a bad or long id, a stage for an area, too few or many steps, and another window', () => {
+    const run = (funnels: Record<string, readonly string[]>, extra: Partial<RegistryInput> = {}) =>
+      RULES.V9({ ...SHIPPED, funnels, funnelWindows: { ...windows, ...Object.fromEntries(Object.keys(funnels).map((id) => [id, 'd7'])) }, ...extra }).map((f) => `${f.check} ${f.subject}`);
+    expect(run({ f_capture_asha: ['capture:take_start', 'capture:asha_ghost_save'] })).toEqual(['V9.steps f_capture_asha']);
+    expect(run({ f_capture_asha: ['capture:take_start', 'screen_view'] })).toEqual(['V9.steps f_capture_asha']);
+    expect(run({ BadId: ['capture:take_start', 'capture:letter_save'] })).toEqual(['V9.id BadId']);
+    expect(run({ [`f_capture_${'a'.repeat(31)}`]: ['capture:take_start', 'capture:letter_save'] })).toEqual([`V9.id f_capture_${'a'.repeat(31)}`]);
+    expect(run({ f_garden_asha: ['capture:take_start', 'capture:letter_save'] })).toEqual(['V9.area f_garden_asha']);
+    expect(run({ f_capture_asha: ['capture:letter_save'] })).toEqual(['V9.steps f_capture_asha']);
+    expect(run({ f_capture_asha: Array.from({ length: 9 }, () => 'capture:letter_save') })).toEqual(['V9.steps f_capture_asha']);
+    const deprecated = { ...SHIPPED.registry, 'capture:take_cancel': { ...REGISTRY['capture:take_cancel'], status: 'deprecated' as const } };
+    expect(run({ f_capture_asha: ['capture:take_start', 'capture:take_cancel'] }, { registry: deprecated })).toEqual(['V9.steps f_capture_asha']);
+    expect(RULES.V9({ ...SHIPPED, funnels: { f_capture_asha: ['capture:take_start', 'capture:letter_save'] }, funnelWindows: { f_capture_asha: 'd14' } }).map((f) => f.check)).toEqual(['V9.window']);
+  });
+});
+
+describe('V10: a deprecated row is not emitted, and a sent name never goes missing', () => {
+  const deprecated = (): RegistryInput => ({ ...SHIPPED, registry: { ...SHIPPED.registry, 'capture:take_cancel': { ...REGISTRY['capture:take_cancel'], status: 'deprecated' } } });
+
+  it('passes on the shipped registry and sources (no build has sent a name, CR-186)', () => {
+    expect(beyondRemainder('V10')).toEqual([]);
+  });
+
+  it('accepts a deprecated row with no constant and no call site, kept for a name a build sent', () => {
+    const { captureDiscarded: _c, ...ev } = EV;
+    void _c;
+    expect(RULES.V10({ ...deprecated(), ev, sources: {}, shippedNames: ['capture:take_cancel'] })).toEqual([]);
+  });
+
+  it('fails on a deprecated row with a constant or a literal call site, and on a sent name removed without a row', () => {
+    expect(RULES.V10({ ...deprecated(), sources: {} }).map((f) => `${f.check} ${f.subject}`)).toEqual(['V10.deprecated_emitted capture:take_cancel']);
+    const { captureDiscarded: _c, ...ev } = EV;
+    void _c;
+    const callSite = { 'apps/mobile/src/asha.tsx': "track('capture:take_cancel', { mode: 'spoken' });" };
+    expect(RULES.V10({ ...deprecated(), ev, sources: callSite }).map((f) => `${f.check} ${f.subject}`)).toEqual(['V10.deprecated_emitted apps/mobile/src/asha.tsx']);
+    expect(planted('V10', { ...SHIPPED, shippedNames: ['letter_saved'] })).toEqual(['V10.shipped_name_missing letter_saved']);
+  });
+});
+
+describe('V16: cardinality', () => {
+  const many = (n: number) => oneOf(...Array.from({ length: n }, (_, i) => `v${i}`));
+
+  it('passes on the shipped registry and id registry', () => {
+    expect(beyondRemainder('V16')).toEqual([]);
+  });
+
+  it('lets a plain enum hold 64 values and an id-ref enum or id kind 300', () => {
+    expect(planted('V16', withProps({ kind: many(64), route: many(300) }))).toEqual([]);
+    const ids = Array.from({ length: 300 }, (_, i) => ({ kind: 'element', id: `asha_card_${i}`, area: 'book', ia: 'B-S01' }));
+    expect(planted('V16', { ...SHIPPED, ids: [...ID_ROWS, ...ids] })).toEqual([]);
+  });
+
+  it('fails at 65 plain values, 301 id-ref values and 301 ids of one kind', () => {
+    expect(planted('V16', withProps({ kind: many(65) }))).toEqual(['V16.enum_cap capture:planted_save.kind']);
+    expect(planted('V16', withProps({ route: many(301) }))).toEqual(['V16.enum_cap capture:planted_save.route']);
+    const ids = Array.from({ length: 301 }, (_, i) => ({ kind: 'element', id: `asha_card_${i}`, area: 'book', ia: 'B-S01' }));
+    expect(planted('V16', { ...SHIPPED, ids: [...ID_ROWS, ...ids] })).toEqual(['V16.id_kind_cap element']);
+  });
+});

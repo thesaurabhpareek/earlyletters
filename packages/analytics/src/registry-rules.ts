@@ -1,0 +1,462 @@
+/**
+ * The static validator rules V1 to V10 and V16 (docs/analytics/instrumentation/00-event-standard.md section 10, with the
+ * colon-grammar changes of posthog-standard.md section 2.10), as pure functions over an explicit input. ER-A07 (BL-1242),
+ * P6 of the adapter split (BL-2149).
+ *
+ * Why the input is explicit: each rule must fail on a planted bad registry in a test and pass on the shipped one, so no
+ * rule reads a module of its own. This file imports only `schema` and `registry` (types); the closed lists it checks
+ * against (the nine areas of `ids.ts`, the verb list and pattern rows of `wire-names.ts`, the id registry, the tracking
+ * plan, the roster, the source files) are handed in by the caller. V11 to V13 run on every payload in `validate.ts`;
+ * V14 and V15 are tests. Nothing here sends, queues or turns anything on: it only reads data and returns findings.
+ *
+ * Every finding carries a `check` id (`V5.standard_fields`), finer than the rule, so a check the shipped data does not
+ * meet yet can be named, pinned and shrunk on its own (test/registry.test.ts keeps that list) without loosening the rule.
+ */
+import type { PropSpec } from './schema';
+import type { RegistryRow, Stage } from './registry';
+
+export type RuleId = 'V1' | 'V2' | 'V3' | 'V4' | 'V5' | 'V6' | 'V7' | 'V8' | 'V9' | 'V10' | 'V16';
+
+export type CheckId =
+  | 'V1.grammar' | 'V1.generated'
+  | 'V2.verb' | 'V2.pairing'
+  | 'V3.call_site' | 'V3.pattern_key'
+  | 'V4.id_registered' | 'V4.id_shape' | 'V4.id_ends_in_verb' | 'V4.screen_suffix'
+  | 'V5.row' | 'V5.decision' | 'V5.standard_fields' | 'V5.standard_values' | 'V5.area_is_category'
+  | 'V6.prop_name' | 'V6.prop_shape' | 'V6.prop_count' | 'V6.date_suffix' | 'V6.bool_prefix'
+  | 'V7.banned_token'
+  | 'V8.plan' | 'V8.code' | 'V8.props'
+  | 'V9.id' | 'V9.area' | 'V9.steps' | 'V9.window'
+  | 'V10.deprecated_emitted' | 'V10.shipped_name_missing'
+  | 'V16.id_kind_cap' | 'V16.enum_cap';
+
+export interface RuleFailure {
+  readonly rule: RuleId;
+  readonly check: CheckId;
+  /** The event, property, id, funnel or file the finding is about. A name from the registry, never a value from a payload. */
+  readonly subject: string;
+  readonly detail: string;
+}
+
+/** posthog-standard.md 6.1: where an event happens. Only `phone` rows have a wire name and are sent. */
+export type Side = 'phone' | 'server' | 'store' | 'support';
+export type RowStatus = 'proposed' | 'approved' | 'built' | 'deprecated';
+export type ConsentGate = 'analytics_consent' | 'none_server_aggregate' | 'n/a';
+
+/**
+ * The standard row fields (posthog-standard.md 6.1) that `RegistryRow` does not carry yet (BL-1242 remainder). Optional
+ * here so a planted row can carry them and the rules can check their values today; V5 `standard_fields` asks for all of
+ * them, and the renames `when` to `trigger`, `reqs` to `source`, `level` to `class` are not made.
+ */
+export interface StandardRowFields {
+  readonly owner?: string;
+  readonly side?: Side;
+  readonly consent_gate?: ConsentGate;
+  readonly v?: number;
+  readonly supersedes?: string;
+  readonly funnels?: readonly string[];
+  readonly sampling?: string;
+  readonly status?: RowStatus;
+}
+export const STANDARD_ROW_FIELDS = ['owner', 'side', 'consent_gate', 'v', 'supersedes', 'funnels', 'sampling', 'status'] as const;
+
+export type RuleRow = RegistryRow & StandardRowFields;
+
+/** A key that stands for a family of names generated per registered id (`wire-names.ts`, status `pattern`). */
+export interface PatternKey {
+  readonly suffix: string;
+  readonly idKind: string;
+}
+
+/** One row of the id registry (`ids.ts` `IdRow`, read structurally). */
+export interface IdEntry {
+  readonly kind: string;
+  readonly id: string;
+  readonly area: string;
+  readonly ia: string;
+  /** Screens only: the `ROUTE` value `screen_view` sends today. */
+  readonly routeValue?: string;
+}
+
+/** What the rules read. The test builds one from the shipped modules and plants bad ones. */
+export interface RegistryInput {
+  readonly registry: Readonly<Record<string, RuleRow>>;
+  /** Constant name to event name (`EV`): the names the code may emit. */
+  readonly ev: Readonly<Record<string, string>>;
+  /** Constant name to property name (`PROP`). */
+  readonly prop: Readonly<Record<string, string>>;
+  /** Properties the client adds to every event (`catalog.ts` `GLOBAL_PROPS`). */
+  readonly globalProps: Readonly<Record<string, PropSpec>>;
+  readonly funnels: Readonly<Record<string, readonly string[]>>;
+  /** Funnel id to window. `FUNNELS` carries none yet. */
+  readonly funnelWindows: Readonly<Record<string, string>>;
+  /** The nine categories (`ids.ts` `AREAS`) and the closed verb list (`wire-names.ts` `WIRE_VERBS`). */
+  readonly areas: readonly string[];
+  readonly verbs: readonly string[];
+  /** Registry keys that stand for generated names. This replaces the old hand-kept `grandfathered` list. */
+  readonly patterns: Readonly<Record<string, PatternKey>>;
+  readonly ids: readonly IdEntry[];
+  /**
+   * The id kind an id-ref enum's values must be registered under, keyed by property name (`route`) or, where a plain enum
+   * shares the name on another event, by `event.property` (`surface_impressed.surface`). The longer key wins.
+   */
+  readonly idRefProps: Readonly<Record<string, string>>;
+  /**
+   * Typed names that are held, not sendable (`catalog.ts` `HELD_EVENTS`). A literal of one at a call site is allowed by
+   * V3 (it is typed and dropped at run time as `unknown_event`); this replaces the old `heldNames` option.
+   */
+  readonly heldNames: readonly string[];
+  /** Source files to scan for V3 and V10: repo path to text. */
+  readonly sources: Readonly<Record<string, string>>;
+  /** Per file, the parameter names a typed wrapper passes through to `track(` (its type is the catalogue's keys). */
+  readonly wrappers: Readonly<Record<string, readonly string[]>>;
+  /** Event names the sendable tables of docs/analytics/TRACKING_PLAN.md list. */
+  readonly planEventNames: readonly string[];
+  /** Roles a row's `owner` may name (`agents/roster.json` handles). */
+  readonly roster: readonly string[];
+  /** Names a released build with analytics on has sent. Empty while analytics are off in every profile (CR-186). */
+  readonly shippedNames: readonly string[];
+}
+
+export const MAX_NAME_LENGTH = 60;
+export const MAX_PROP_NAME_LENGTH = 30;
+export const MAX_ENUM_VALUE_LENGTH = 40;
+export const MAX_PROPS_PER_EVENT = 12;
+export const MAX_FUNNEL_ID_LENGTH = 40;
+/** V16: per id kind, and for an id-ref enum. */
+export const MAX_ID_REGISTRY = 300;
+/** V16: any other enum (a literal value list). */
+export const MAX_PLAIN_ENUM = 64;
+/** An id becomes an enum value; the allowlist drops a token-like run of 32 or more characters (pii.ts), so 31. */
+export const MAX_ID_LENGTH = 31;
+export const FUNNEL_WINDOWS = ['session', 'd1', 'd7', 'd30'] as const;
+/** The suffix each pattern generates, by id kind (posthog-standard.md 2.10 V2). */
+export const PATTERN_PAIRING: Readonly<Record<string, string>> = { screen_view: 'screen', click: 'control', view: 'element', measure: 'metric' };
+
+const STAGES: readonly Stage[] = ['basics', 'activation', 'capture', 'keep', 'return', 'plus'];
+const TIERS: readonly string[] = ['basics', 'consented'];
+const SIDES: readonly Side[] = ['phone', 'server', 'store', 'support'];
+const STATUSES: readonly RowStatus[] = ['proposed', 'approved', 'built', 'deprecated'];
+const GATE_OF_SIDE: Readonly<Record<Side, ConsentGate>> = { phone: 'analytics_consent', server: 'none_server_aggregate', store: 'n/a', support: 'n/a' };
+const SNAKE = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/;
+/** Enum values may start with a digit (`2_4`), as in validate.ts. */
+const ENUM_SHAPE = /^[a-z0-9]+(?:_[a-z0-9]+)*$/;
+const REQ_ID = /^[A-Z][A-Z0-9]*(?:-[A-Za-z0-9.]+)+$/;
+const SAMPLING = /^(?:always|first_to_sample|[1-9][0-9]?%)$/;
+/** V7 (00-event-standard.md section 10 plus posthog-standard.md 2.10): banned anywhere as a whole token. */
+export const BANNED_TOKENS: readonly string[] = [
+  'name', 'email', 'text', 'transcript', 'query', 'title', 'caption', 'note', 'dob', 'birth', 'birthday', 'due', 'date',
+  'timestamp', 'phone', 'address', 'token', 'path', 'file', 'url', 'media',
+];
+/** V7: banned only when the next token is `id` or `ids`. */
+export const BANNED_BEFORE_ID: readonly string[] = ['letter', 'child', 'user', 'person', 'book', 'device', 'entry'];
+/** V7: the one exemption, by exact name. A bool that says a date exists, never its value. */
+export const BANNED_TOKEN_EXEMPT: readonly string[] = ['has_date'];
+
+const fail = (rule: RuleId, check: CheckId, subject: string, detail: string): RuleFailure => ({ rule, check, subject, detail });
+const sideOf = (r: RuleRow): Side => r.side ?? 'phone';
+const own = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k);
+const lastToken = (s: string) => s.slice(s.lastIndexOf('_') + 1);
+const isPattern = (input: RegistryInput, name: string) => own(input.patterns, name);
+const idKindOf = (input: RegistryInput, event: string, prop: string): string | undefined => input.idRefProps[`${event}.${prop}`] ?? input.idRefProps[prop];
+
+/** The wire-name grammar of posthog-standard.md 2.2, built from the closed lists handed in. */
+export function wireNameRe(areas: readonly string[], verbs: readonly string[]): RegExp {
+  return new RegExp(`^(?:${areas.join('|')})(?:_v[2-9])?:[a-z][a-z0-9]*(?:_[a-z0-9]+)*_(?:${verbs.join('|')})$`);
+}
+
+/** Every name a pattern key generates: `<area>:<id>_<suffix>` per registered id of its kind (as `wire-names.ts` expands it). */
+export function generatedNames(input: Pick<RegistryInput, 'patterns' | 'ids'>): string[] {
+  return Object.values(input.patterns).flatMap((p) => input.ids.filter((r) => r.kind === p.idKind).map((r) => `${r.area}:${r.id}_${p.suffix}`));
+}
+
+/** Phone rows that the code may emit: not a pattern key, not deprecated. */
+function emittable(input: RegistryInput): string[] {
+  return Object.entries(input.registry).filter(([, r]) => sideOf(r) === 'phone' && r.status !== 'deprecated').map(([n]) => n);
+}
+
+/** V1: every phone name matches the colon grammar, 60 characters or fewer; a bare key must be a pattern key. */
+export function ruleV1(input: RegistryInput): RuleFailure[] {
+  const re = wireNameRe(input.areas, input.verbs);
+  const ok = (n: string) => re.test(n) && n.length <= MAX_NAME_LENGTH && !n.startsWith('$');
+  const out: RuleFailure[] = [];
+  for (const [n, r] of Object.entries(input.registry)) {
+    if (sideOf(r) !== 'phone' || isPattern(input, n)) continue; // a non-phone row keeps its dotted name (6.1 side)
+    if (!ok(n)) out.push(fail('V1', 'V1.grammar', n, `not <area>:<object>_<verb> with a listed area and verb, at most ${MAX_NAME_LENGTH} characters, no $`));
+  }
+  for (const n of generatedNames(input)) if (!ok(n)) out.push(fail('V1', 'V1.generated', n, 'a generated name breaks the grammar (check the id and its area)'));
+  return out;
+}
+
+/** V2: the last token is a listed verb; `click`, `measure` and `screen_view` belong to generated basics names only. */
+export function ruleV2(input: RegistryInput): RuleFailure[] {
+  const out: RuleFailure[] = [];
+  for (const [n, r] of Object.entries(input.registry)) {
+    if (sideOf(r) !== 'phone' || isPattern(input, n)) continue;
+    const verb = lastToken(n);
+    if (!input.verbs.includes(verb)) out.push(fail('V2', 'V2.verb', n, `last token "${verb}" is not on the verb list`));
+    if (/_(?:click|measure|screen_view)$/.test(n)) out.push(fail('V2', 'V2.pairing', n, 'a domain event may not end in click, measure or screen_view: those are generated per registered id'));
+  }
+  for (const [key, p] of Object.entries(input.patterns)) {
+    if (PATTERN_PAIRING[p.suffix] !== p.idKind) out.push(fail('V2', 'V2.pairing', key, `suffix "${p.suffix}" does not pair with id kind "${p.idKind}"`));
+  }
+  return out;
+}
+
+/** The first argument of every `track(` and `analytics.track(` call, comments removed. A method of another object is skipped. */
+export function trackCallArgs(text: string): string[] {
+  const code = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  // No lookbehind: the barrel ships in the app bundle, so every pattern here stays within what any JS engine parses.
+  const re = /(?:^|[^.\w$])(?:analytics\.)?track\(\s*([^,)]*)/gm;
+  const out: string[] = [];
+  for (let m = re.exec(code); m; m = re.exec(code)) out.push(m[1]!.trim());
+  return out;
+}
+
+const LITERAL = /^(['"])([^'"`\\]*)\1$/;
+
+/** `cond ? a : b` split into its two branches, reading `?` and `:` outside quotes only; null when it is not one. */
+function ternaryBranches(arg: string): [string, string] | null {
+  let quote = '';
+  let q = -1;
+  for (let i = 0; i < arg.length; i++) {
+    const c = arg[i]!;
+    if (quote) {
+      if (c === quote) quote = '';
+    } else if (c === "'" || c === '"' || c === '`') quote = c;
+    else if (c === '?' && q < 0 && arg[i + 1] !== '?' && arg[i + 1] !== '.') q = i;
+    else if (c === ':' && q >= 0) return [arg.slice(q + 1, i).trim(), arg.slice(i + 1).trim()];
+  }
+  return null;
+}
+
+/** V3: a name reaches `track(` as `EV.x`, a literal of a registered or held name, or a typed wrapper's own parameter. */
+export function ruleV3(input: RegistryInput): RuleFailure[] {
+  const out: RuleFailure[] = [];
+  const known = new Set([...Object.keys(input.registry), ...input.heldNames]);
+  const allowed = (arg: string, path: string): string | null => {
+    const branches = ternaryBranches(arg);
+    if (branches) return allowed(branches[0], path) ?? allowed(branches[1], path);
+    if (/^EV\.[A-Za-z0-9]+$/.test(arg)) return null;
+    if ((input.wrappers[path] ?? []).includes(arg)) return null;
+    const lit = LITERAL.exec(arg);
+    if (lit) return known.has(lit[2]!) ? null : `"${lit[2]}" is not a registered or held event`;
+    if (arg.includes('`')) return 'a template string builds the name';
+    if (arg.includes('+')) return 'a concatenation builds the name';
+    return `the name comes from "${arg.slice(0, 40)}", not an EV constant or a literal`;
+  };
+  for (const [path, text] of Object.entries(input.sources)) {
+    for (const arg of trackCallArgs(text)) {
+      const why = allowed(arg, path);
+      if (why) out.push(fail('V3', 'V3.call_site', path, why));
+    }
+  }
+  for (const key of Object.keys(input.patterns)) if (!own(input.registry, key)) out.push(fail('V3', 'V3.pattern_key', key, 'a pattern generates names but has no registry row'));
+  return out;
+}
+
+/** V4: id-ref enum values are registered ids of their kind; an id never ends in a verb, and only a screen id ends in `_screen`. */
+export function ruleV4(input: RegistryInput): RuleFailure[] {
+  const out: RuleFailure[] = [];
+  const shape = (kind: string, id: string) => {
+    if (!SNAKE.test(id) || id.length > MAX_ID_LENGTH) out.push(fail('V4', 'V4.id_shape', `${kind}:${id}`, `not a snake slug of ${MAX_ID_LENGTH} characters or fewer`));
+    if (input.verbs.includes(lastToken(id))) out.push(fail('V4', 'V4.id_ends_in_verb', `${kind}:${id}`, `ends in the verb "${lastToken(id)}"`));
+    if (kind !== 'screen' && /_screen$/.test(id)) out.push(fail('V4', 'V4.screen_suffix', `${kind}:${id}`, 'only a screen id may end in _screen'));
+  };
+  const seen = new Set<string>();
+  for (const r of input.ids) {
+    seen.add(`${r.kind}:${r.id}`);
+    shape(r.kind, r.id);
+    if (!input.areas.includes(r.area) || !r.ia.trim()) out.push(fail('V4', 'V4.id_shape', `${r.kind}:${r.id}`, 'no area of the nine, or no IA-FINAL id'));
+  }
+  for (const [n, row] of Object.entries(input.registry)) {
+    for (const [p, spec] of Object.entries(row.props)) {
+      const kind = idKindOf(input, n, p);
+      if (!kind || spec.type !== 'enum') continue;
+      const registered = new Set(input.ids.filter((r) => r.kind === kind).flatMap((r) => [r.id, ...(r.routeValue ? [r.routeValue] : [])]));
+      for (const v of spec.values) {
+        if (!seen.has(`${kind}:${v}`)) shape(kind, v);
+        seen.add(`${kind}:${v}`);
+        if (!registered.has(v)) out.push(fail('V4', 'V4.id_registered', `${n}.${p}=${v}`, `not a registered ${kind} id`));
+      }
+    }
+  }
+  return out;
+}
+
+/** V5: every row has every field, one requirement at least, and one decision; standard fields are present and valid. */
+export function ruleV5(input: RegistryInput): RuleFailure[] {
+  const out: RuleFailure[] = [];
+  const decisions = new Map<string, string>();
+  for (const [n, r] of Object.entries(input.registry)) {
+    const d = (r.decision ?? '').trim();
+    if (d.length < 20 || !/\bso we\b/.test(d)) out.push(fail('V5', 'V5.decision', n, 'no decision named ("..., so we ..."): an event that informs no decision is not added'));
+    else if (/[.!?]\s+\S/.test(d)) out.push(fail('V5', 'V5.decision', n, 'more than one sentence: one decision per event'));
+    if (d && decisions.has(d)) out.push(fail('V5', 'V5.decision', n, `same decision as ${decisions.get(d)}`));
+    decisions.set(d, n);
+    if (!STAGES.includes(r.stage)) out.push(fail('V5', 'V5.row', n, 'stage is not one of the six'));
+    if (!r.when?.trim()) out.push(fail('V5', 'V5.row', n, 'no trigger line'));
+    if (!r.area?.trim()) out.push(fail('V5', 'V5.row', n, 'no area'));
+    if (!Array.isArray(r.reqs) || r.reqs.length === 0 || r.reqs.some((q) => !REQ_ID.test(q))) out.push(fail('V5', 'V5.row', n, 'no requirement id, or one that is not an id'));
+    if (r.level !== 'L1' && r.level !== 'L2') out.push(fail('V5', 'V5.row', n, 'level must be L1 or L2'));
+    if (!TIERS.includes(r.tier)) out.push(fail('V5', 'V5.row', n, 'tier must be basics or consented'));
+    const missing = STANDARD_ROW_FIELDS.filter((f) => r[f] === undefined);
+    if (missing.length) out.push(fail('V5', 'V5.standard_fields', n, `missing ${missing.join(', ')}`));
+    out.push(...standardValues(input, n, r));
+    if (sideOf(r) === 'phone' && !isPattern(input, n) && n.includes(':')) {
+      const category = n.slice(0, n.indexOf(':')).replace(/_v[2-9]$/, '');
+      if (r.area !== category || !input.areas.includes(r.area)) out.push(fail('V5', 'V5.area_is_category', n, `area "${r.area}" is not the category "${category}"`));
+    }
+  }
+  return out;
+}
+
+function standardValues(input: RegistryInput, n: string, r: RuleRow): RuleFailure[] {
+  const out: RuleFailure[] = [];
+  const bad = (detail: string) => out.push(fail('V5', 'V5.standard_values', n, detail));
+  if (r.owner !== undefined && !input.roster.includes(r.owner)) bad(`owner "${r.owner}" is not a roster role`);
+  if (r.side !== undefined && !SIDES.includes(r.side)) bad(`side "${r.side}" is not phone, server, store or support`);
+  if (r.consent_gate !== undefined && r.consent_gate !== GATE_OF_SIDE[sideOf(r)]) bad(`consent_gate "${r.consent_gate}" does not fit side "${sideOf(r)}"`);
+  if (r.v !== undefined && (!Number.isInteger(r.v) || r.v < 1)) bad('v is not a whole number from 1');
+  if (r.supersedes !== undefined && (r.supersedes === n || !(r.supersedes === 'none' || r.supersedes.trim()))) bad('supersedes is neither none nor an older name');
+  if (r.sampling !== undefined && !SAMPLING.test(r.sampling)) bad(`sampling "${r.sampling}" is not always, first_to_sample or a percent`);
+  if (r.status !== undefined && !STATUSES.includes(r.status)) bad(`status "${r.status}" is not one of the four`);
+  if (r.funnels !== undefined) {
+    const using = Object.entries(input.funnels).filter(([, s]) => s.includes(n)).map(([id]) => id).sort();
+    if ([...r.funnels].sort().join() !== using.join()) bad(`funnels [${r.funnels.join(', ')}] is not the funnels that use it [${using.join(', ')}]`);
+  }
+  return out;
+}
+
+function specProblem(spec: PropSpec): string | null {
+  if (spec.level !== 'L1' && spec.level !== 'L2') return 'level must be L1 or L2';
+  if (spec.type === 'enum') {
+    if (spec.values.length === 0) return 'enum has no values';
+    if (new Set(spec.values).size !== spec.values.length) return 'enum repeats a value';
+    const badValue = spec.values.find((v) => !ENUM_SHAPE.test(v) || v.length > MAX_ENUM_VALUE_LENGTH);
+    return badValue === undefined ? null : `enum value "${badValue}" is not snake_case of ${MAX_ENUM_VALUE_LENGTH} characters or fewer`;
+  }
+  if (spec.type === 'int') return Number.isInteger(spec.min) && Number.isInteger(spec.max) && spec.min < spec.max ? null : 'int has no whole-number bounds with min below max';
+  if (spec.type === 'bool') return null;
+  return 'unknown property type: only enum, bool and bounded int exist (no string)';
+}
+
+/** Every (owner, property, spec) the rules look at: each row's properties, then the global ones. */
+function allProps(input: RegistryInput): [string, string, PropSpec][] {
+  return [
+    ...Object.entries(input.registry).flatMap(([n, r]) => Object.entries(r.props).map(([p, s]): [string, string, PropSpec] => [n, p, s])),
+    ...Object.entries(input.globalProps).map(([p, s]): [string, string, PropSpec] => ['(global)', p, s]),
+  ];
+}
+
+/** V6: property names and the three shapes; at most 12 properties; bools start is_ or has_; no date or time suffix. */
+export function ruleV6(input: RegistryInput): RuleFailure[] {
+  const out: RuleFailure[] = [];
+  for (const [n, r] of Object.entries(input.registry)) {
+    const count = Object.keys(r.props).length;
+    if (count > MAX_PROPS_PER_EVENT) out.push(fail('V6', 'V6.prop_count', n, `${count} properties, the most is ${MAX_PROPS_PER_EVENT}`));
+  }
+  for (const [n, p, spec] of allProps(input)) {
+    const at = `${n}.${p}`;
+    if (!SNAKE.test(p) || p.length > MAX_PROP_NAME_LENGTH) out.push(fail('V6', 'V6.prop_name', at, `not snake_case of ${MAX_PROP_NAME_LENGTH} characters or fewer, or starts with $`));
+    const problem = specProblem(spec);
+    if (problem) out.push(fail('V6', 'V6.prop_shape', at, problem));
+    if (/_(?:date|timestamp)$/.test(p) && !BANNED_TOKEN_EXEMPT.includes(p)) out.push(fail('V6', 'V6.date_suffix', at, 'no property is a date or a time'));
+    if ((spec.type === 'bool') !== /^(?:is|has)_/.test(p)) out.push(fail('V6', 'V6.bool_prefix', at, spec.type === 'bool' ? 'a bool starts is_ or has_' : 'only a bool starts is_ or has_'));
+  }
+  return out;
+}
+
+/** The first banned whole token in a property name, or null. */
+export function bannedToken(p: string): string | null {
+  if (BANNED_TOKEN_EXEMPT.includes(p)) return null;
+  const t = p.split('_');
+  return t.find((x, i) => BANNED_TOKENS.includes(x) || (BANNED_BEFORE_ID.includes(x) && (t[i + 1] === 'id' || t[i + 1] === 'ids'))) ?? null;
+}
+
+/** V7: no banned whole token in a property NAME (values, ids and registry fields are not names). */
+export function ruleV7(input: RegistryInput): RuleFailure[] {
+  return allProps(input).flatMap(([n, p]) => {
+    const hit = bannedToken(p);
+    return hit ? [fail('V7', 'V7.banned_token', `${n}.${p}`, `banned token "${hit}"`)] : [];
+  });
+}
+
+/**
+ * V8: registry, code and the tracking plan agree both ways. Every row is in the plan and every plan row is in the registry.
+ * Code (`EV`) names exactly the phone rows that are not deprecated: a `server`, `store` or `support` row is in the registry
+ * and docs, never in code, and a deprecated row is V10's. Every property a row or the client uses has a `PROP` constant,
+ * and every constant is used.
+ */
+export function ruleV8(input: RegistryInput): RuleFailure[] {
+  const out: RuleFailure[] = [];
+  const reg = new Set(Object.keys(input.registry));
+  const plan = new Set(input.planEventNames);
+  for (const n of reg) if (!plan.has(n)) out.push(fail('V8', 'V8.plan', n, 'in the registry, not in docs/analytics/TRACKING_PLAN.md'));
+  for (const n of plan) if (!reg.has(n)) out.push(fail('V8', 'V8.plan', n, 'in docs/analytics/TRACKING_PLAN.md, not in the registry'));
+  const code = new Set(Object.values(input.ev));
+  for (const n of emittable(input)) if (!code.has(n)) out.push(fail('V8', 'V8.code', n, 'a phone row with no EV constant'));
+  for (const n of code) {
+    const r = input.registry[n];
+    if (!r) out.push(fail('V8', 'V8.code', n, 'an EV constant names no registry row'));
+    else if (sideOf(r) !== 'phone') out.push(fail('V8', 'V8.code', n, `a ${sideOf(r)} row is never in code`));
+  }
+  const used = new Set(allProps(input).map(([, p]) => p));
+  const wired = new Set(Object.values(input.prop));
+  for (const p of used) if (!wired.has(p)) out.push(fail('V8', 'V8.props', p, 'property has no PROP constant'));
+  for (const p of wired) if (!used.has(p)) out.push(fail('V8', 'V8.props', p, 'PROP constant names no property of any row'));
+  return out;
+}
+
+/** V9: funnel ids are f_<area>_<goal> of 40 characters or fewer, 2 to 8 registered or generated steps, one listed window. */
+export function ruleV9(input: RegistryInput): RuleFailure[] {
+  const out: RuleFailure[] = [];
+  const steps = new Set([...emittable(input).filter((n) => !isPattern(input, n)), ...generatedNames(input)]);
+  for (const [id, list] of Object.entries(input.funnels)) {
+    if (!/^f_[a-z][a-z0-9]*_[a-z0-9]+(?:_[a-z0-9]+)*$/.test(id) || id.length > MAX_FUNNEL_ID_LENGTH) out.push(fail('V9', 'V9.id', id, `not f_<area>_<goal> of ${MAX_FUNNEL_ID_LENGTH} characters or fewer`));
+    else if (!input.areas.includes(id.split('_')[1]!)) out.push(fail('V9', 'V9.area', id, `"${id.split('_')[1]}" is not one of the nine areas`));
+    if (list.length < 2 || list.length > 8) out.push(fail('V9', 'V9.steps', id, `${list.length} steps; a funnel has 2 to 8`));
+    for (const s of list) if (!steps.has(s)) out.push(fail('V9', 'V9.steps', id, `step "${s}" is not a registered or generated event`));
+    const w = input.funnelWindows[id];
+    if (!(FUNNEL_WINDOWS as readonly string[]).includes(w ?? '')) out.push(fail('V9', 'V9.window', id, `window "${w ?? '(none)'}" is not one of ${FUNNEL_WINDOWS.join(', ')}`));
+  }
+  return out;
+}
+
+/** V10: a deprecated row is not emitted (no EV constant, no literal at a call site); a name a build sent never goes missing. */
+export function ruleV10(input: RegistryInput): RuleFailure[] {
+  const out: RuleFailure[] = [];
+  const deprecated = new Set(Object.entries(input.registry).filter(([, r]) => r.status === 'deprecated').map(([n]) => n));
+  for (const [k, n] of Object.entries(input.ev)) if (deprecated.has(n)) out.push(fail('V10', 'V10.deprecated_emitted', n, `deprecated, still EV.${k}`));
+  for (const [path, text] of Object.entries(input.sources)) {
+    for (const arg of trackCallArgs(text)) {
+      const lit = LITERAL.exec(arg);
+      if (lit && deprecated.has(lit[2]!)) out.push(fail('V10', 'V10.deprecated_emitted', path, `emits the deprecated "${lit[2]}"`));
+    }
+  }
+  for (const n of input.shippedNames) if (!own(input.registry, n)) out.push(fail('V10', 'V10.shipped_name_missing', n, 'a sent name was removed without a deprecated row (a rename is a new row)'));
+  return out;
+}
+
+/** V16: at most 300 ids per kind and per id-ref enum; any other enum at most 64 values. */
+export function ruleV16(input: RegistryInput): RuleFailure[] {
+  const out: RuleFailure[] = [];
+  const perKind = new Map<string, number>();
+  for (const r of input.ids) perKind.set(r.kind, (perKind.get(r.kind) ?? 0) + 1);
+  for (const [kind, count] of perKind) if (count > MAX_ID_REGISTRY) out.push(fail('V16', 'V16.id_kind_cap', kind, `${count} ids, the cap is ${MAX_ID_REGISTRY}`));
+  for (const [n, p, spec] of allProps(input)) {
+    if (spec.type !== 'enum') continue;
+    const cap = idKindOf(input, n, p) ? MAX_ID_REGISTRY : MAX_PLAIN_ENUM;
+    if (spec.values.length > cap) out.push(fail('V16', 'V16.enum_cap', `${n}.${p}`, `${spec.values.length} values, the cap is ${cap}`));
+  }
+  return out;
+}
+
+export const RULES: Readonly<Record<RuleId, (input: RegistryInput) => RuleFailure[]>> = {
+  V1: ruleV1, V2: ruleV2, V3: ruleV3, V4: ruleV4, V5: ruleV5, V6: ruleV6, V7: ruleV7, V8: ruleV8, V9: ruleV9, V10: ruleV10, V16: ruleV16,
+};
+
+/** Runs every static rule. An empty list means the input meets V1 to V10 and V16. */
+export function checkRegistry(input: RegistryInput): RuleFailure[] {
+  return Object.values(RULES).flatMap((rule) => rule(input));
+}
