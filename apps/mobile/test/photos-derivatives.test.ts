@@ -1,6 +1,7 @@
 // BL-932 slice 1: names and sizes of a picture's smaller copies (NS-37), and the resizer port in commitPhoto. No
 // producer is wired, so on a phone nothing changes; these pin what slice 2's native resizer must meet. Family: Asha.
 import { describe, expect, it, vi } from 'vitest';
+import { addPhotoToLetter, settlePhotoChange, undoPhotoChange } from '../src/lib/photos/attach';
 import { derivativeSize } from '../src/lib/photos/derivatives';
 import { commitPhoto } from '../src/lib/photos/session';
 import { carriesMetadata } from '../src/lib/photos/strip';
@@ -119,5 +120,30 @@ describe('[BL-932] the resizer port in commitPhoto', () => {
     expect((await commitPhoto(d, input)).status).toBe('stored');
     expect(resize).not.toHaveBeenCalled();
     expect([...files.disk.keys()]).toEqual([`${media}.jpg`]);
+  });
+});
+
+describe('[NS-37-R5] Undo and settle after a replace remove a picture\'s copies with its stored copy', () => {
+  const second = `${ID.slice(0, -1)}2`;
+  const three = (m: string) => [`${m}-512.jpg`, `${m}-1280.jpg`, `${m}.jpg`];
+  const replaced = async () => {
+    const { d, files } = deps({ resizer: resizerOf((s) => makeJpeg(s)) });
+    await commitPhoto(d, input);
+    const done = await addPhotoToLetter(d, input, true);
+    if (done.status !== 'replaced' || !done.ticket) throw new Error('no ticket');
+    expect([...files.disk.keys()].sort()).toEqual([...three(media), ...three(second)].sort()); // both pictures have all three files
+    return { d, files, ticket: done.ticket };
+  };
+
+  it('[NS-37-R5] Undo removes the replacement\'s three files and keeps the first picture\'s three', async () => {
+    const { d, files, ticket } = await replaced();
+    expect(await undoPhotoChange(d, ticket)).toBe(true);
+    expect([...files.disk.keys()].sort()).toEqual(three(media).sort());
+  });
+
+  it('[NS-37-R5] settle removes the first picture\'s three files and keeps the replacement\'s three', async () => {
+    const { d, files, ticket } = await replaced();
+    await settlePhotoChange(d, ticket);
+    expect([...files.disk.keys()].sort()).toEqual(three(second).sort());
   });
 });

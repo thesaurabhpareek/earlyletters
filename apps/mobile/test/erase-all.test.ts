@@ -792,8 +792,10 @@ describe('[DATA-REQ-024][F14-REQ-026] Erase everything on this phone, signed out
     failPartWay(app);
     writeAfter(app, f);
     const kept = [picture(LATE.spoken, 'mLate'), ...copies('mLate')];
+    // A copy with no row: erasePictureOf never reaches it, so only the folder listing's name filter removes it.
+    const orphan = copies('mGhost');
     expect(await app.all.eraseEverything()).toBe('erased');
-    expect([old.filter(has), kept.filter(has)]).toEqual([[], kept]);
+    expect([old.filter(has), kept.filter(has), orphan.filter(has)]).toEqual([[], kept, []]);
   });
 
   it('[BL-775][DATA-REQ-024] a kill part way through an erase with nothing written afterwards: the next open finds the store empty and the age question showing, as before', async () => {
