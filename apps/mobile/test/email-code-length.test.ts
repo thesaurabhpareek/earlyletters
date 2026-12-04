@@ -62,7 +62,7 @@ describe('[CR-189] email code length', () => {
   it('the code screen accepts 6 up to the target: Continue from 6 digits, auto-send at the target or a whole code at once', () => {
     expect(codeStep).toMatch(/value\.length < EMAIL_CODE_MIN_LENGTH \|\| value\.length > EMAIL_CODE_LENGTH/);
     expect(codeStep).toMatch(/disabled=\{code\.length < EMAIL_CODE_MIN_LENGTH/);
-    expect(codeStep).toMatch(/arrivedWhole = digits\.length >= EMAIL_CODE_MIN_LENGTH && digits\.length - code\.length >= EMAIL_CODE_MIN_LENGTH/);
+    expect(codeStep).toMatch(/arrivedWhole = code\.length === 0 && digits\.length >= EMAIL_CODE_MIN_LENGTH;/);
     expect(codeStep).not.toMatch(/six digits/i);
   });
 
