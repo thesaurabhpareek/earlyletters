@@ -8,6 +8,16 @@
  * where it is. A sign-in that ends in another account moves the machine to that account, and the page's check
  * (api.ts sessionUserIs) sends nothing.
  *
+ * Which account each sheet offers (BL-2390). Where the platform lets the app ask for the signed-in account, it does; the
+ * same-user check above stays the safeguard either way, because none of the three can refuse another account:
+ *  - Apple: the sheet is the phone's own Apple ID; there is no account to choose and no option to pass.
+ *  - Google: opened with `{ sameAccount: true }`, so google.ts passes the account's Google email as `loginHint` (iOS;
+ *    a suggestion the person can step past, not a filter).
+ *  - Passkey: not narrowed, because it cannot be here. The options come from Supabase's
+ *    passkey.startAuthentication(), which takes no user and returns a discoverable-credential request, and
+ *    passkey.list() gives Supabase's own passkey ids, not the WebAuthn credential ids that `allowCredentials` needs.
+ *    So the phone's passkey sheet lists every passkey it holds for the site.
+ *
  * Email has no in-place sign-in yet: the code sheet works only signed out, and its words promise a link that would be
  * refused while signed in. For an email account this answers null, and the page sends the person to Settings > Account,
  * as the backup screen's "Sign in again" row does. Pure, so it is tested in Node.
@@ -28,7 +38,7 @@ export interface FreshSignInAuth {
   lastMethod?: AuthMethod | null;
   account?: { provider: 'apple' | 'google' | 'email' | 'other' | null };
   signInWithApple(): Promise<SignInOutcome>;
-  signInWithGoogle(): Promise<SignInOutcome>;
+  signInWithGoogle(opts?: { sameAccount?: boolean }): Promise<SignInOutcome>;
   signInWithPasskey(): Promise<SignInOutcome>;
 }
 
@@ -41,7 +51,7 @@ export function freshSignInFor(auth: FreshSignInAuth): (() => Promise<SignInOutc
     ? auth.lastMethod
     : auth.account?.provider === 'apple' || auth.account?.provider === 'google' ? auth.account.provider : null;
   if (method === 'apple') return () => auth.signInWithApple();
-  if (method === 'google') return () => auth.signInWithGoogle();
+  if (method === 'google') return () => auth.signInWithGoogle({ sameAccount: true });
   if (method === 'passkey') return () => auth.signInWithPasskey();
   return null;
 }

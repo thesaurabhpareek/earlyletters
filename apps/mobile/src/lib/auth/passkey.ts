@@ -86,7 +86,14 @@ export async function registerPasskey(sb: SupabaseClient): Promise<void> {
   if (done.error) throw done.error;
 }
 
-/** Signs in with a passkey saved for this site. Resolves with the user id. */
+/**
+ * Signs in with a passkey saved for this site. Resolves with the user id.
+ *
+ * Always a discoverable-credential request: the phone's sheet offers every passkey it holds for the site, also when
+ * called while signed in (Delete account's step-up, BL-2390). It cannot be scoped to the signed-in account here:
+ * startAuthentication() takes no user, and passkey.list() answers Supabase's own passkey ids, not the WebAuthn credential
+ * ids that `allowCredentials` would need. The caller's same-user check is the safeguard.
+ */
 export async function signInWithPasskey(sb: SupabaseClient): Promise<string> {
   const m = load();
   if (!m || !passkeysAvailable()) throw unavailable();
