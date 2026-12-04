@@ -23,7 +23,7 @@ import { stripComments } from './helpers/strip-comments';
 
 const SRC = join(__dirname, '../src');
 
-type Finding = { file: string; line: number; name: string; kind: 'literal' | 'built' | 'constant' };
+type Finding = { file: string; line: number; name: string; kind: 'literal' | 'built' | 'constant' | 'other' };
 
 /** Track calls in one file: the callee is `track` or `<anything>.track`, and the first argument names the event. */
 export function trackCallNames(file: string, text: string): Finding[] {
@@ -39,6 +39,9 @@ export function trackCallNames(file: string, text: string): Finding[] {
         if (ts.isStringLiteral(a) || ts.isNoSubstitutionTemplateLiteral(a)) out.push({ file, line, name: a.text, kind: 'literal' });
         else if (ts.isTemplateExpression(a) || (ts.isBinaryExpression(a) && a.operatorToken.kind === ts.SyntaxKind.PlusToken)) out.push({ file, line, name: a.getText(sf), kind: 'built' });
         else if (ts.isPropertyAccessExpression(a) && ts.isIdentifier(a.expression) && a.expression.text === 'EV') out.push({ file, line, name: a.name.text, kind: 'constant' });
+        // Fail closed: a variable, a conditional, a call, `EV['x']` or anything else is recorded, so a name passed
+        // through an alias cannot slip past the scan. The non-analytics `.track` calls are pinned below.
+        else out.push({ file, line, name: a.getText(sf), kind: 'other' });
       }
     }
     ts.forEachChild(n, visit);
@@ -60,6 +63,9 @@ function sourceFiles(dir: string): string[] {
 const files = sourceFiles(SRC);
 const findings = files.flatMap((p) => trackCallNames(relative(SRC, p), readFileSync(p, 'utf8')));
 const site = (f: Finding) => `${f.file} ${f.name}`;
+
+/** `.track` calls that are not analytics (the recorder's finalising queue). Each is pinned so a new one is looked at. */
+const NON_ANALYTICS_TRACK: readonly string[] = ['lib/capture/recorder.ts draftId'];
 
 /**
  * Held catalogue names still written as literals, one entry per call site (file, then name). Each is a gap for the
@@ -112,6 +118,13 @@ describe('[V3] no event name is written as a literal at a track call (BL-1261)',
     expect(findings.filter((f) => f.kind === 'built').map(site)).toEqual([]);
   });
 
+  it('fails closed: any other first argument is a pinned non-analytics call, so an aliased name is caught', () => {
+    const others = findings.filter((f) => f.kind === 'other').map((f) => `${f.file} ${f.name}`).sort();
+    expect(others).toEqual([...NON_ANALYTICS_TRACK].sort());
+    expect(trackCallNames('alias.ts', "const n = 'system:error_view';\ntrack(n, {});").map((f) => f.kind)).toEqual(['other']);
+    expect(trackCallNames('cond.ts', "track(ok ? EV.screenView : 'x', {});").map((f) => f.kind)).toEqual(['other']);
+  });
+
   it('every literal left is a pinned held name: a new literal or a stale pin fails', () => {
     const literals = findings.filter((f) => f.kind === 'literal').map(site).sort();
     expect(literals).toEqual([...KNOWN_GAPS].sort());
@@ -147,6 +160,7 @@ describe('[V3] no event name is written as a literal at a track call (BL-1261)',
       ['built', "'plus:' + kind"],
       ['literal', 'screen_view'],
       ['constant', 'plusOfferViewed'],
+      ['other', 'draftId'],
     ]);
   });
 
