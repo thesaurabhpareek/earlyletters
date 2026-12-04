@@ -14,8 +14,8 @@
  *  - this account already owns the phone's letters (signed in here before), or
  *  - another account owns them: nothing can move (sync stops with an account
  *    mismatch and the letters stay), so there is nothing to ask, or
- *  - the phone holds no books, no letters and no held drafts: there is
- *    nothing to claim.
+ *  - the phone holds no books, no letters, no held drafts and no orphan
+ *    recordings: there is nothing to claim.
  * Otherwise the person confirms once per session. "Unknown" (the store could
  * not be read) counts as "letters present": asking once more is always safe,
  * claiming without asking is not.
@@ -37,7 +37,7 @@ export interface ClaimInput {
   userId: string | null;
   /** Who owns this phone's letters (sync.owner setting); null before the first claim. */
   owner: string | null;
-  /** Whether this phone holds any book, letter or held draft; null when the store could not be read. */
+  /** Whether this phone holds any book, letter, held draft or orphan recording (`phoneHoldsAnyRow`); null when the store could not be read. */
   hasLocalData: boolean | null;
   /** Users the person confirmed in this process. */
   confirmed: ReadonlySet<string>;

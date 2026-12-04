@@ -32,7 +32,7 @@
  *   which already carries no metadata. The letter's words and its text file never change because of it.
  *   pack.ts holds back any picture whose bytes are not the stored copy or carry metadata (NS-01-R6, BL-1410).
  * - Recordings on this phone in no letter or draft (1.8.0, BL-388; the sweep's `orphan_audio`) go in not-in-the-book/,
- *   byte for byte, and data/not_in_the_book.json; one no longer on this phone is listed with no file. They have no
+ *   byte for byte, and data/not_in_the_book.json; one that is gone or could not be read is listed with no file. They have no
  *   author, so who gets them is decided when the snapshot is taken; this planner plans what it is given.
  */
 import { brand } from '@scribe/brand';
@@ -953,7 +953,7 @@ export async function dataFiles(
     const notInTheBook: NotInTheBookFile = {
       schema_version: EXPORT_SCHEMA_VERSION,
       format: EXPORT_FORMAT,
-      // A file planned but not readable at packing time is listed like one no longer on this phone: no file.
+      // A file planned but not readable at packing time is listed like one that is gone from this phone: no file.
       recordings: orphans.map((o) => {
         const job = orphanJobs.get(o.fileName);
         const r = orphanResults.get(o.fileName);

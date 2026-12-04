@@ -110,7 +110,8 @@ export function takeOwnership(db: SqlDb, userId: string, ctx: EnqueueContext): O
  * a word. This clears the owner when, and only when, nothing on the phone could belong to that account:
  *  - `holdsAnyRow(db)` is false: pass `phoneHoldsAnyRow` (lib/auth/account-claim.logic.ts, re-exported by auth-store.ts), the
  *    claim screen's own question. It counts any row in `children` or `entries`, in any state (hidden, refused and deleted ones
- *    too), and any draft held at the Keep gate, and errs towards "not empty". It is passed in, not imported, because that
+ *    too), any draft held at the Keep gate and any orphan recording (`orphan_audio`, BL-388: the export carries them for the
+ *    phone's owner), and errs towards "not empty". It is passed in, not imported, because that
  *    module is read only by auth code (test/auth-kill-path.test.ts);
  *  - nothing waits in `sync_outbox` (a queued erase can outlive its row, and must not go up under another account).
  * In one transaction. The held-draft cursor goes with the owner: it is the first account's place in its own held drafts, and the

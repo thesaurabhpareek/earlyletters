@@ -101,7 +101,7 @@ import { brand } from '@scribe/brand';
  * 1.8.0 (BL-388, LEGAL-REQ-034; the screen promises "every letter and recording"): recordings found on this phone
  * in no letter and no draft (the launch sweep's `orphan_audio` list, Settings > Where letters live) go in
  * `not-in-the-book/<file name>`, byte for byte, and `data/not_in_the_book.json` lists each one: its file name, its
- * path (null when the file is no longer on this phone), size, SHA-256 (null with no file) and when the phone found it.
+ * path (null when the file is gone from this phone or could not be read), size, SHA-256 (null with no file) and when the phone found it.
  * Present only when there is at least one, and only while this phone's book may be shown (device.ts, store
  * `bookVisibleNow`): signed out, signed in as the account that owns this phone's letters, or on a phone no account
  * owns. A new optional file, so every earlier v1 export still validates; the 1.7.0 schema has no `notInTheBookFile`,
@@ -386,7 +386,7 @@ export interface WaitingFile {
 export interface ExportNotInTheBook {
   /** The file's name on this phone. */
   file_name: string;
-  /** `not-in-the-book/<file name>`, or null when the file is no longer on this phone. */
+  /** `not-in-the-book/<file name>`, or null when the file is gone from this phone or could not be read. */
   path: string | null;
   /** Size of the exported file; with no file, the size the phone noted when it found it (null if unknown). */
   bytes: number | null;
