@@ -506,5 +506,6 @@ export const FORBIDDEN_EVENT_PATTERNS: readonly RegExp[] = [
   /reminder_sen[dt]/,
   /letter_(delete|restore)/,
   /account_delet/,
+  /delete_account/,
   /(phone_delete|take_delete|version_(remove|restore)|deletion_(start|restore))/,
 ];

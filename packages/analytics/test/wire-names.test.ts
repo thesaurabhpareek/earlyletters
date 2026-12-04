@@ -213,7 +213,12 @@ describe('the rename', () => {
     }));
     // A row added after the rename is not in the snapshot and is not this test's business; a row that went missing is.
     for (const legacy of Object.keys(before)) expect(now.has(legacy), `${legacy} is gone`).toBe(true);
-    for (const [legacy, snap] of Object.entries(before)) expect(JSON.parse(JSON.stringify(now.get(legacy))), legacy).toEqual(snap);
+    // The one value ruled out since the snapshot was taken: the `settings_delete_account` route (BL-2216, schema 27). It is
+    // dropped from each enum in the snapshot, so every other value, property and tier is still compared as it was.
+    const withoutRetiredRoute = (v: unknown): unknown =>
+      Array.isArray(v) ? v.filter((x) => x !== 'settings_delete_account').map(withoutRetiredRoute)
+        : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, withoutRetiredRoute(x)])) : v;
+    for (const [legacy, snap] of Object.entries(before)) expect(JSON.parse(JSON.stringify(now.get(legacy))), legacy).toEqual(withoutRetiredRoute(snap));
   });
 
   it('perf stays consented and the basics set stays screen_view, whatever has been renamed', () => {

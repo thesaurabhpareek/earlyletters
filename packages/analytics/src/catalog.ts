@@ -84,8 +84,9 @@ export const GLOBAL_PROPS = {
  * 24: wire-names step 2b, slice 10 (BL-2176, CR-212, CR-213): the first half of the `capture` area is renamed: `capture_started` to `capture:take_start`, `capture_discarded` to `capture:take_cancel`, `transcription_completed` to `capture:transcript_complete`, `letter_saved` to `capture:letter_save`. No property was added or widened, no tier changed (the basics set stays `screen_view`), and no build has sent any of them (analytics are off in every profile, CR-186).
  * 25: wire-names step 2b, slice 11 (BL-2176, CR-212, CR-213): the rest of the `capture` area is renamed, the last slice: `review_action` to `capture:review_update`, `machine_edit_reverted` to `capture:edit_restore`, `machine_edit_rejected` to `capture:edit_decline`, `child_switched` to `capture:child_update`. All 47 rows that own a name now hold it. No property was added or widened, no tier changed (the basics set stays `screen_view`), and no build has sent any of them (analytics are off in every profile, CR-186).
  * 26: two global properties the client adds to every event (ER-A15, BL-1250): `build_kind` (`store`, `testflight`, `preview`, `dev`) and `is_internal` (bool, true only on a tester's phone with the local switch on, never in a store build), so test and internal traffic can be filtered out. No event or event property changed, no tier changed, and no build has sent any event (analytics are off in every profile, CR-186, CR-194).
+ * 27: the `screen_view` route list loses `settings_delete_account` (BL-2216, CR-225, CPrivO-55): a screen view of the delete-account screen is a deletion-flow signal, so the route, its id and its enum value are removed, and the generated name `me:settings_delete_account_screen_view` goes with them. The router hook sends nothing for that screen (an unknown template is null). No other event, property or wire name changed, no tier changed, and no build has sent any event (analytics are off in every profile, CR-186).
  */
-export const SCHEMA_VERSION = 26;
+export const SCHEMA_VERSION = 27;
 
 /**
  * SHA-256 of `JSON.stringify(catalogShape())` per schema version. Versions 1
@@ -116,6 +117,7 @@ export const SCHEMA_FINGERPRINTS: Readonly<Record<number, string>> = Object.free
   24: '84ac0d4c4b22eb6f77bf09d474224535b2ab8bbb203cea90b548e44863ca6049',
   25: 'e2b2e4e17ba534fd0421c2de6f1ffbadab573cc686bc3210ccd50a56be208274',
   26: '2c808e0c4247502bd6482f75aabc7ce45791171d6232c406d916acdfc5ea058d',
+  27: '48b90e6d9ca7b2bc79c02c0bfe6cb9253b409e5e74303287aa0abd8113739f27',
 });
 
 // ---------------------------------------------------------------------------

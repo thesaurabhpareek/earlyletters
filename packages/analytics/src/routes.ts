@@ -43,7 +43,6 @@ export const ROUTE_MAP: Readonly<Record<string, RouteValue>> = {
   'settings/language': 'settings_language',
   'settings/plus': 'settings_plus',
   'settings/storage': 'settings_storage',
-  'settings/delete-account': 'settings_delete_account',
 };
 
 /** `['(tabs)', 'book']` to `'book'`; unknown templates to null (nothing is sent). */

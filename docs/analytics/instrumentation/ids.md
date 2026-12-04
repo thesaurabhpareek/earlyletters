@@ -4,7 +4,7 @@ Generated from `packages/analytics/src/ids.ts` by `npm run plan -w @scribe/analy
 
 Cap: at most 300 ids per kind. Kinds: screen, control, element, metric. Areas: onboarding, capture, book, family, keeping, me, plus, notifications, system.
 
-## screen (36)
+## screen (35)
 
 | Id | Area | IA-FINAL id | Shape | Route template | Sent today as | Note |
 |---|---|---|---|---|---|---|
@@ -36,7 +36,6 @@ Cap: at most 300 ids per kind. Kinds: screen, control, element, metric. Areas: o
 | `settings_language` | me | A-S10 | route | `settings/language` | `settings_language` | IA-FINAL section 7.4 names A-S10 and E-S08; A-S10 chosen |
 | `settings_plus` | plus | E-S11 | route | `settings/plus` | `settings_plus` | the Plan page |
 | `settings_storage` | keeping | C-S18 | route | `settings/storage` | `settings_storage` |  |
-| `settings_delete_account` | me | C-S20 | route | `settings/delete-account` | `settings_delete_account` |  |
 | `age_gate` | onboarding | E-S03 | state |  |  | rendered by the root layout; no route of its own |
 | `boot_error` | system | E-S01 | state |  |  | launch and boot failure; no route of its own |
 | `plus_confirmed` | plus | E-S12 | route | `plus/confirmed` |  |  |

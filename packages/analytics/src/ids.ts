@@ -95,7 +95,6 @@ export const ID_ROWS: readonly IdRow[] = [
   r('settings_language', 'me', 'A-S10', 'settings/language', 'settings_language', 'IA-FINAL section 7.4 names A-S10 and E-S08; A-S10 chosen'),
   r('settings_plus', 'plus', 'E-S11', 'settings/plus', 'settings_plus', 'the Plan page'),
   r('settings_storage', 'keeping', 'C-S18', 'settings/storage', 'settings_storage'),
-  r('settings_delete_account', 'me', 'C-S20', 'settings/delete-account', 'settings_delete_account'),
   // IA-FINAL extras (standard section 4).
   x('age_gate', 'onboarding', 'E-S03', 'state', 'rendered by the root layout; no route of its own'),
   x('boot_error', 'system', 'E-S01', 'state', 'launch and boot failure; no route of its own'),

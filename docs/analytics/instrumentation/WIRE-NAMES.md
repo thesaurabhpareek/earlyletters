@@ -39,7 +39,7 @@ Reading a row. "Ruled" means 2.9 names this event (a domain row, the seven examp
 | `plus:code_submit` | `offer_code_redeemed` | catalogue | plus | consented | ruled | `plus:code_submit` | 2.9 domain table: `plus.code.redeemed` |
 | `plus:restore_complete` | `restore_result` | catalogue | plus | consented | ruled | `plus:restore_complete` | 2.9 domain table: `plus.restore.completed` (the catalogue row also carries the failed outcome as a property) |
 | `system:sync_fail` | `sync_failed` | catalogue | errors | consented | ruled | `system:sync_fail` | 2.9 domain table: `system.sync.failed` (#1044); the first generated table missed this row |
-| `screen_view` | (pattern, keeps its key) | both | app | basics | pattern | `<area>:<id>_screen_view` (36 today) | 2.9 Basics: `<area>:<screen_id>_screen_view` |
+| `screen_view` | (pattern, keeps its key) | both | app | basics | pattern | `<area>:<id>_screen_view` (35 today) | 2.9 Basics: `<area>:<screen_id>_screen_view` |
 | `system:app_open` | `app_opened` | both | app | consented | ruled | `system:app_open` | 2.9 domain table: `system.app.opened` |
 | `system:analytics_consent_accept` | `analytics_opted_in` | both | consent | consented | ruled | `system:analytics_consent_accept` | 2.9 domain table: `system.consent.granted` ("duplicates `analytics_opted_in`, so one event") |
 | `onboarding:sign_in_complete` | `auth_succeeded` | both | entry | consented | ruled | `onboarding:sign_in_complete` | 2.9 domain table: `onboarding.sign_in.completed` |
@@ -68,7 +68,7 @@ Reading a row. "Ruled" means 2.9 names this event (a domain row, the seven examp
 
 ### `screen_view`
 
-36 names, one per registered `screen` id (area from `ids.ts`):
+35 names, one per registered `screen` id (area from `ids.ts`):
 
 - `capture:home_screen_view`
 - `book:book_screen_view`
@@ -98,7 +98,6 @@ Reading a row. "Ruled" means 2.9 names this event (a domain row, the seven examp
 - `me:settings_language_screen_view`
 - `plus:settings_plus_screen_view`
 - `keeping:settings_storage_screen_view`
-- `me:settings_delete_account_screen_view`
 - `onboarding:age_gate_screen_view`
 - `system:boot_error_screen_view`
 - `plus:plus_confirmed_screen_view`
