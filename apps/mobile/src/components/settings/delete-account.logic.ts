@@ -8,6 +8,7 @@
  * servers (letters and books); the proposed line that named a recording backup is gone from packages/content.
  */
 import { accountDeletionCopy as c } from '@scribe/content';
+import type { CancelFailure } from '@/lib/account-deletion/api';
 import { confirmationMatches, expectedDeletionDate, localDay } from '@/lib/account-deletion/logic';
 
 export const HELD = {
@@ -58,17 +59,47 @@ export function scheduledDay(status: { scheduledFor: string }): string {
   return localDay(status.scheduledFor);
 }
 
-/** The failure line. Each one says that nothing has changed (S64). */
-export function failureLine(error: 'offline' | 'failed' | null): string | null {
+/** The failure line for a Delete account request. Each one says that nothing has changed (S64). */
+export function failureLine(error: CancelFailure | null): string | null {
   if (error === null) return null;
   return error === 'offline' ? c.errors.offline : c.errors.failed;
+}
+
+/**
+ * The line for a Cancel deletion press that did not go through: here and on the deletion screen, for the same press.
+ *  - Offline or failed (BL-491 point 5, CDesO-46): not `failureLine`, because cancelDeletion gives up on a lost answer
+ *    without reading the status again, so the phone does not know whether the server cancelled, and "nothing has
+ *    changed" would read as if the person were safe while the request may still be open. Offline also covers a
+ *    connection lost mid-call.
+ *  - `limited`, the daily limit (SCRAT, CDesO-58): the outcome is known and pressing again does not help yet.
+ *  - `auth`, still refused after one refresh of the session (CDesO-59): nothing ran on the server, so "nothing has
+ *    changed" is true, with the date drawn above it. Unless an earlier press in this session ended with its outcome
+ *    unknown and nothing has settled it since (`outcomeUnknown`, the hook's mark, CDesO-64): that press may have
+ *    cancelled, so the line says the outcome is not known yet, as for offline or failed.
+ *  - Signed out (`signedIn` false, the refresh removed the session): no line. The page's signed-out view, beside its
+ *    Sign in button, is the one place the sign-in words show (CDesO-59).
+ */
+export function cancelFailureLine(error: CancelFailure | null, signedIn: boolean, outcomeUnknown: boolean): string | null {
+  if (error === null || !signedIn) return null;
+  if (error === 'limited') return c.errors.cancelLimited;
+  if (error === 'auth') return outcomeUnknown ? c.errors.cancelFailed : c.errors.failed;
+  return c.errors.cancelFailed;
+}
+
+/**
+ * Whether a failure on the scheduled page is a Cancel deletion's: only when Cancel deletion was pressed (`pressedIn`, the
+ * hook's `session` at that press) in the session the page is in now. A press made before a sign-out and sign-in is not
+ * this session's, so a read that fails afterwards keeps the page's own line (review follow-up on #2166).
+ */
+export function cancelPressedThisSession(pressedIn: number | null, session: number): boolean {
+  return pressedIn !== null && pressedIn === session;
 }
 
 /**
  * The line when the page could not load (its status or its book lines). Nothing was tried, so "nothing has changed"
  * would be an odd thing to say there (BL-492 point 4); offline keeps its own line, which is true in both places.
  */
-export function loadFailureLine(error: 'offline' | 'failed' | null): string {
+export function loadFailureLine(error: CancelFailure | null): string {
   return error === 'offline' ? c.errors.offline : c.errors.loadFailed;
 }
 
@@ -80,4 +111,12 @@ export function afterCancel(canGoBack: boolean): 'back' | 'settings' {
 /** "Delete account" is enabled only when the word is typed and no request is on its way. */
 export function canDelete(typed: string, busy: boolean): boolean {
   return confirmationMatches(typed) && !busy;
+}
+
+/**
+ * Step 1's line about this phone (CPrivO-56): "until you erase them" only where the shelf shows Erase now (pass
+ * `shelfActions(...).eraseNow`); a sync build without `EXPO_PUBLIC_SERVER_ERASE=on` gets the ruling's fallback.
+ */
+export function phoneLine(eraseNowShown: boolean): string {
+  return eraseNowShown ? c.what.onThisPhone : c.what.onThisPhoneNoErase;
 }

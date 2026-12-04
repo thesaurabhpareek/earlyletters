@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://earlyletters.com/export-format/v1.schema.json",
   "title": "Early Letters export, format 1",
-  "description": "Schema for data/entries.json, data/children.json, data/account.json, data/other-versions.json and data/waiting.json (each when present) and manifest.json in an export.",
+  "description": "Schema for data/entries.json, data/children.json, data/account.json, data/other-versions.json, data/waiting.json and data/not_in_the_book.json (each when present) and manifest.json in an export.",
   "$defs": {
     "audio": {
       "type": "object",
@@ -331,6 +331,126 @@
         }
       }
     },
+    "notInTheBookFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "format",
+        "recordings"
+      ],
+      "properties": {
+        "schema_version": {
+          "type": "string",
+          "pattern": "^1\\.\\d+\\.\\d+$"
+        },
+        "format": {
+          "const": "early-letters-export"
+        },
+        "recordings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "file_name",
+              "path",
+              "bytes",
+              "sha256",
+              "found_at"
+            ],
+            "properties": {
+              "file_name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "path": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^not-in-the-book/[^/.\\\\\\u0000-\\u001f\\u007f][^/\\\\\\u0000-\\u001f\\u007f]*$"
+              },
+              "bytes": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "sha256": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "found_at": {
+                "type": "string",
+                "minLength": 10
+              }
+            }
+          }
+        }
+      }
+    },
+    "photo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "file",
+        "bytes",
+        "sha256",
+        "width",
+        "height",
+        "text",
+        "place"
+      ],
+      "properties": {
+        "file": {
+          "type": "string",
+          "pattern": "^photos/[^/.][^/]*/[0-9A-Za-z-]{1,64}\\.jpg$"
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "width": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        },
+        "height": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        },
+        "text": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "place": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
     "edit": {
       "type": "object",
       "additionalProperties": false,
@@ -468,7 +588,14 @@
           "pattern": "^letters/"
         },
         "photo": {
-          "type": "null"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/photo"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "audio": {
           "anyOf": [
@@ -1299,6 +1426,9 @@
     },
     {
       "$ref": "#/$defs/waitingFile"
+    },
+    {
+      "$ref": "#/$defs/notInTheBookFile"
     },
     {
       "$ref": "#/$defs/manifest"

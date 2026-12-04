@@ -27,9 +27,15 @@ import { currentAuthUserId } from '../auth/auth-store';
 import { dateLocale } from '../dates';
 import { hasPlus } from '../billing';
 import { getSupabaseOrNull } from '../supabase/client';
-import { currentUserId, dictionaryFor, getSetting, listChildren, listConflicts, listEntriesForChild, listHiddenChildren, listWaitingForExport, getDraftReview, myRoleIn, listClosedBooks, listDeletedEntriesForChild, listLeftBooks, listLeftBookEntries, type Entry } from '../store';
-import { paperFor, phoneConsent, waitingChangedWords, type ExportSnapshot, type SnapshotChild, type SnapshotEntry } from './build.logic';
-import { noConsentHistory, noProfile, postgrestReader, readServerRecords, type PostgrestLike, type ServerRecordsReader } from './server-records.logic';
+import { entryMediaStore } from '../photos/entry-media';
+import { storedPhotoFile } from '../photos/files';
+import { listRecordingFiles } from '../capture/recordings';
+import { fileNameOf } from '../capture/sweep.logic';
+import { bookVisibleNow, listOrphanAudio, currentUserId, localSqlDb, dictionaryFor, getSetting, listChildren, listConflicts, listEntriesForChild, listHiddenChildren, listWaitingForExport, getDraftReview, myRoleIn, listClosedBooks, listDeletedEntriesForChild, listLeftBooks, listLeftBookEntries, type Entry, type OrphanAudio } from '../store';
+import { paperFor, phoneConsent, waitingChangedWords, type ExportSnapshot, type SnapshotChild, type SnapshotEntry, type SnapshotOrphan, type SnapshotPhoto } from './build.logic';
+import { noConsentHistory, noProfile, postgrestReader, type PostgrestLike, type ServerRecordsReader } from './server-records.logic';
+import { copyStoreFor, readServerRecordsWithCopy } from './consent-copy.logic';
+import { deviceConsentCopy } from './consent-copy';
 import type { ExportDictionaryTerm } from './schema';
 import { estimateExportBytes, ExportCancelledError, ExportTooLargeError, MAX_EXPORT_BYTES, packExport, type ByteSink, type ExportPhase } from './pack';
 import { EXPORT_FORMAT } from './schema';
@@ -44,6 +50,21 @@ export class ExportLowSpaceError extends Error {
     super('export_low_space');
     this.name = 'ExportLowSpaceError';
   }
+}
+
+// How a full disk reads when a write fails: POSIX ENOSPC or EDQUOT (Android, and iOS below Foundation), Foundation's
+// NSFileWriteOutOfSpaceError (code 640 in NSCocoaErrorDomain), and the words both platforms put in the message. On iOS
+// expo-modules-core passes only the localized description ("...because there isn't enough space."), no domain or code.
+const OUT_OF_SPACE = /\bENOSPC\b|\bEDQUOT\b|no space left|out of space|(not|isn.t) enough (free )?space|NSFileWriteOutOfSpaceError|NSCocoaErrorDomain\D{0,20}640\b/i;
+
+/**
+ * True only when an error says the disk is full (BL-388): the "needs more free space" line then shows. Any other
+ * failure, a write error that names no cause included, keeps the general line, which names no cause.
+ */
+export function isOutOfSpace(e: unknown): boolean {
+  if (!e || typeof e !== 'object') return false;
+  const { code, message } = e as { code?: unknown; message?: unknown };
+  return code === 'ENOSPC' || (typeof message === 'string' && OUT_OF_SPACE.test(message));
 }
 
 export { ExportCheckFailedError };
@@ -63,6 +84,8 @@ export interface ExportResult {
   books: number;
   /** Recordings that changed since capture (DATA-REQ-051); included as they are and marked. */
   mismatched: number;
+  /** Pictures left out at the last guard (NS-01-R6): not the stored copy, or carrying metadata. Their letters are in. */
+  photosHeldBack: number;
 }
 
 const PACK_SHARE = 0.85; // of the progress bar; checking takes the rest
@@ -100,6 +123,65 @@ function consentOnThisPhone(): ExportSnapshot['consent'] {
   return phoneConsent(getSetting(AGE_GATE_PASSED) === '1', getSetting(ANALYTICS_KEYS.consent));
 }
 
+/**
+ * The kept pictures on this phone by letter (1.7.0, ADR 0028 D2), read whatever the photos switch says: exporting is a
+ * data right (NS-01-R19). A letter in Recently deleted carries none (NS-01-R14). If the table or the folder cannot be
+ * read, the letters go out with `photo: null` rather than the export failing.
+ */
+function photosByLetter(): Map<string, SnapshotPhoto> {
+  const out = new Map<string, SnapshotPhoto>();
+  let rows;
+  try {
+    rows = entryMediaStore(localSqlDb()).all();
+  } catch {
+    return out;
+  }
+  for (const p of rows) {
+    if (p.deletedAt) continue;
+    let file;
+    try {
+      file = storedPhotoFile(p.mediaId);
+    } catch {
+      file = null; // the photos folder cannot be placed on this phone: nothing is read from anywhere else
+    }
+    if (!file) continue;
+    const state = fileState(file.uri);
+    out.set(p.entryId, { mediaId: p.mediaId, uri: file.uri, onPhone: state.exists, bytes: p.bytes, sha256: p.sha256, width: p.width, height: p.height, text: p.text, place: p.place });
+  }
+  return out;
+}
+
+/**
+ * Recordings in no letter or draft (1.8.0, BL-388): the sweep's list, each name found in the sweep's own listing of
+ * the recording folders (capture/recordings.ts `listRecordingFiles`), the recorder's folder last so it wins a
+ * same-name clash as it does for the sweep. A uri is only ever one that listing gave, and only for the row whose
+ * `fileName` is its last segment. Rows are keyed by `fileName` (the `orphan_audio` primary key), so a name is listed
+ * once and build.logic.ts and pack.ts may key by it too. Such a recording has no author, so it goes in only when this
+ * phone's book may be shown to whoever is using it (store `bookVisibleNow`, auth/account-scope.logic.ts): signed
+ * out, signed in as the account that owns this phone's letters, or on a phone no account owns. A folder that cannot
+ * be listed leaves every row with no file, and a list that cannot be read leaves them out, rather than failing.
+ */
+function orphanRecordings(): SnapshotOrphan[] {
+  let rows: OrphanAudio[];
+  try {
+    if (!bookVisibleNow()) return [];
+    rows = listOrphanAudio();
+  } catch {
+    return [];
+  }
+  const byName = new Map<string, string>();
+  try {
+    for (const f of listRecordingFiles()) byName.set(fileNameOf(f.uri), f.uri);
+  } catch {
+    byName.clear(); // half a listing could name the wrong folder's file: none
+  }
+  return rows.map((o) => {
+    const at = byName.get(o.fileName);
+    const uri = at !== undefined && fileNameOf(at) === o.fileName ? at : null;
+    return { fileName: o.fileName, bytes: o.bytes, foundAt: o.foundAt, uri, onPhone: uri !== null };
+  });
+}
+
 /** Everything on this phone that goes into an export: every book (hidden ones too), every letter not deleted; more while a deletion request is open. */
 export function exportSnapshot(now = new Date()): ExportSnapshot {
   const me = currentUserId();
@@ -112,10 +194,11 @@ export function exportSnapshot(now = new Date()): ExportSnapshot {
     requestOpen,
   );
   const children: SnapshotChild[] = scope.map((b) => ({ ...b.book, hidden: b.hidden, role: myRoleIn(b.book.id) }));
+  const pictures = photosByLetter();
   const entries: SnapshotEntry[] = scope.flatMap((b) =>
     b.letters.map((e) => {
       const state = e.captureMode !== 'typed' ? fileState(e.audioUri) : { exists: false, size: null };
-      return { ...e, childId: e.childId ?? b.book.id, own: own(e), audioOnPhone: state.exists, audioSizeOnPhone: state.size };
+      return { ...e, childId: e.childId ?? b.book.id, own: own(e), audioOnPhone: state.exists, audioSizeOnPhone: state.size, photo: pictures.get(e.id) ?? null };
     }),
   );
   // Letters that are waiting (PL-2, 1.6.0): held at Keep, not read back, typed and not kept. Every plan state.
@@ -136,6 +219,7 @@ export function exportSnapshot(now = new Date()): ExportSnapshot {
     children,
     entries,
     waiting,
+    orphans: orphanRecordings(),
     // Conflict copies are the author's own words: kept on this phone until they pick, and in every export (F16-REQ-023).
     otherVersions: listConflicts().map((c) => ({
       entryId: c.entryId, finalText: c.words.final_text, editLevel: c.words.edit_level, machineEdits: c.words.machine_edits, keptAt: c.at,
@@ -169,16 +253,23 @@ function supabaseReader(): ServerRecordsReader | null {
   return sb ? postgrestReader(sb as unknown as PostgrestLike) : null;
 }
 
-/** Adds the server's consent record and the person's profile to a snapshot (never throws; Stop ends the read at once; see server-records.logic.ts). */
+/**
+ * Adds the server's consent record and the person's profile to a snapshot (never throws; Stop ends the read at once;
+ * see server-records.logic.ts). When the server cannot be read, the phone's copy of the last full consent read (BL-528,
+ * consent-copy.logic.ts), which is neither read nor written while this phone holds a note that a deletion request is
+ * open (copyStoreFor, which reads the note again at each read and write). On the phone that made the request, the
+ * request also deleted it.
+ */
 export async function withServerRecords(snapshot: ExportSnapshot, signal?: { aborted: boolean }): Promise<ExportSnapshot> {
-  const server = await readServerRecords({
-    authUserId: currentAuthUserId(),
+  const authUserId = currentAuthUserId();
+  const server = await readServerRecordsWithCopy({
+    authUserId,
     ownerId: currentUserId(),
     reader: supabaseReader(),
     timeoutMs: ENDPOINT_CLASSES.read_rpc.timeoutMs,
     now: () => new Date(),
     cancelled: () => signal?.aborted === true,
-  });
+  }, copyStoreFor(() => readOpenRequest({ get: getSetting }), authUserId, Date.now, deviceConsentCopy));
   return { ...snapshot, consentHistory: server.consent, profile: server.profile };
 }
 
@@ -269,8 +360,9 @@ async function renderPdf(html: string, locale: string): Promise<Uint8Array> {
 /**
  * Makes the export and checks it. Resolves with the ZIP in the app cache;
  * pass it to `shareExport`. Throws ExportCancelledError, ExportTooLargeError,
- * ExportLowSpaceError or ExportCheckFailedError; the partial file is always
- * removed first.
+ * ExportLowSpaceError (too little free space before packing, or a write that
+ * failed because the disk is full) or ExportCheckFailedError; the partial file
+ * is always removed first.
  */
 export async function runExport(opts: { onProgress?: (p: ExportProgress) => void; signal?: { aborted: boolean } } = {}): Promise<ExportResult> {
   cleanupExports();
@@ -285,13 +377,13 @@ export async function runExport(opts: { onProgress?: (p: ExportProgress) => void
   }
 
   const dir = exportsDir();
-  dir.create({ intermediates: true, idempotent: true });
   const fileName = `${EXPORT_FORMAT}-${snapshot.generatedAt.slice(0, 10)}.zip`;
   const file = new File(dir, fileName);
-  file.create({ overwrite: true });
 
   let sink: (ByteSink & { close(): void }) | null = null;
   try {
+    dir.create({ intermediates: true, idempotent: true });
+    file.create({ overwrite: true });
     sink = fileSink(file);
     const packed = await packExport(snapshot, {
       readFile: (uri) => new File(uri).bytes(),
@@ -330,6 +422,7 @@ export async function runExport(opts: { onProgress?: (p: ExportProgress) => void
       recordings: packed.manifest.counts.audio,
       books: packed.manifest.counts.books,
       mismatched: packed.mismatched.length,
+      photosHeldBack: packed.photosHeldBack.length,
     };
   } catch (e) {
     try {
@@ -338,7 +431,8 @@ export async function runExport(opts: { onProgress?: (p: ExportProgress) => void
       // already closed
     }
     deleteQuietly(file);
-    throw e;
+    // A full disk partway through says so, like the check before packing (BL-388); every other error is passed on as it was.
+    throw isOutOfSpace(e) ? new ExportLowSpaceError() : e;
   }
 }
 
