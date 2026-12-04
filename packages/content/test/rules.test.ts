@@ -704,10 +704,12 @@ describe('brand name and v1.0 claims', () => {
     for (const k of REGISTERED_UNTIL_COUNSEL) expect(IN_APP.find((l) => l.path === k)?.text ?? '', k).toMatch(TRIAL_LENGTH);
     // The dead line PL-8 retires stays gone.
     expect((features.billing.keepGate as Record<string, unknown>).plusIsOn).toBeUndefined();
-    // F5: one setup line, word for word, at setup and on Plan.
+    // F5: the Plan line word for word (the Welcome's shorter line is checked just below).
     const m = features.billing.membership;
     expect(m.line).toBe('Your first two letters are free. After that, Plus keeps the book growing. Reading, listening and your copy stay free.');
-    expect(en.onboarding.welcome.freeLine).toBe(m.line);
+    // BL-1469: the Welcome keeps the free and stays-free sentences and drops the Plus one (NS-44-R1).
+    expect(en.onboarding.welcome.freeLine).toBe('Your first two letters are free. Reading, listening and your copy stay free.');
+    expect(en.onboarding.welcome.freeLine).not.toMatch(/\bPlus\b/);
     expect(features.billing.keepGate.secondFreeNote).toBe('That was your second free letter. Whenever you are ready, Plus keeps the book growing.');
     // No count, countdown, price or trial wording in any F5 line (CDesO-6: Free, Plus, Plus, shared).
     const f5 = [...leaves(m, 'membership'), { path: 'keepGate.secondFreeNote', text: features.billing.keepGate.secondFreeNote }];

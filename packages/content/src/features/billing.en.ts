@@ -72,7 +72,7 @@ export const billingCopy = {
    * Founder decision F5 (1 Nov 2026), "Plus, gently" (proposals/v1-experience/plus.md sections 3 and 5; PL-3, PL-4,
    * PL-5). New keys, not the registered `plan.*` group: counsel reads them with the rest (CLO-6). Store build only;
    * an alpha build shows `alpha.note` instead and none of these.
-   * - `line`: the setup line, said again on Plan while Plus is off (the same words as en.onboarding.welcome.freeLine).
+   * - `line`: the setup line, said again on Plan while Plus is off (the F5 line with the Plus sentence; the Welcome says the shorter en.onboarding.welcome.freeLine, BL-1469).
    * - `status`: the Settings Plan row's value. No count and no countdown; dates live on Plan only.
    * - `includesTitle`: Plan's section that lists `store.features` before Apple's sheet (App Review 3.1.2(c)).
    * - `ended`: Plan after Plus has lapsed. {date} is the day it ended, as StoreKit reports it. No sales sentence.
