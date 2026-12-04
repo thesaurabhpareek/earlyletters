@@ -1764,3 +1764,57 @@ Way back: revert the commit.
 - Door: two-way.
 - Way back: revert the PR.
 - Revisit when: a web build ships to users. Karma
+
+### CR-262 BL-954: PR #2317's size exception is accepted at `9cc2065b`; the Review and promise-sample Undo meets "every undo", and BL-954 stays partly done (4 Dec 2026, Karma via the backlog thread session)
+- Verdict: RULED. Founder-only: no. Signed: Karma.
+- Question: PR #2317 ("every undo waits for VoiceOver and expires with its button", BL-954) is past CODE-R02's size limit. Do I accept the size, and how do I settle the two calls Review A left to me: whether the Review and promise-sample "Put back. Undo" controls (MA-34) meet "every undo", and whether BL-954 is done on merge?
+- Tier and type: T1; clear.
+- Options considered: accept the size exception at this sha (chosen); split the PR, with the helper move in one PR and its first callers in another; split it three ways, the helper move, the Book and toast callers, and the quiet-day caller.
+- Ruling: I accept the size exception at `9cc2065bc05ea5645fe06350d08a08c92647ff15`, as I did in CR-216, and the PR carries the `size:accepted` label. The Review and promise-sample "Put back. Undo" controls (MA-34) count as meeting "every undo": they have no window, so they can't go dead. BL-954 stays partly done on merge. The remainder is the letter page's "Letter deleted." Undo in `apps/mobile/src/app/letter/[id].tsx` lines 459 to 469. Its toast outlives the letter page, so the screen it lands on has to own `leave()`; that becomes its own row, and BL-1655 stays open for that file. The ruling comment is issue comment 7412047018 on PR #2317.
+- Why: 616 changed lines over 10 files, past CODE-R02's 400. About 276 added lines are the two new tests and 68 are `lib/photos/undo-window.ts` moved verbatim to `lib/undo-window.ts`, so the hand-written source is about 150 lines. Splitting it would put the helper move and its first callers in different PRs and test neither properly. Review A is right that #2267 doesn't touch the letter page's lines; the real blocker there is that the toast outlives the page.
+- Follow-up: rows I file in the next backlog batch: the letter page's Undo (above); pin NOT_YET's keys exactly (Review A note 4); the timed path gaps before any toast gets seconds (note 8: start on materialise, pause in background per A CG-3, 8 s fallback per MA-44); the quiet-day Undo after a refused restore (note 7); C MOTION section 3's 0.3 s vector should read 10.3 s (design-systems); stale undo-toast references in F09, F17 and tdd/09.
+- Door: two-way.
+- Way back: withdraw the exception and remove the `size:accepted` label; the PR is then split before it merges.
+- Revisit when: the letter page's Undo row lands, so BL-954 can close. Karma
+
+### CR-263 CR-245 stays with #2244; #2240's copy is a closed diagnostic (27 Nov 2026, recorded 4 Dec 2026, Karma via Karma's session)
+- Question: open PRs #2244 and #2240 both added CR-245. Which keeps it?
+- Tier and type: T1; clear.
+- Options considered: #2244 keeps it (chosen); #2240 keeps it and #2244 renumbers; both renumber.
+- Ruling: #2244 keeps CR-245. It merged at 19:23 UTC as `f9999958` after Reviews A and B at `b822eaef`; #2240, a "do not merge" diagnostic that carried the entry only by merging #2244's commit `a320608a`, closed unmerged at 19:23 UTC. Nothing is renumbered; the next CR id is CR-246 (CR-242 to 244 are claimed by open #2169).
+- Why: the ruling belongs with the fix it decides, and only #2244 merged. `scripts/agents/id-collisions.mjs` does not read CR ids above 99, so the collision was not flagged; that fix needs its own BL row.
+- Door: two-way. Way back: none needed.
+- Revisit when: the collision script learns CR ids above 99. Karma
+
+### CR-264 BL-873: PR #2061's `typedDayLines` lands unread; a follow-up row switches `typedDayCopy` to it (4 Dec 2026, Karma via the backlog thread session)
+- Verdict: RULED. Founder-only: no. Signed: Karma.
+- Question: PR #2061 adds the four typed-day reminder pairs as a new key, `reminderCopy.neutral.typedDayLines`, and leaves develop's single pair `reminderCopy.neutral.typedDay` in place for the planner. CDesO-53 approved the four pairs as `typedDay` and said the single pair goes. Review A at `f13c4c71` (finding 1) asked me to pick: keep `typedDayLines` as an interim key and amend CDesO-53's sequencing, or do what CDesO-53 says.
+- Tier and type: T1; clear.
+- Options considered: (a) `typedDayLines` lands now as unread content, and one later mobile change switches `typedDayCopy` to it, adds the new pairs to the `payload.ts` allowlist and removes the old `typedDay` pair; (b) make `typedDay` the array as CDesO-53 says, and move `planner.ts`, `scheduler.ts`, `payload.ts` and their tests with it, in #2061 or in a row that lands first; (c) hold #2061 and land the content keys and the mobile switch together in one PR. I chose (a).
+- Ruling: option (a), as I ruled in PR #2061 comment 7411824911. The key lands unread, with nothing in the app reading it. One follow-up mobile change, its own row in the next backlog sync and owned by the reminders stream, switches `typedDayCopy` to it, adds the new pairs to `publicTitles` and `publicBodies` in `apps/mobile/src/lib/reminders/payload.ts` and removes the old `typedDay` pair. This amends CDesO-53's sequencing only, not its words.
+- Why: content that lands unread changes nothing a parent sees, so it's a two-way door, and it unblocks the mobile switch instead of holding both. Both counted reviews at `29f9e321` checked that nothing reads `typedDayLines` (`git grep` finds only the content file, its test and the two content-map files), that the old pair is untouched, and that typed-day reminders are off in every build (`EXPO_PUBLIC_TYPED_DAYS` is in no `apps/mobile/eas.json` profile). While the new pairs are outside the `payload.ts` allowlist, `lockScreenSafe` would replace them with the neutral fallback anyway, so they can't reach a lock screen by accident. Option (b) puts a mobile code change into a content PR, or holds approved words until the mobile change is ready.
+- Door: two-way.
+- Way back: revert #2061's commit; nothing reads the key.
+- Revisit when: the follow-up row lands, or typed-day reminders turn on in any build before it does. Karma
+
+### CR-265 BL-1945: PR #2297 leaves the Send refusal unmapped until #2278 merges; a follow-up row maps it then (4 Dec 2026, Karma via the backlog thread session)
+- Verdict: RULED. Founder-only: no. Signed: Karma.
+- Question: PR #2297 makes the sign-up hook's real refusal (status `403`, message `signup_unavailable_region`) reach the refused-region screen for Apple and Google and on the email code and link screens. Send (the `send` context) stays the ordinary unknown error. Is that enough for now, or does Send get mapped in #2297?
+- Tier and type: T1 (the order of work inside an auth row); clear.
+- Options considered: map the refusal at Send inside #2297; leave Send unmapped until #2278 merges and then map it in a follow-up row (chosen); hold #2297 until #2278 merges.
+- Ruling: Send stays unmapped in #2297, as its body says. After #2278 merges, a follow-up row makes the send handler hold a `send` refusal in memory for that attempt, show the same wait screen as a success, and return `region_refused` at the code step (alignment doc section 8, test 1, second half). That row calls `isSignupRegionRefusal(e)` directly, or moves the mapper and the three Send assertions together. BL-1945 stays open for email until it lands.
+- Why: E62 says Send looks the same for a new and a known address, so showing the refusal at Send breaks NS-41-R2. Holding it at Send and showing it at the code step needs the send handler in `session-provider.tsx`, which #2278 holds. Email sends with `shouldCreateUser: true` (`email.ts`), so the hook most likely answers at Send (the alignment doc marks the moment UNVERIFIED); until the follow-up, a refused new address sees today's ordinary error at Send, which is develop's behaviour, not a regression. Holding #2297 would keep Apple and Google on the wrong line for no gain.
+- Door: two-way.
+- Way back: none needed; Send is unchanged from develop.
+- Revisit when: #2278 merges, or the GEO-1 local-stack run shows the hook answers somewhere other than Send. Karma
+
+### CR-266 Seventeen backlog rows set ready to track and finish the work in product scope (4 Dec 2026, Karma via the backlog thread session)
+- Verdict: RULED (D-168). Founder-only: no. Signed: Karma.
+- Question: sixteen rows sit at proposed and BL-587 is deferred. Do I set them ready now?
+- Tier and type: T1; clear.
+- Options considered: set them ready now (chosen); leave them proposed until each gets its own read; set ready only the rows ranked T0 and T1 in RANK.md and leave the rest proposed.
+- Ruling: set ready: BL-1162, BL-1161, BL-1944, BL-1616, BL-1032, BL-1490, BL-1503, BL-1922, BL-1189, BL-1190, BL-1191, BL-1152, BL-1199, BL-1502, BL-1508 and BL-1195. BL-587 is set ready for the plan document only, which lifts CR-47's deferral for that document and nothing else. Moving or deleting alpha data is not ruled here: deleting user data is a one-way door (CTO skill section 3, CR-176), so the plan comes back for its own ruling with a written way back and the CISO and CDO challenge, and any hosted step goes to the founder as a physical act in FOUNDER_QUEUE.md. The BACKLOG status lines change in a separate backlog PR, not this one.
+- Why: the founder's words on 4 Dec 2026 at 11:19 UTC: "Track every single pending work diligently and focus on getting everything in product scope done and merged." Under D-168 Karma and the exec team decide, so I set these ready to track them and get them done. BL-587's plan document can be written now; the act it plans needs its own one-way-door ruling, for the reason above.
+- Door: two-way.
+- Way back: set any row back to proposed in the backlog PR.
+- Revisit when: a row turns out to need a decision it does not have yet. Karma
