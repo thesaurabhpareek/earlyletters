@@ -20,9 +20,10 @@ const lengthWith = async (value: string | undefined) => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe('[CR-189] email code length', () => {
-  it('preview and production profiles set EXPO_PUBLIC_EMAIL_OTP_LENGTH to 8', () => {
+  it('the store profiles (preview, production, testflight) set EXPO_PUBLIC_EMAIL_OTP_LENGTH to 8', () => {
     expect(eas.build.preview?.env?.EXPO_PUBLIC_EMAIL_OTP_LENGTH).toBe('8');
     expect(eas.build.production?.env?.EXPO_PUBLIC_EMAIL_OTP_LENGTH).toBe('8');
+    expect(eas.build.testflight?.env?.EXPO_PUBLIC_EMAIL_OTP_LENGTH).toBe('8');
   });
 
   it('the target is 8 when unset, follows 6 to 10, and falls back to 8 on anything else; the floor stays 6', async () => {

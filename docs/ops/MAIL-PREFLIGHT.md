@@ -113,7 +113,7 @@ Record: a screenshot of the Rate Limits page showing the emails-per-hour number,
 
 Supabase > Authentication > Sign In / Providers > Email (AUTH_SETUP 4.4, Repo):
 - Email OTP expiration: `900` seconds. Every template says "15 minutes"; a different value makes the email lie.
-- Email OTP length: `6`, and it must equal `EXPO_PUBLIC_EMAIL_OTP_LENGTH` in the EAS environment of the build that talks to this project (default 8 in the app since CR-189; `eas.json` sets it for preview and production). The app accepts a code of 6 digits up to that length, so a project still on 6 works with an 8 build; the dashboard flip to 8 is a founder step the same day (CR-189 condition 2).
+- Email OTP length: `6`, and it must equal `EXPO_PUBLIC_EMAIL_OTP_LENGTH` in the EAS environment of the build that talks to this project (default 8 in the app since CR-189; `eas.json` sets it in the preview, production and testflight profiles). The app accepts a code of 6 digits up to that length, so a project still on 6 works with an 8 build; the dashboard flip to 8 is a founder step the same day (CR-189 condition 2).
 - Confirm email: on; the redirect URL list has exactly the one entry in AUTH_SETUP 5.1.
 - Reviewer path: the code lives 15 minutes, and a reviewer in another time zone cannot wait on the founder (NX-31 section 6; G4). That is NX-05's decision, not this page's.
 
