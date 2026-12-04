@@ -1158,7 +1158,13 @@ describe('[EXPERIENCE_PASS_2026-10 P0] rules on every string the pass touched', 
 
   it('never says or implies that letters stay on the phone, that there are no accounts, or no sharing (option B, D-100)', () => {
     // Exec ruling 23 Nov 2026 (3b): Erase now says where the letter is erased from, "from this phone", true of an erase.
-    expect(TOUCHED.filter((l) => l.path !== 'en.settings.delete.eraseNowBody' && ON_DEVICE_ONLY.test(l.text)).map((l) => `${l.path}: ${l.text}`)).toEqual([]);
+    // CDesO-67 (BL-2287): the signed-in erase-anyway confirm says the same of what is only here.
+    const ERASED_FROM = new Set([
+      'en.settings.delete.eraseNowBody',
+      'en.settings.erase.onlyHereConfirmBody',
+      'en.settings.erase.onlyHereConfirmBodyPictures',
+    ]);
+    expect(TOUCHED.filter((l) => !ERASED_FROM.has(l.path) && ON_DEVICE_ONLY.test(l.text)).map((l) => `${l.path}: ${l.text}`)).toEqual([]);
   });
 });
 

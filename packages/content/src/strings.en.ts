@@ -1039,6 +1039,32 @@ export const en = {
       failed: "Erasing did not finish. Try again now. If you wait, the app finishes it the next time it opens, and that erases anything you add before then.",
       // A phone that has signed in (F17-REQ-026 is not built here): the row is hidden, this guards a deep link.
       signedIn: "This phone is signed in. Delete your account from Settings instead.",
+      // The signed-in Erase (F17-REQ-026, F17 6.2 F step 2, F17-U38; BL-2287). Words: CDesO-67, for the erase-anyway
+      // path CPO-106 rules (docs/agents/exec/RULINGS.md). The signed-in screen shows `heading`, `backups`,
+      // `speechStays`, `plusStays`, `exportFirst`, `exportButton`, `busy` and `doneA11y` from above, and never `body`,
+      // `onThisPhone` or `freeLetters`, which are false on a signed-in phone. The three `...Pictures` lines are the same
+      // lines with pictures named, shown only in a build where pictures are on; the server holds no recording and no
+      // picture (ADR 0028), so neither comes back.
+      signedInIntro: "You can delete your account, or erase this phone only and keep your account. If you keep it, your letters come back when you sign in again.",
+      // The second choice's button (F17 6.2 F step 2's words).
+      thisPhoneOnly: "Erase this phone only",
+      signedInBody: "This removes every book, letter and recording from this iPhone, and your settings. Letters in your account stay there. Recordings aren't saved to your account, so they don't come back.",
+      signedInBodyPictures: "This removes every book, letter, recording and picture from this iPhone, and your settings. Letters in your account stay there. Recordings and pictures aren't saved to your account, so they don't come back.",
+      // Store build only, as `freeLetters` is.
+      signedInLedgerLine: "Your free letters don't start again, because the letters in your account still count.",
+      // While the last queued letters go before the sign-out (F17-U07, F17-U38).
+      sendingLast: "Sending your newest letters first.",
+      // The `only_here` stop: above the Erase this phone only button, with "Save a copy first?" (CPO-106).
+      onlyHere: "Some things on this phone aren't in your account: recordings, and any letters your account doesn't have. Erasing this phone removes them, and signing in again won't bring them back.",
+      onlyHerePictures: "Some things on this phone aren't in your account: recordings, pictures and any letters your account doesn't have. Erasing this phone removes them, and signing in again won't bring them back.",
+      // The `not_drained` end: signed out, nothing erased (the fact is `auth.account.signOutEarly`'s).
+      notDrained: "You're signed out, and nothing was erased. Your newest letters are still on this phone. They're sent the next time you sign in to this account.",
+      // The confirm sheet. Its buttons reuse `back` (first, the default) and `confirmButton`.
+      thisPhoneOnlyConfirmTitle: "Erase this phone only?",
+      thisPhoneOnlyConfirmBody: "Your letters come back when you sign in again.",
+      // The sheet's body when something is only here; only this sheet's Erase passes the erase-anyway input (CPO-106).
+      onlyHereConfirmBody: "Recordings and any letters your account doesn't have are erased from this phone. This can't be undone.",
+      onlyHereConfirmBodyPictures: "Recordings, pictures and any letters your account doesn't have are erased from this phone. This can't be undone.",
     },
     reminders: {
       cadenceLabel: "Reminders",
