@@ -92,6 +92,12 @@ export function parseBacklog(text) {
     // pair the way plainRowLine pairs them, no later line of the row has a span exempt either.
     if (cur && !plainRowLine(line, cur.spansUnclear)) cur.rowUnplain = (cur.rowUnplain ?? 0) + 1;
     if (cur && SPANS_UNCLEAR.test(line)) cur.spansUnclear = true;
+    // GitHub pairs math "$" across the lines of a paragraph, as it pairs code spans, so a "$"
+    // outside code spans on a line the next line continues holds the row: "- ${\text{Mode: human}"
+    // and "}$" read as one math span. develop's "$" lines are each a paragraph of their own.
+    if (cur && /\$/.test(cur.spansUnclear ? line : line.replace(CODE_SPAN, "")) && continues(lines[i + 1])) {
+      cur.rowUnplain = (cur.rowUnplain ?? 0) + 1;
+    }
     if (cur && /^- Status:/.test(line)) {
       // The last Status line wins, as before; check.mjs fails a row with more than one.
       cur.statusLines = (cur.statusLines ?? 0) + 1;
@@ -100,8 +106,7 @@ export function parseBacklog(text) {
       // non-empty bullet item, an item numbered 1, a heading of one to six "#", a quote) continues the Status line's list
       // item, so a reader sees "Depends on:" and "BL-101." on separate lines as one field the
       // parser never reads. develop has no such line; the row is held (statusWraps).
-      const next = lines[i + 1] ?? "";
-      if (next.trim() && !/^ {0,3}(?:[-*+][ \t]+\S|1[.)][ \t]+\S|#{1,6}(?:[ \t]|$)|>)/.test(next)) cur.statusWraps = true;
+      if (continues(lines[i + 1])) cur.statusWraps = true;
     } else if (cur) {
       // A line a reader takes for a field the parser does not read (BL-2371).
       const seen = readerLabel(line);
@@ -359,6 +364,12 @@ const RENDERS_DIFFERENTLY = new RegExp(
   `&#\\d|&#x[0-9a-f]|&[a-z][a-z0-9]{0,31};|&(?:nbsp|amp|lt|gt|quot|shy|copy|reg)(?![a-z0-9])|<!--|<\\/?(?:${BLOCK_TAGS})(?![a-z0-9])|<(?![\\s=\\d]|(?!(?:${ELEMENTS})>)[a-z][a-z0-9._-]*>)|\\][(\\[]|^\\s*\\[[^\\]]*\\]:`,
   "i",
 );
+// Whether the next line continues the current paragraph: not blank, and not one of the blocks that
+// can interrupt a paragraph (a non-empty bullet item, an item numbered 1, a heading, a quote).
+function continues(next = "") {
+  return Boolean(next.trim()) && !/^ {0,3}(?:[-*+][ \t]+\S|1[.)][ \t]+\S|#{1,6}(?:[ \t]|$)|>)/.test(next);
+}
+
 /**
  * Whether a backlog line reads the same to a person and to the dispatcher (BL-2371): only tab
  * and printable ASCII, and none of the markup above outside code spans. A row with any other
@@ -376,6 +387,13 @@ export function plainRowLine(line, whole = false) {
   const marked = whole || SPANS_UNCLEAR.test(text) ? text : text.replace(CODE_SPAN, "\0");
   if (/\$[\0`]|[\0`]\$/.test(marked)) return false;
   const checked = marked.replace(/\0/g, "");
+  // A "$" in a code span and one outside it may pair around the span.
+  if (checked.includes("$") && marked !== text && (text.match(CODE_SPAN) ?? []).some((span) => span.includes("$"))) {
+    return false;
+  }
+  // GFM strikes text between tildes, and pairs them across the lines of a paragraph, so a "~"
+  // outside code spans is refused. develop has none.
+  if (checked.includes("~")) return false;
   return (
     !RENDERS_DIFFERENTLY.test(checked) && !ESCAPED_PUNCT.test(checked) && !SHORTCODE.test(checked) && !MATH_PAIR.test(checked)
   );
@@ -388,12 +406,13 @@ export function plainRowLine(line, whole = false) {
 const SHORTCODE = /:(?=[a-z0-9_+-]*[a-z])[a-z0-9_+-]*:/i;
 // GitHub renders inline math in Markdown files: "$\text{Mode: human}$" shows only "Mode: human",
 // and "$\phantom{...}$" shows nothing, so a math span can hide or forge the start of a line.
-// Refused: a "$" before a backslash and "$$" (display math, which can span lines) anywhere on the
-// line; a "$" next to a code span (math written "$`...`$"), or next to a backtick where spans are
-// unclear; and a closed pair "$x...y$" outside code spans. develop's "$" outside code spans are
-// only "$4.99" and "$app_version", and inside them a "$" before a closing backtick ("`Button$`")
-// is not math.
-const MATH_OPEN = /\$[\\$]/;
+// Refused: a "$" before a backslash (blanks between allowed) and "$$" (display math, which can
+// span lines) anywhere on the line; outside code spans a "$" on a line whose code spans hold one
+// too; a "$" next to a code span (math written "$`...`$"), or next to a backtick
+// where spans are unclear; and a closed pair "$x...y$" outside code spans. parseBacklog also holds
+// a "$" line that the next line continues. develop's "$" outside code spans are only "$4.99" and
+// "$app_version", and inside them a "$" before a closing backtick ("`Button$`") is not math.
+const MATH_OPEN = /\$\s*\\|\$\$/;
 const MATH_PAIR = /\$(?=\S)[^$]*\S\$/;
 
 // A backslash before punctuation is an escape a reader never sees ("Mode\\: human", "BL\\-200").

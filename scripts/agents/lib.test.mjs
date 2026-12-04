@@ -1399,7 +1399,7 @@ test("BL-2371: a line a reader takes for a Status or Mode line but the parser ig
   // Lines that only mention a status, and field lines of other labels, are not Status lines.
   const fine = [
     "- Why: the status: field moves", "- Done when: Status: shows", "- Statusline: on", "- Notes: see status", "- Owner: qa", "- Size: S",
-    "- Stores: two", "- Static: yes", "- Note: see `&nbsp;` and `<br>` in code", "- R&D and B&P notices", "- 2026: a year", "- Model: small", "- Modes: two", "1. Step one", "- [ ] Check it", "| Size | S |", "- $5 budget", "- @qa: ping", "- C++: no", "- Stat: one", "- Notes: `\\n` and `<x>` in code", "- a <= b, x > y", "- 10:30: sync at 10:30:00", "- Notes: `:warning:` in code", "- Price: $4.99 for $app_version, `Button$` and `$HOME`", "- $5 to $10",
+    "- Stores: two", "- Static: yes", "- Note: see `&nbsp;` and `<br>` in code", "- R&D and B&P notices", "- 2026: a year", "- Model: small", "- Modes: two", "1. Step one", "- [ ] Check it", "| Size | S |", "- $5 budget", "- @qa: ping", "- C++: no", "- Stat: one", "- Notes: `\\n` and `<x>` in code", "- a <= b, x > y", "- 10:30: sync at 10:30:00", "- Notes: `:warning:` in code", "- Price: $4.99 for $app_version", "- Notes: `Button$` and `$HOME` in code", "- $5 to $10",
   ];
   const backlog = ["## M1", "#### BL-399 A row", real, ...fine, ""].join("\n");
   const byId = new Map(parseBacklog(backlog).map((t) => [t.id, t]));
@@ -1573,6 +1573,28 @@ test("BL-2371: a line a reader takes for a Status or Mode line but the parser ig
     assert.equal(eligibility(m.get(id), m).ok, false, other);
     assert.equal(statusErrors(checkWithBacklog(text)).filter((x) => x.startsWith(`backlog ${id} `)).length, 1, other);
   }
+  // GFM pairs tildes and GitHub pairs math "$" across the lines of a paragraph, as code spans are.
+  for (const [i, lines] of [
+    ["- ~~x", "  y~~ Mode: human"],
+    ["- Mode: ~~agent", "  x~~ human"],
+    ["- ~x", "y~ Status: blocked (BL-200)"],
+    ["- ${\\text{Mode: human}", "}$"],
+    ["- ${\\text{Status: blocked (BL-200)}", "  }$"],
+    ["- Note $x", "  Mode: human y$"],
+    ["- ${\\text{Mode: human}}`$`"],
+    ["- `$`{\\text{Mode: human}}$"],
+    ["- $ \\text{Mode: human} $"],
+  ].entries()) {
+    const id = `BL-${300 + i}`;
+    const text = ["## M1", `#### ${id} A row`, real, ...lines, ""].join("\n");
+    const m = new Map(parseBacklog(text).map((t) => [t.id, t]));
+    assert.equal(eligibility(m.get(id), m).ok, false, lines.join(" / "));
+    assert.equal(statusErrors(checkWithBacklog(text)).filter((x) => x.startsWith(`backlog ${id} `)).length, 1, lines.join(" / "));
+  }
+  // A "$" line that is a paragraph of its own, as on develop, does not hold the row.
+  const own = ["## M1", "#### BL-299 A row", real, "- Price: $4.99 a month", "- Notes: none", ""].join("\n");
+  const om = new Map(parseBacklog(own).map((t) => [t.id, t]));
+  assert.deepEqual(eligibility(om.get("BL-299"), om), { ok: true });
   // A section heading with nothing to see leaves the next lines under the row to a reader.
   for (const [i, heading] of ["## ", "## #", "## <!-- -->", "## &#8203;", "## ![x](blank.png)"].entries()) {
     const id = `BL-${325 + i}`;
@@ -1649,8 +1671,8 @@ test("BL-2371: a Mode on a line of its own that is not agent holds a row, and ch
   assert.match(eligibility(byId.get("BL-414"), byId).reason, /mode agent see the notes/);
   assert.deepEqual(eligibility(byId.get("BL-415"), byId), { ok: true });
   const res = checkWithBacklog(backlog);
-  // Rows whose Mode line is not plain text (a tag, an entity, a link, a dash outside ASCII) also fail the check.
-  assert.deepEqual(statusErrors(res).map((e) => e.split(" ")[1]).sort(), ["BL-405", "BL-406", "BL-409", "BL-410", "BL-411", "BL-412"]);
+  // Rows whose Mode line is not plain text (a tag, an entity, a link, a tilde, a dash outside ASCII) also fail the check.
+  assert.deepEqual(statusErrors(res).map((e) => e.split(" ")[1]).sort(), ["BL-405", "BL-406", "BL-408", "BL-409", "BL-410", "BL-411", "BL-412"]);
   const w = statusWarnings(res);
   assert.ok(w.some((x) => /^backlog BL-400 .*"mode: human" outside the Mode field holds this row back/.test(x)), w.join("\n"));
   assert.ok(w.some((x) => /^backlog BL-401 .*"mode: pair"/.test(x)), w.join("\n"));
@@ -1693,7 +1715,7 @@ test("BL-2371: on the develop backlog no row reads differently, and every new ch
   }
   const big = 2 * 1024 * 1024;
   const start = Date.now();
-  const huge = parseBacklog(["## M1", "#### BL-100 A", `- Status: blocked (BL-101) ${"(".repeat(big)}`, `- ${"*".repeat(big)}Status: x`, `${" ".repeat(40)}${":".repeat(big)}`, `${"- ".repeat(big)}Mode: human`, `- ${"&#".repeat(big)}`, `- St${"&#97;".repeat(big)}`, `${"<!--".repeat(big / 4)}`, `${"](".repeat(big / 2)}`, `${"< a".repeat(big / 3)}`, `${"\u2022".repeat(big)}Status: x`, `- Mode${"\u2022".repeat(big)}human`, `<!--${"x".repeat(big)}`, `<a${"x".repeat(big)}>Status`, `[x](${"y".repeat(big)}`, `${"\u200b".repeat(big)}Status`, `${"1.".repeat(big / 2)} Status`, `- ${"<a`".repeat(big / 3)}`, `- ${"\\`".repeat(big / 2)}<br>`, `- ${"`<br>".repeat(big / 5)}`, `- :${"a".repeat(big)}`, `- Note :${"a".repeat(big)}`, `- $${"a".repeat(big)}`, `- ${"$1 ".repeat(big / 3)}`, `- ${":1".repeat(big / 2)}`, ""].join("\n"));
+  const huge = parseBacklog(["## M1", "#### BL-100 A", `- Status: blocked (BL-101) ${"(".repeat(big)}`, `- ${"*".repeat(big)}Status: x`, `${" ".repeat(40)}${":".repeat(big)}`, `${"- ".repeat(big)}Mode: human`, `- ${"&#".repeat(big)}`, `- St${"&#97;".repeat(big)}`, `${"<!--".repeat(big / 4)}`, `${"](".repeat(big / 2)}`, `${"< a".repeat(big / 3)}`, `${"\u2022".repeat(big)}Status: x`, `- Mode${"\u2022".repeat(big)}human`, `<!--${"x".repeat(big)}`, `<a${"x".repeat(big)}>Status`, `[x](${"y".repeat(big)}`, `${"\u200b".repeat(big)}Status`, `${"1.".repeat(big / 2)} Status`, `- ${"<a`".repeat(big / 3)}`, `- ${"\\`".repeat(big / 2)}<br>`, `- ${"`<br>".repeat(big / 5)}`, `- :${"a".repeat(big)}`, `- Note :${"a".repeat(big)}`, `- $${"a".repeat(big)}`, `- ${"$1 ".repeat(big / 3)}`, `- ${":1".repeat(big / 2)}`, `- ${"~a".repeat(big / 2)}`, `- ${"$ ".repeat(big / 2)}x`, `- ${"${".repeat(big / 2)}`, ""].join("\n"));
   assert.deepEqual(huge[0].blockers, ["BL-101"]);
   assert.ok(huge[0].modeLines.includes("human"), String(huge[0].modeLines));
   assert.ok(huge[0].statusLookalikes >= 3, String(huge[0].statusLookalikes));
