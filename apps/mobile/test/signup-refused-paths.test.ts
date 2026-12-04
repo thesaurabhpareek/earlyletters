@@ -3,9 +3,12 @@
  * BL-1945 (CR-246; FP-6, NS-40-R9, NS-40-R10; E62). The sign-up hook refuses with 403 and the message
  * `signup_unavailable_region`, and auth-js turns that into AuthApiError(message, 403, 'unknown')
  * (docs/regulatory/signup-geo-block-alignment.md section 1). This file proves that the real shape reaches the one refused-region
- * screen on every path that makes an account: Apple and Google on the sign-in sheet and on the Welcome, and email at the code
- * step; and that Send never shows it (E62). Pure, no phone. Each rule has a mutant: a copy of the real mapper or source with
- * the one wrong line, which the same check must catch. No new words. Fictional family "Asha" only.
+ * screen wherever the app maps it: Apple and Google on the sign-in sheet and on the Welcome, the email code step and the email
+ * link screen; and that Send never shows it (E62). Email is still open: Send asks Auth to create the user
+ * (`shouldCreateUser: true`), so for email the hook most likely answers at Send, which stays the ordinary unknown error until
+ * the send handler holds the refusal and shows it at the code step (a follow-up). Pure, no phone. Each rule has a mutant: a
+ * copy of the real mapper or source with the one wrong line, which the same check must catch. No new words. Fictional family
+ * "Asha" only.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -35,7 +38,7 @@ const notRefusals: [string, unknown][] = [
   ['a failed fetch', Object.assign(new Error('Failed to fetch'), { name: 'AuthRetryableFetchError', status: 0 })],
 ];
 
-/** Which account-making contexts each path uses (session-provider: Apple and Google 'provider', email 'code', a link 'link'). */
+/** Which context each path's error is mapped in (session-provider: Apple and Google 'provider', the email code 'code', a link 'link'). */
 const PATHS: Record<string, AuthErrorContext> = { apple: 'provider', google: 'provider', email: 'code', link: 'link' };
 
 /** The rule, as one check that a mapper either keeps or breaks. Returns the first broken case, or null. */
@@ -113,6 +116,8 @@ describe('[BL-1945][NS-40-R10] every path that makes an account reaches the same
     });
   }
 
+  /** Hook calls (useX( ) that come after the early return for the refusal: there must be none. */
+  const hooksAfterRefusal = (t: string) => t.slice(t.indexOf("if (error === 'region_refused')")).match(/\buse[A-Z]\w*\(/g) ?? [];
   const sheetRendersRefusal = (t: string) => /if \(error === 'region_refused'\) return <RegionRefusedScreen \/>;/.test(t) && t.includes("import { RegionRefusedScreen } from '@/components/onboarding/region-refused-screen';");
   const sheetKeepsProviderError = (t: string) => /else if \(r\.error !== 'cancelled'\) setError\(r\.error\);/.test(t);
 
@@ -123,16 +128,40 @@ describe('[BL-1945][NS-40-R10] every path that makes an account reaches the same
     expect(sheetKeepsProviderError(sheet)).toBe(true);
     expect(sheetRendersRefusal(sheet)).toBe(true);
     // After every hook, so the sheet's hooks run in the same order on each render.
-    expect(sheet.indexOf("if (error === 'region_refused')")).toBeGreaterThan(sheet.lastIndexOf('useEffect('));
+    expect(hooksAfterRefusal(sheet)).toEqual([]);
   });
 
   it('[BL-1945] mutant (Apple and Google on the sheet): dropping the screen leaves the refusal as a line under the buttons, and is caught', () => {
     const sheet = src('app/(auth)/sign-in/index.tsx');
     expect(sheetRendersRefusal(sheet.replace("if (error === 'region_refused') return <RegionRefusedScreen />;", ''))).toBe(false);
     expect(sheetKeepsProviderError(sheet.replace("else if (r.error !== 'cancelled') setError(r.error);", ''))).toBe(false);
+    const hoisted = sheet.replace("if (error === 'region_refused') return <RegionRefusedScreen />;", '').replace('  const google = googleSignInAvailable();', "  if (error === 'region_refused') return <RegionRefusedScreen />;\n  const google = googleSignInAvailable();\n  useEffect(() => undefined, []);");
+    expect(hooksAfterRefusal(hoisted)).not.toEqual([]);
   });
 
-  it('[BL-1945] Apple on the Welcome, and email at the code step, render the same screen', () => {
+  it('[BL-1945] each path maps its error in its own context: Apple and Google provider, the email code, the email link', () => {
+    const sp = src('lib/auth/session-provider.tsx');
+    const contexts = (t: string) => ({
+      provider: /authErrorKind\(e, method === 'passkey' \? 'passkey' : 'provider'\)/.test(t),
+      code: /authErrorKind\(e, 'code'\)/.test(t),
+      link: /authErrorKind\(e, 'link'\)/.test(t),
+    });
+    expect(contexts(sp)).toEqual({ provider: true, code: true, link: true });
+    // Mutant: the link handler mapped as Send loses the refusal on the link screen.
+    expect(contexts(sp.replace("authErrorKind(e, 'link')", "authErrorKind(e, 'send')")).link).toBe(false);
+  });
+
+  it('[BL-1945] the email link screen renders the same screen, after its hooks, never a line with Type the code or a new email', () => {
+    const verify = src('app/(auth)/sign-in/verify.tsx');
+    const rendersScreen = (t: string) => /if \(error === 'region_refused'\) return <RegionRefusedScreen \/>;/.test(t);
+    expect(rendersScreen(verify)).toBe(true);
+    expect(hooksAfterRefusal(verify)).toEqual([]);
+    expect(verify.indexOf("if (error === 'region_refused')")).toBeLessThan(verify.indexOf('const footer ='));
+    // Mutant: without the line, the refusal falls to the error line and its two buttons.
+    expect(rendersScreen(verify.replace("if (error === 'region_refused') return <RegionRefusedScreen />;", ''))).toBe(false);
+  });
+
+  it('[BL-1945] Apple on the Welcome, and the email code step, render the same screen', () => {
     expect(src('components/onboarding/welcome-sign-in.tsx')).toMatch(/if \(regionRefusedShown\(auth\.state\)\) return <RegionRefusedScreen \/>;/);
     expect(src('app/(auth)/sign-in/code.tsx')).toMatch(/if \(error === 'region_refused'\) return <RegionRefusedScreen \/>;/);
   });
