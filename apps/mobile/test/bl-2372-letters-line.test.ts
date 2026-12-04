@@ -137,6 +137,25 @@ describe('[BL-2372] the code step says "still on this phone" only with a letter 
     run.unmount();
   });
 
+  it('[BL-2379] the hook follows the book in front of the person: hiding it, showing it again, switching books', () => {
+    const asha = addAsha();
+    expect(store.saveEntry(letter({ id: newId(), childId: asha.id }))).toBe(true);
+    const run = renderHook(() => useHoldsALetter());
+    expect(run.result.current).toBe(true);
+    // Hidden: no book is in front of the person, so no line.
+    store.hideChild(asha.id);
+    expect(run.result.current).toBe(false);
+    store.unhideChild(asha.id);
+    expect(run.result.current).toBe(true);
+    // Another book, still empty, in front: no line; back to Asha's: the line again.
+    const second = store.addChild({ name: 'Asha', birthday: '2026-11-20', dueDate: null, signsAs: 'Papa' });
+    store.setActiveChildId(second.id);
+    expect(run.result.current).toBe(false);
+    store.setActiveChildId(asha.id);
+    expect(run.result.current).toBe(true);
+    run.unmount();
+  });
+
   it('the code step draws the line from this signal and from nothing else', () => {
     expect(codeStep).toMatch(/import \{ useHoldsALetter \} from '@\/components\/child\/use-children';/);
     expect(codeStep).toMatch(/const letterHere = useHoldsALetter\(\);/);
