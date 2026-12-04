@@ -4,8 +4,9 @@ Status: proposal, text only. Nothing here edits `.github/**`; it is a CODEOWNERS
 The tests that hold the logic are already in the repository and run in `npm test`:
 
 - `experiments/gate-stale.test.ts` (`[FR-AIS-39]`): a recorded language gate goes stale on a change to the model file,
-  the pack, the prompt rendering, the voice detector (file or settings), the chunk planner, the clean-up or
-  `ENGINE_VERSION`, for every affected language and no other; `gate --check` exits non-zero on a stale gate.
+  the pack, the prompt rendering, the voice detector (file or settings), the near-silence skip in front of it
+  (`transcribe-energy.ts`), the chunk planner, the clean-up or `ENGINE_VERSION`, for every affected language and no
+  other; `gate --check` exits non-zero on a stale gate.
 - `packages/core/test/engine-guards.bl1348.test.ts` (`[FR-AIS-40]`): the drift report names what changed between two
   snapshots, `pipeline.ts` carries a dated comment for every recorded `ENGINE_VERSION`, and the four constitution
   files have the founder as code owner.
@@ -21,7 +22,9 @@ model download. Today no gate is recorded yet, so it prints "No gate recorded ye
 when the first evidence file lands.
 
 Proposed: a job in `.github/workflows/ci.yml`, on `pull_request` into `develop` and `main`, filtered to the files
-the fingerprint reads (the list is pinned by `experiments/gate-stale.test.ts`, which reads gate-lib's own imports):
+the fingerprint reads (the list is pinned by `experiments/gate-stale.test.ts`, which follows gate-lib's imports
+transitively, so a file reached only through another, such as `transcribe-energy.ts` through `transcribe-run.ts`,
+is on it):
 
 ```yaml
   gate-stale:
@@ -37,6 +40,8 @@ the fingerprint reads (the list is pinned by `experiments/gate-stale.test.ts`, w
             fingerprint:
               - 'apps/mobile/src/lib/models/catalog.ts'
               - 'apps/mobile/src/lib/transcription-queue/clean.ts'
+              - 'apps/mobile/src/lib/transcribe.ts'
+              - 'apps/mobile/src/lib/transcribe-energy.ts'
               - 'apps/mobile/src/lib/transcribe-plan.ts'
               - 'apps/mobile/src/lib/transcribe-post.ts'
               - 'apps/mobile/src/lib/transcribe-prompt.ts'
@@ -44,6 +49,7 @@ the fingerprint reads (the list is pinned by `experiments/gate-stale.test.ts`, w
               - 'packs/text-rules/**'
               - 'packages/core/src/**'
               - 'experiments/gate-lib.ts'
+              - 'experiments/score.ts'
               - 'docs/qa/evidence/F05-gate-*.md'
       - if: steps.engine.outputs.fingerprint == 'true'
         uses: actions/setup-node@v4

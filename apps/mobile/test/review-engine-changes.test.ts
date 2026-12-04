@@ -8,7 +8,8 @@
  * The engine and the view decisions are pure and run here; `app/review.tsx` and `transcript.tsx` are read as source,
  * as review-quiet-default.test.ts does, since a screen cannot load in Node. Nothing here ran on a device.
  */
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import * as content from '@scribe/content';
@@ -28,7 +29,11 @@ const cleaned = () => faithfulClean(RAW, { level: 'clean', dictionary: DICT });
 function body(name: string): string {
   const at = REVIEW.indexOf(`const ${name} = (`);
   expect(at, name).toBeGreaterThan(0);
-  return REVIEW.slice(at, REVIEW.indexOf('\n  };', at) + 4);
+  const end = REVIEW.indexOf('\n  };', at);
+  expect(end, `the end of ${name}`).toBeGreaterThan(at);
+  const found = REVIEW.slice(at, end + 4);
+  expect(found.length, name).toBeGreaterThan(`const ${name} = (`.length);
+  return found;
 }
 
 /** Every string in a value, with its dotted path. */
@@ -39,24 +44,33 @@ function strings(value: unknown, path = '', seen = new Set<unknown>()): { path: 
   return Object.entries(value).flatMap(([k, v]) => strings(v, path ? `${path}.${k}` : k, seen));
 }
 
-/** Source files under a folder (tests and type declarations aside). */
+/** Tracked source files under a folder (`git ls-files`; tests and type declarations aside). An untracked file is never read. */
 function sources(dir: string): string[] {
-  return readdirSync(dir).flatMap((n) => {
-    const p = join(dir, n);
-    if (statSync(p).isDirectory()) return sources(p);
-    return /\.(ts|tsx)$/.test(n) && !/\.(test|spec)\.|\.d\.ts$/.test(n) ? [p] : [];
-  });
+  return execFileSync('git', ['ls-files', '-z', '--', '.'], { cwd: dir, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+    .split('\0')
+    .filter((n) => /\.(ts|tsx)$/.test(n) && !/\.(test|spec)\.|\.d\.ts$/.test(n))
+    .map((n) => join(dir, n))
+    .filter((p) => existsSync(p));
 }
 
 /**
- * A control that keeps, accepts or applies every fix at once: in code, a handler or test id named so; in words, a
- * label that says so. A status line ("Every fix put back.") is not a control and does not match.
+ * A control that keeps, accepts or applies every fix at once: in code, a handler or test id named so (read as one
+ * name split into words, so `keepAll` and `review.keep_all` match and `keepAllowed` does not); in words, a label that
+ * says so, with "all" or "every" or about the fixes as a group ("Use these fixes", "Keep the fixes"). A status line
+ * ("Every fix put back.") and one fix's own control ("Put it back") are not keep-all controls and do not match.
  */
-const KEEP_ALL_CODE = /\b(?:keep|accept|apply|approve|confirm)[._-]?all\w*|\ball[._-]?fixes\b/i;
-const KEEP_ALL_WORDS = /\b(?:keep|accept|apply|approve|use|confirm)\s+(?:all|every)\b|\ball (?:the )?(?:small )?fixes\b/i;
+const KEEP_ALL_NAME = /\b(?:keep|accept|apply|approve|confirm) all\b|\ball fixes\b/;
+const KEEP_ALL_WORDS =
+  /\b(?:keep|accept|apply|approve|use|confirm)\s+(?:all|every)\b|\b(?:keep|accept|apply|approve|use|confirm)\s+(?:(?:the|these|those|my|your|our|both)\s+)?(?:\w+\s+)?(?:fixes|changes|edits|corrections)\b|\ball (?:the )?(?:small )?fixes\b/i;
+const nameWords = (name: string) =>
+  name
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/[^A-Za-z0-9]+/g, ' ')
+    .toLowerCase();
+const keepAllName = (code: string) => (code.match(/[A-Za-z_$][\w$.-]*/g) ?? []).some((t) => KEEP_ALL_NAME.test(nameWords(t)));
 export function keepAllFindings(files: readonly { path: string; text: string }[], words: readonly { path: string; text: string }[]): string[] {
   return [
-    ...files.filter((f) => KEEP_ALL_CODE.test(f.text)).map((f) => `${f.path}: a keep-all control in the code`),
+    ...files.filter((f) => keepAllName(f.text)).map((f) => `${f.path}: a keep-all control in the code`),
     ...words.filter((w) => KEEP_ALL_WORDS.test(w.text)).map((w) => `${w.path}: a keep-all label`),
   ];
 }
@@ -67,7 +81,7 @@ describe('[FR-AIS-56] Review shows only what the engine changed, with the origin
     expect(applied.length).toBeGreaterThanOrEqual(3);
     const segs = segments(RAW, applied);
     const marked = segs.filter((s) => s.edit !== null).map((s) => s.edit);
-    expect([...marked].sort()).toEqual(applied.map((_, i) => i));
+    expect([...marked].sort((a, b) => Number(a) - Number(b))).toEqual(applied.map((_, i) => i));
     for (const s of segs.filter((x) => x.edit === null)) expect(RAW.toLowerCase(), s.text).toContain(s.text.trim().toLowerCase());
     // A taken-out word is struck in the row; a changed word shows what it was and what it is now.
     const kinds = applied.map((e) => rowShows(e).kind);
@@ -116,6 +130,9 @@ describe('[FR-AIS-56] every fix undoes by one tap', () => {
     expect(putBack).toMatch(/withoutEdit\(raw, applied, index, rules\)/);
     expect(putBack).toMatch(/setApplied\(next\.applied\)/);
     expect(putBack).not.toMatch(/Alert\.|confirm/i);
+    // No way out before the fix is taken out of force (read as source: no harness presses the screen's own button).
+    expect(putBack).not.toMatch(/\breturn\b/);
+    expect(putBack.indexOf('setApplied(next.applied)')).toBeGreaterThan(putBack.indexOf('withoutEdit(raw, applied, index, rules)'));
     expect(REVIEW).toMatch(/<Button size="sm" variant="quiet" onPress=\{undoPutBack\}>/);
   });
 });
@@ -127,20 +144,33 @@ describe('[FR-AIS-56] no screen offers a keep-all control that hides the origina
         { path: 'app/review.tsx', text: '<Button label={r.keepAllFixes} onPress={keepAll} testID="review.keepAll" />' },
         { path: 'app/other.tsx', text: 'const acceptAllFixes = () => setApplied(proposed);' },
         { path: 'app/fine.tsx', text: '<Button label={r.undoEditButton} onPress={() => putBack(i)} />' },
+        { path: 'app/third.tsx', text: '<Pressable testID="review.keep_all" />' },
+        { path: 'lib/allowed.ts', text: 'const keepAllowed = acceptAllowance(useAllChildren()); // keep all of it' },
       ],
       [
         { path: 'review.keepAllFixes', text: 'Keep all fixes' },
         { path: 'review.applyEvery', text: 'Apply every small fix' },
         { path: 'review.allFixes', text: 'All the small fixes' },
+        { path: 'review.useThese', text: 'Use these fixes' },
+        { path: 'review.keepThese', text: 'Keep these fixes' },
+        { path: 'review.keepThe', text: 'Keep the fixes' },
+        { path: 'review.acceptSmall', text: 'Accept the small fixes' },
         { path: 'review.noChangesAfterUndo', text: 'Every fix put back.' },
+        { path: 'review.undoEditButton', text: 'Put it back' },
+        { path: 'review.oneFix', text: 'Keep this fix' },
       ],
     );
     expect(planted).toEqual([
       'app/review.tsx: a keep-all control in the code',
       'app/other.tsx: a keep-all control in the code',
+      'app/third.tsx: a keep-all control in the code',
       'review.keepAllFixes: a keep-all label',
       'review.applyEvery: a keep-all label',
       'review.allFixes: a keep-all label',
+      'review.useThese: a keep-all label',
+      'review.keepThese: a keep-all label',
+      'review.keepThe: a keep-all label',
+      'review.acceptSmall: a keep-all label',
     ]);
   });
 

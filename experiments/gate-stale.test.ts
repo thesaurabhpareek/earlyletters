@@ -7,16 +7,19 @@
  *
  * The recorded gates here are fingerprints taken from today's code; no recording, transcript or name is involved.
  * Where an input is a plain object (a model's hash, the voice detector settings, the planner defaults, a prompt seed),
- * the test changes the live object and puts it back, so the real fingerprint code sees the change. The clean-up and
- * ENGINE_VERSION cannot be changed from a test, so the recorded value is the one that differs.
+ * the test changes the live object and puts it back, so the real fingerprint code sees the change. Where it is a
+ * function or a constant (the clean-up, ENGINE_VERSION, the near-silence skip), the module is replaced with
+ * `vi.doMock` and gate-lib is loaded again, so the change still goes through the live fingerprint code.
  */
 import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { dirname, join, relative } from 'node:path';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { ENGINE_VERSION } from '@scribe/core';
 import { SPEECH_LANGUAGES, SPEECH_MODELS, VAD_MODEL_ID, asrModelFor, type SpeechLanguage, type SpeechModelId, type Tier } from '../apps/mobile/src/lib/models/catalog';
 import { PLAN_DEFAULTS } from '../apps/mobile/src/lib/transcribe-plan';
 import { DEFAULT_PROMPT_SEEDS } from '../apps/mobile/src/lib/transcribe-prompt';
+import * as energy from '../apps/mobile/src/lib/transcribe-energy';
+import * as post from '../apps/mobile/src/lib/transcribe-post';
 import { VAD_OPTIONS } from '../apps/mobile/src/lib/transcribe-run';
 import { fingerprintFor, loadPack, recordedFingerprints, staleness, type Fingerprint } from './gate-lib';
 
@@ -47,6 +50,32 @@ const undo: Array<() => void> = [];
 afterEach(() => {
   while (undo.length) undo.pop()!();
 });
+/** The live objects as they were when this file loaded: a change a test forgot to put back fails here. */
+const atLoad = JSON.stringify([VAD_OPTIONS, PLAN_DEFAULTS, DEFAULT_PROMPT_SEEDS, SPEECH_MODELS]);
+afterAll(() => {
+  expect(JSON.stringify([VAD_OPTIONS, PLAN_DEFAULTS, DEFAULT_PROMPT_SEEDS, SPEECH_MODELS])).toBe(atLoad);
+});
+
+/**
+ * gate-lib loaded again with modules replaced (`vi.doMock`, path as gate-lib imports it), so its live fingerprint code
+ * reads the replaced value. The mocks and the module cache are cleared again before it returns.
+ */
+async function gateLibWith(mocks: Record<string, (orig: () => Promise<unknown>) => Promise<Record<string, unknown>>>): Promise<typeof import('./gate-lib')> {
+  vi.resetModules();
+  for (const [id, factory] of Object.entries(mocks)) vi.doMock(id, factory);
+  try {
+    return await import('./gate-lib');
+  } finally {
+    for (const id of Object.keys(mocks)) vi.doUnmock(id);
+    vi.resetModules();
+  }
+}
+/** Every stale language and tier by a replaced gate-lib's own staleness. */
+const staleWith = (lib: typeof import('./gate-lib'), evidence: Record<SpeechLanguage, string>) =>
+  SPEECH_LANGUAGES.flatMap((l) => lib.staleness(l, evidence[l], packText(l)))
+    .filter((s) => s.status === 'stale')
+    .map((s) => `${s.language} ${s.tier}: ${s.changed.join(', ')}`);
+
 function change<T extends object, K extends keyof T>(obj: T, key: K, value: unknown): void {
   const was = obj[key];
   (obj as Record<K, unknown>)[key] = value;
@@ -100,9 +129,45 @@ describe('[FR-AIS-39] a recorded gate goes stale on a change to what it measured
     expect(staleAll(evidence)).toEqual(every('planner'));
   });
 
-  it('[FR-AIS-39] a clean-up or ENGINE_VERSION change since the gate ran marks every language stale', () => {
-    expect(staleAll(recordAll((f) => ({ ...f, post: `${f.post}x` })))).toEqual(every('post'));
-    expect(staleAll(recordAll((f) => ({ ...f, engineVersion: ENGINE_VERSION - 1 })))).toEqual(every('engineVersion'));
+  it('[FR-AIS-39] the module replacement reaches the live code: with nothing changed, a reloaded gate-lib finds the gate current', async () => {
+    const lib = await gateLibWith({ '@scribe/core': async (orig) => ({ ...((await orig()) as object) }) });
+    expect(staleWith(lib, recordAll())).toEqual([]);
+  });
+
+  it('[FR-AIS-39] a clean-up change since the gate ran marks every language stale', async () => {
+    const evidence = recordAll();
+    const tagsKept = await gateLibWith({
+      '../apps/mobile/src/lib/transcribe-post': async (orig) => ({ ...((await orig()) as typeof post), speechOnly: (s: string) => s }),
+    });
+    expect(staleWith(tagsKept, evidence)).toEqual(every('post'));
+    const noLoopCheck = await gateLibWith({
+      '../apps/mobile/src/lib/transcribe-post': async (orig) => ({ ...((await orig()) as typeof post), looksLikeLoop: () => false }),
+    });
+    expect(staleWith(noLoopCheck, evidence)).toEqual(every('post'));
+  });
+
+  it('[FR-AIS-39] an ENGINE_VERSION change since the gate ran marks every language stale', async () => {
+    const evidence = recordAll();
+    const bumped = await gateLibWith({ '@scribe/core': async (orig) => ({ ...((await orig()) as object), ENGINE_VERSION: ENGINE_VERSION + 1 }) });
+    expect(staleWith(bumped, evidence)).toEqual(every('engineVersion'));
+  });
+
+  it('[FR-AIS-39] a near-silence skip change (SILENCE_DBFS or isNearSilent, ahead of the voice detector) marks every language stale', async () => {
+    const evidence = recordAll();
+    const louder = await gateLibWith({
+      '../apps/mobile/src/lib/transcribe-energy': async (orig) => {
+        const e = (await orig()) as typeof energy;
+        return { ...e, SILENCE_DBFS: -30, isNearSilent: (pcm: Int16Array, t = -30) => e.isNearSilent(pcm, t) };
+      },
+    });
+    expect(staleWith(louder, evidence)).toEqual(every('vadSettings'));
+    const skipOnly = await gateLibWith({
+      '../apps/mobile/src/lib/transcribe-energy': async (orig) => {
+        const e = (await orig()) as typeof energy;
+        return { ...e, isNearSilent: (pcm: Int16Array) => e.isNearSilent(pcm, -50) };
+      },
+    });
+    expect(staleWith(skipOnly, evidence)).toEqual(every('vadSettings'));
   });
 
   it('[FR-AIS-39] gate --check exits non-zero when any recorded gate is stale (gate.ts, read as source)', () => {
@@ -113,15 +178,54 @@ describe('[FR-AIS-39] a recorded gate goes stale on a change to what it measured
     expect(gate).toMatch(/if \(has\('check'\)\) return check\(\);/);
   });
 
-  it('[FR-AIS-39] the proposed workflow runs gate --check on a change to any file the fingerprint reads', () => {
+  it('[FR-AIS-39] the proposed workflow runs gate --check on a change to any file gate-lib reaches, through every import', () => {
     const proposal = join(REPO, 'docs', 'ops', 'proposed', 'bl-1348-engine-guards.md');
     expect(existsSync(proposal)).toBe(true);
     const text = readFileSync(proposal, 'utf8');
     expect(text).toContain('npm run gate -w @scribe/experiments -- --check');
-    // The app files gate-lib reads for the fingerprint, read from its imports so a new input cannot slip past.
-    const lib = readFileSync(join(__dirname, 'gate-lib.ts'), 'utf8');
-    const appInputs = [...lib.matchAll(/from '\.\.\/(apps\/mobile\/src\/lib\/[^']+)'/g)].map((m) => `${m[1]}.ts`);
-    expect(appInputs.length).toBeGreaterThanOrEqual(5);
-    for (const p of [...appInputs, 'packs/text-rules/**', 'packages/core/src/**', 'experiments/gate-lib.ts']) expect(text, p).toContain(`'${p}'`);
+    // Every repository file gate-lib reaches, following imports transitively, so a new input cannot slip past.
+    const { files, bare } = importClosure(join(__dirname, 'gate-lib.ts'));
+    for (const p of ['apps/mobile/src/lib/transcribe-energy.ts', 'apps/mobile/src/lib/transcribe-run.ts', 'apps/mobile/src/lib/models/catalog.ts']) expect(files, p).toContain(p);
+    expect(files.length).toBeGreaterThanOrEqual(9);
+    // A package import other than @scribe/core (covered by packages/core/src/**) or a node built-in needs a path here.
+    expect(bare.filter((b) => b !== '@scribe/core' && !b.startsWith('node:'))).toEqual([]);
+    for (const p of [...files, 'packs/text-rules/**', 'packages/core/src/**']) expect(text, p).toContain(`'${p}'`);
+  });
+
+  it('[FR-AIS-39] the import walk follows imports transitively and through the app\'s @/ alias', () => {
+    const { files } = importClosure(join(__dirname, 'gate-lib.ts'));
+    // transcribe.ts is not imported by gate-lib itself, only through transcribe-run.ts.
+    expect(readFileSync(join(__dirname, 'gate-lib.ts'), 'utf8')).not.toMatch(/from '[^']*\/transcribe'/);
+    expect(readFileSync(join(REPO, 'apps/mobile/src/lib/transcribe-run.ts'), 'utf8')).toMatch(/from '\.\/transcribe'/);
+    expect(files).toContain('apps/mobile/src/lib/transcribe.ts');
+    expect(resolveImport(join(REPO, 'apps/mobile/src/lib/x.ts'), '@/lib/transcribe-run')).toBe(join(REPO, 'apps/mobile/src/lib/transcribe-run.ts'));
   });
 });
+
+/** A relative or `@/` import as a repository file (.ts, .tsx or an index), or null for a package import. */
+function resolveImport(from: string, spec: string): string | null {
+  const base = spec.startsWith('.') ? join(dirname(from), spec) : spec.startsWith('@/') ? join(REPO, 'apps', 'mobile', 'src', spec.slice(2)) : null;
+  if (base === null) return null;
+  const hit = [base, `${base}.ts`, `${base}.tsx`, join(base, 'index.ts'), join(base, 'index.tsx')].find((p) => /\.tsx?$/.test(p) && existsSync(p));
+  if (!hit) throw new Error(`unresolved import ${spec} in ${relative(REPO, from)}`);
+  return hit;
+}
+
+/** Every repository file a file reaches through its imports and re-exports (types too), and the package imports. */
+function importClosure(start: string): { files: string[]; bare: string[] } {
+  const seen = new Set<string>();
+  const bare = new Set<string>();
+  const visit = (file: string): void => {
+    if (seen.has(file)) return;
+    seen.add(file);
+    const src = readFileSync(file, 'utf8');
+    for (const m of src.matchAll(/^\s*(?:import|export)\s[^;]*?\sfrom\s+'([^']+)'|^\s*import\s+'([^']+)'|\bimport\(\s*'([^']+)'\s*\)/gm)) {
+      const spec = m[1] ?? m[2] ?? m[3];
+      const hit = resolveImport(file, spec);
+      if (hit) visit(hit);
+      else bare.add(spec);
+    }
+  };
+  visit(start);
+  return { files: [...seen].map((f) => relative(REPO, f)).sort(), bare: [...bare].sort() };
+}

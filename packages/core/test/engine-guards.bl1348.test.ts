@@ -8,7 +8,8 @@
  * run over the real tree. Fictional family only. Widening an allowance here is a constitution question for the
  * speech engineer and the founder code owner, never a test edit to make a change pass.
  */
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ENGINE_VERSION } from '../src';
@@ -18,23 +19,57 @@ import { snapshotNow, type SnapshotFile } from './regression/engine-run';
 const REPO = join(__dirname, '..', '..', '..');
 const read = (p: string) => readFileSync(join(REPO, p), 'utf8');
 
-/** Every file and directory under a folder, as repository paths (absent folders give none). Build output is skipped. */
-function walk(dir: string): string[] {
-  let names: string[];
-  try {
-    names = readdirSync(join(REPO, dir));
-  } catch {
-    return [];
+/**
+ * Every tracked file under the folders, and every directory that holds one, as repository paths. Only `git ls-files`:
+ * an ignored or untracked folder (experiments/whisper.cpp, a .venv, hf, recordings, models, results) is never read, so
+ * it can neither turn a scan red on a set-up Mac nor hide anything a commit would carry.
+ */
+export function tracked(roots: readonly string[]): string[] {
+  const files = execFileSync('git', ['ls-files', '-z', '--', ...roots], { cwd: REPO, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+    .split('\0')
+    .filter((p) => p && existsSync(join(REPO, p)));
+  const dirs = new Set<string>();
+  for (const f of files) {
+    const parts = f.split('/');
+    for (let i = 1; i < parts.length; i++) dirs.add(parts.slice(0, i).join('/'));
   }
-  return names.flatMap((n) => {
-    if (['node_modules', 'dist', 'build', 'Pods', '.expo'].includes(n)) return [];
-    const p = `${dir}/${n}`;
-    return statSync(join(REPO, p)).isDirectory() ? [p, ...walk(p)] : [p];
-  });
+  const top = (p: string) => roots.some((r) => p === r || p.startsWith(`${r}/`));
+  return [...[...dirs].filter((d) => top(d) && !roots.includes(d)), ...files].sort();
 }
 const isTest = (p: string) => /(^|\/)(test|tests|__tests__)\//.test(p) || /\.(test|spec)\.[a-z]+$/.test(p);
-const CODE = /\.(ts|tsx|mts|cts|js|mjs|cjs|swift|kt|java|m|mm|h)$/;
-const stripComments = (s: string): string => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`\\])\/\/[^\n]*/g, '$1');
+const CODE = /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs|swift|kt|kts|java|m|mm|h|hh|hpp|hxx|c|cc|cpp|cxx|py)$/;
+/** Native and build configuration, read only for the tinydiarize switch. */
+const CONFIG = /\.(json|ya?ml|toml|plist|xml|gradle|properties|cmake|podspec|rb)$|(^|\/)CMakeLists\.txt$/;
+
+/**
+ * Code with its comments removed and every string kept, so `/*` or `//` inside a string literal is not read as a
+ * comment and cannot hide the code after it. Newlines are kept.
+ */
+export function stripComments(src: string): string {
+  let out = '';
+  let i = 0;
+  while (i < src.length) {
+    const c = src[i];
+    const next = src[i + 1];
+    if (c === '"' || c === "'" || c === '`') {
+      let j = i + 1;
+      while (j < src.length && src[j] !== c && !(c !== '`' && src[j] === '\n')) j += src[j] === '\\' ? 2 : 1;
+      out += src.slice(i, j + 1);
+      i = j + 1;
+    } else if (c === '/' && next === '/') {
+      while (i < src.length && src[i] !== '\n') i++;
+    } else if (c === '/' && next === '*') {
+      const end = src.indexOf('*/', i + 2);
+      const stop = end === -1 ? src.length : end + 2;
+      out += src.slice(i, stop).replace(/[^\n]/g, '');
+      i = stop;
+    } else {
+      out += c;
+      i++;
+    }
+  }
+  return out;
+}
 
 /** A file or directory name as lowercase words: camelCase, kebab, snake and dots all split. */
 export const nameWords = (name: string): string[] =>
@@ -107,20 +142,31 @@ describe('[FR-AIS-40] a change to packages/core/src carries the drift report and
 // FR-AIS-45: no voiceprint, speaker embedding, diarization or voice matching
 // ---------------------------------------------------------------------------------------------------------------------
 
-/** Names that mean telling voices apart or keeping one. Matched in path names and code, with identifiers split. */
+/**
+ * Names that mean telling voices apart or keeping one, in either word order (`speakerIdentification`,
+ * `identifySpeaker`). Matched in path names and code, with identifiers split into words.
+ */
 export const VOICE_DENY: Record<string, RegExp> = {
   voiceprint: /\bvoice ?prints?\b/,
-  'speaker embedding': /\bspeaker ?embed/,
+  'speaker embedding': /\bspeaker ?embed|\bembed\w* ?speakers?\b/,
+  'voice embedding': /\bvoice ?embed|\bembed\w* ?voices?\b/,
   diarization: /diari[sz]/,
-  'voice matching': /\bvoice ?match/,
-  // Not "speaker id": the gate kit labels its recordings S01, S02 (`speakerIds`), which tells no voice apart.
-  'speaker identification': /\bspeaker ?(?:identif\w*|recogni[sz]\w*|verif\w*)\b/,
+  'voice matching': /\bvoice ?match|\b(?:match\w*|compar\w*) ?voices?\b/,
+  'speaker identification': /\bspeaker ?(?:identif\w*|recogni[sz]\w*|verif\w*)\b|\b(?:identif\w*|recogni[sz]\w*|verif\w*) ?(?:speakers?|voices?)\b/,
   'voice signature': /\bvoice ?(?:signatures?|identif\w*)\b/,
-  'same speaker': /\bsame ?speaker\b/,
+  'same speaker or voice': /\bsame ?(?:speakers?|voices?)\b/,
   'speaker library': /\b(?:pyannote|resemblyzer|speechbrain|wespeaker)\b/,
 };
-/** whisper.cpp's tinydiarize switch: it may only ever be set to false. */
-const TDRZ_SET = /\btdrzEnable\b\s*[:=](?!=)(?!\s*false\b)/;
+/**
+ * Read in file and directory names only: a module named `speaker-id` or `SpeakerID`. Not in code, where the gate kit
+ * labels its recordings S01, S02 (`speakerIds`), which tells no voice apart.
+ */
+const NAME_ONLY_DENY: Record<string, RegExp> = { 'speaker id': /\bspeaker ?ids?\b/ };
+/**
+ * whisper.cpp's tinydiarize switch, as the app names it (`tdrzEnable`) or as whisper.cpp and its config do
+ * (`tdrz_enable`): it may only ever be set to false.
+ */
+const TDRZ_SET = /\btdrz_?enable\b["']?\s*[:=](?!=)(?!\s*(?:false|0|no)\b)/i;
 
 /** Where speech, the engine and the app live: the source, never a test that asserts the refusal. */
 const VOICE_ROOTS = ['packages', 'apps/mobile/src', 'apps/mobile/modules', 'apps/web/src', 'supabase/functions', 'experiments'];
@@ -130,20 +176,22 @@ export function voiceFindings(files: readonly { path: string; text?: string }[])
   for (const f of files) {
     if (isTest(f.path)) continue;
     const named = asWords(f.path.split('/').pop()!);
-    for (const [what, re] of Object.entries(VOICE_DENY)) if (re.test(named)) out.push(`${f.path}: ${what} in the name`);
-    if (f.text === undefined || !CODE.test(f.path)) continue;
+    for (const [what, re] of Object.entries({ ...VOICE_DENY, ...NAME_ONLY_DENY })) if (re.test(named)) out.push(`${f.path}: ${what} in the name`);
+    if (f.text === undefined) continue;
     const code = stripComments(f.text);
-    const words = asWords(code);
-    for (const [what, re] of Object.entries(VOICE_DENY)) if (re.test(words)) out.push(`${f.path}: ${what} in the code`);
-    if (TDRZ_SET.test(code)) out.push(`${f.path}: tdrzEnable set to something other than false`);
+    if (CODE.test(f.path)) {
+      const words = asWords(code);
+      for (const [what, re] of Object.entries(VOICE_DENY)) if (re.test(words)) out.push(`${f.path}: ${what} in the code`);
+    }
+    if ((CODE.test(f.path) || CONFIG.test(f.path)) && TDRZ_SET.test(code)) out.push(`${f.path}: tinydiarize set to something other than false`);
   }
   return out;
 }
 
 const voiceTree = () =>
-  VOICE_ROOTS.flatMap(walk)
+  tracked(VOICE_ROOTS)
     .filter((p) => !/^packages\/[^/]+\/(test|node_modules)\b/.test(p))
-    .map((path) => ({ path, text: CODE.test(path) && statSync(join(REPO, path)).isFile() ? read(path) : undefined }));
+    .map((path) => ({ path, text: (CODE.test(path) || CONFIG.test(path)) && statSync(join(REPO, path)).isFile() ? read(path) : undefined }));
 
 describe('[FR-AIS-45] the source has no voiceprint, speaker embedding, diarization or voice matching', () => {
   it('[FR-AIS-45] the deny-list scan fails on a planted module name, identifier or a tinydiarize switch turned on', () => {
@@ -162,14 +210,75 @@ describe('[FR-AIS-45] the source has no voiceprint, speaker embedding, diarizati
       'packages/core/src/diarization: diarization in the name',
       'apps/mobile/modules/scribe-audio/ios/SpeakerEmbedding.swift: speaker embedding in the name',
       'apps/mobile/src/lib/voice-match.logic.ts: voice matching in the name',
-      'apps/mobile/src/lib/takes.ts: same speaker in the code',
+      'apps/mobile/src/lib/takes.ts: same speaker or voice in the code',
       'supabase/functions/x/index.ts: speaker library in the code',
       'apps/mobile/src/lib/who.ts: speaker identification in the code',
-      'apps/mobile/src/lib/run.ts: tdrzEnable set to something other than false',
+      'apps/mobile/src/lib/run.ts: tinydiarize set to something other than false',
     ]);
   });
 
-  it('[FR-AIS-45] a comment, a refusal test, a speaker in a sentence and tdrzEnable: false pass', () => {
+  it('[FR-AIS-45] verb-first names (identifySpeaker, matchVoice, voiceEmbedding, isSameVoice) and a speaker-id module fail', () => {
+    const planted = [
+      { path: 'apps/mobile/src/lib/a.ts', text: 'export function identifySpeaker(pcm: Int16Array) { return pcm; }' },
+      { path: 'apps/mobile/src/lib/b.ts', text: 'export const recognizeSpeaker = () => 1;' },
+      { path: 'apps/mobile/src/lib/c.ts', text: 'export function matchVoice(a: number, b: number) { return a === b; }' },
+      { path: 'apps/mobile/src/lib/d.ts', text: 'export const compareVoices = (a: number, b: number) => a - b;' },
+      { path: 'apps/mobile/src/lib/e.ts', text: 'export const isSameVoice = (a: number, b: number) => a === b;' },
+      { path: 'apps/mobile/src/lib/f.ts', text: 'export const voiceEmbedding = new Float32Array(192);' },
+      { path: 'apps/mobile/src/lib/speaker-id.ts', text: 'export const x = 1;' },
+      { path: 'apps/mobile/modules/scribe-audio/ios/SpeakerID.swift', text: 'import Foundation' },
+      { path: 'apps/mobile/src/lib/speaker_ids', text: undefined },
+    ];
+    expect(voiceFindings(planted)).toEqual([
+      'apps/mobile/src/lib/a.ts: speaker identification in the code',
+      'apps/mobile/src/lib/b.ts: speaker identification in the code',
+      'apps/mobile/src/lib/c.ts: voice matching in the code',
+      'apps/mobile/src/lib/d.ts: voice matching in the code',
+      'apps/mobile/src/lib/e.ts: same speaker or voice in the code',
+      'apps/mobile/src/lib/f.ts: voice embedding in the code',
+      'apps/mobile/src/lib/speaker-id.ts: speaker id in the name',
+      'apps/mobile/modules/scribe-audio/ios/SpeakerID.swift: speaker id in the name',
+      'apps/mobile/src/lib/speaker_ids: speaker id in the name',
+    ]);
+  });
+
+  it('[FR-AIS-45] native C, C++ and Objective-C files are read, and tdrz_enable turned on in native code or config fails', () => {
+    const planted = [
+      { path: 'apps/mobile/modules/scribe-audio/cpp/run.cpp', text: 'void go(whisper_full_params &params) { params.tdrz_enable = true; }' },
+      { path: 'apps/mobile/modules/scribe-audio/cpp/run.c', text: 'struct whisper_full_params p = { .tdrz_enable = 1 };' },
+      { path: 'apps/mobile/modules/scribe-audio/ios/Run.mm', text: 'params.tdrz_enable = YES;' },
+      { path: 'apps/mobile/modules/scribe-audio/ios/Run.swift', text: 'params.tdrz_enable = true' },
+      { path: 'apps/mobile/modules/scribe-audio/config/decode.json', text: '{ "tdrz_enable": true }' },
+      { path: 'apps/mobile/modules/scribe-audio/cpp/who.hpp', text: 'float *speaker_embedding(const float *pcm);' },
+      { path: 'apps/mobile/modules/scribe-audio/cpp/who.cc', text: 'bool same_voice(int a, int b) { return a == b; }' },
+    ];
+    expect(voiceFindings(planted)).toEqual([
+      'apps/mobile/modules/scribe-audio/cpp/run.cpp: tinydiarize set to something other than false',
+      'apps/mobile/modules/scribe-audio/cpp/run.c: tinydiarize set to something other than false',
+      'apps/mobile/modules/scribe-audio/ios/Run.mm: tinydiarize set to something other than false',
+      'apps/mobile/modules/scribe-audio/ios/Run.swift: tinydiarize set to something other than false',
+      'apps/mobile/modules/scribe-audio/config/decode.json: tinydiarize set to something other than false',
+      'apps/mobile/modules/scribe-audio/cpp/who.hpp: speaker embedding in the code',
+      'apps/mobile/modules/scribe-audio/cpp/who.cc: same speaker or voice in the code',
+    ]);
+    const off = [
+      { path: 'apps/mobile/modules/scribe-audio/cpp/run.cpp', text: 'params.tdrz_enable = false; if (params.tdrz_enable == true) abort();' },
+      { path: 'apps/mobile/modules/scribe-audio/ios/Run.mm', text: 'params.tdrz_enable = NO;' },
+      { path: 'apps/mobile/modules/scribe-audio/config/decode.json', text: '{ "tdrz_enable": false }' },
+    ];
+    expect(voiceFindings(off)).toEqual([]);
+  });
+
+  it('[FR-AIS-45] a "/*" inside a string does not hide the code after it from the scan', () => {
+    const text = "const glob = 'recordings/*.wav';\nexport const speakerEmbedding = new Float32Array(192);\n/** A real comment. */\n";
+    expect(stripComments(text)).toContain('export const speakerEmbedding');
+    expect(stripComments('const url = "https://example.com"; // voiceprint\nconst b = `a /* b`; /* c */ const d = 1;')).toBe(
+      'const url = "https://example.com"; \nconst b = `a /* b`;  const d = 1;',
+    );
+    expect(voiceFindings([{ path: 'apps/mobile/src/lib/takes.ts', text }])).toEqual(['apps/mobile/src/lib/takes.ts: speaker embedding in the code']);
+  });
+
+  it('[FR-AIS-45] a comment, a refusal test, a speaker in a sentence, the gate kit\'s speakerIds and tinydiarize off pass', () => {
     const fine = [
       { path: 'apps/mobile/src/lib/transcribe-whisper.ts', text: '/** Never diarizes (tdrzEnable: false). */\nexport const a = 1; // no voiceprint' },
       { path: 'apps/mobile/test/transcribe-run.test.ts', text: "it('never diarizes', () => expect(DECODE_OPTIONS.tdrzEnable).toBe(false));" },
@@ -178,6 +287,25 @@ describe('[FR-AIS-45] the source has no voiceprint, speaker embedding, diarizati
       { path: 'experiments/gate-lib.ts', text: 'const speaker = p.speaker; const speakerIds = new Map<string, string>();' },
     ];
     expect(voiceFindings(fine)).toEqual([]);
+  });
+
+  it('[FR-AIS-45] the scans read tracked files only: an ignored folder on a set-up Mac is never read', () => {
+    // experiments/results/ is ignored (root .gitignore), as whisper.cpp, the venvs, hf, recordings and models are.
+    const dir = join(REPO, 'experiments', 'results', `bl1348-probe-${process.pid}`);
+    try {
+      mkdirSync(join(dir, 'speechbrain'), { recursive: true });
+      writeFileSync(join(dir, 'speechbrain', '__init__.py'), 'from speechbrain.inference.speaker import SpeakerRecognition\n');
+      writeFileSync(join(dir, 'tone-polish.ts'), 'export const identifySpeaker = 1;\n');
+      const ignored = execFileSync('git', ['check-ignore', join(dir, 'tone-polish.ts')], { cwd: REPO, encoding: 'utf8' });
+      expect(ignored.trim()).not.toBe('');
+      const tree = voiceTree();
+      expect(tree.some((f) => f.path.includes('bl1348-probe'))).toBe(false);
+      expect(tree.some((f) => f.path === 'experiments/gate-audio.ts')).toBe(true);
+      expect(voiceFindings(tree)).toEqual([]);
+      expect(tracked(['experiments']).some((p) => p.includes('bl1348-probe'))).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('[FR-AIS-45] the real tree passes, and the scan sees the speech code it is meant to guard', () => {
@@ -189,10 +317,10 @@ describe('[FR-AIS-45] the source has no voiceprint, speaker embedding, diarizati
     expect(voiceFindings(tree)).toEqual([]);
   });
 
-  it('[FR-AIS-45] tdrzEnable stays false in the one place the decode options are set', () => {
+  it('[FR-AIS-45] tinydiarize stays false in the one place the decode options are set', () => {
     const run = read('apps/mobile/src/lib/transcribe-run.ts');
     expect(run).toMatch(/export const DECODE_OPTIONS = \{[^}]*\btdrzEnable: false\b[^}]*\} as const;/);
-    const setters = voiceTree().filter((f) => f.text !== undefined && !isTest(f.path) && /\btdrzEnable\s*:/.test(stripComments(f.text!)));
+    const setters = voiceTree().filter((f) => f.text !== undefined && !isTest(f.path) && /\btdrz_?enable\b["']?\s*[:=](?!=)/i.test(stripComments(f.text!)));
     expect(setters.map((f) => f.path)).toEqual(['apps/mobile/src/lib/transcribe-run.ts']);
   });
 });
@@ -272,7 +400,7 @@ describe('[FR-AIS-54] no module under packages/core/src or apps/mobile/src is na
   });
 
   it('[FR-AIS-54] the real tree passes, and the scan sees both roots', () => {
-    const tree = MODULE_ROOTS.flatMap(walk);
+    const tree = tracked(MODULE_ROOTS);
     expect(tree).toContain('packages/core/src/pipeline.ts');
     expect(tree).toContain('apps/mobile/src/app/review.tsx');
     expect(tree.length).toBeGreaterThan(300);

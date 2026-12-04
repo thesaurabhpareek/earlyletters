@@ -5,8 +5,9 @@
  *  - the machine-writes phrase list (tidy; cleaned up; polished; improved; corrected; edited; written for you; we
  *    wrote; AI; summary), whole words: no parent-facing string may hold one;
  *  - the code deny-list (rewrite, polish, summar, paraphrase, translate, transliterat, tone, improve, suggest,
- *    classif, sentiment, mood), by word start: a parent-facing string may name one only in a sentence that refuses
- *    it ("We never rewrite your words"), and "translate" and "improve" never.
+ *    classif, sentiment, mood), by word start: a parent-facing string may name one only where a negation directly
+ *    governs it ("We never rewrite your words", "We do not summarize, polish or paraphrase"), and "translate" and
+ *    "improve" never. A negation earlier in the sentence does not count ("Don't worry, we polish every letter").
  * The module-name half of the row is packages/core/test/engine-guards.bl1348.test.ts.
  *
  * Parent-facing strings: every string this package exports (in-app words, emails, the store listing, the book,
@@ -14,7 +15,8 @@
  * (`apps/mobile/src/**` files named `copy.ts`, `*-copy.ts` or `*.copy.ts`, as rules.test.ts reads them). A `{name}`
  * placeholder is a slot, not a word, so it is read as a gap. A key is exempt only through ALLOWED, with its reason.
  */
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
@@ -33,19 +35,13 @@ function leaves(value: unknown, path = '', seen = new Set<unknown>()): Leaf[] {
 
 const REPO = join(__dirname, '..', '..', '..');
 const COPY_FILE = /^(copy|.+[.-]copy)\.ts$/;
+/** Tracked copy files under a folder (`git ls-files`): an untracked or ignored file is never read. */
 function copyFiles(dir: string): string[] {
-  let names: string[];
-  try {
-    names = readdirSync(dir);
-  } catch {
-    return [];
-  }
-  return names.flatMap((n) => {
-    const p = join(dir, n);
-    if (n === 'node_modules' || n.startsWith('.')) return [];
-    if (statSync(p).isDirectory()) return copyFiles(p);
-    return COPY_FILE.test(n) ? [p] : [];
-  });
+  return execFileSync('git', ['ls-files', '-z', '--', '.'], { cwd: dir, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+    .split('\0')
+    .filter((n) => n && COPY_FILE.test(n.split('/').pop()!))
+    .map((n) => join(dir, n))
+    .filter((p) => existsSync(p));
 }
 /** String literals that are values: not imports, types, property names or `require` paths. */
 function literals(file: string): Leaf[] {
@@ -84,7 +80,15 @@ export const MACHINE_WRITES: Record<string, RegExp> = {
 export const DENY_WORDS = ['rewrite', 'polish', 'summar', 'paraphrase', 'translate', 'transliterat', 'tone', 'improve', 'suggest', 'classif', 'sentiment', 'mood'] as const;
 /** Never in a parent-facing string, not even in a refusal (FR-AIS-54: only in refusal tests and these docs). */
 const NEVER = new Set<string>(['translate', 'improve']);
-const REFUSAL = /\b(?:never|not|don'?t|doesn'?t|won'?t|no)\b/i;
+/**
+ * A refusal governs a word only when the negation stands directly before it, with at most "ever" between ("never
+ * rewrite", "do not rewrite", "won't ever polish"), or when the word continues a list that a governed word started
+ * ("We do not summarize, polish or paraphrase"). "No" is not a refusal here, and neither is a negation elsewhere in
+ * the sentence ("If you're not sure, we suggest a first line").
+ */
+const NEGATION_BEFORE = /\b(?:never|not|don'?t|doesn'?t|won'?t|can'?t|cannot)\s+(?:ever\s+)?$/i;
+const LIST_ON = /^(?:,\s*|,?\s+(?:or|and|nor)\s+)$/i;
+const DENY_AT = new RegExp(`\\b(${DENY_WORDS.join('|')})\\w*`, 'gi');
 
 /** Keys a rule does not apply to, each with its written reason (Appendix A, Exemptions). Empty today. */
 export const ALLOWED: Record<string, { rule: string; reason: string }> = {};
@@ -99,11 +103,13 @@ export function machineWritesFindings(items: readonly Leaf[], allowed: Record<st
     const skip = Object.hasOwn(allowed, l.path) ? allowed[l.path].rule : null;
     for (const [rule, re] of Object.entries(MACHINE_WRITES)) if (rule !== skip && re.test(text)) out.push(`${l.path}: ${rule}`);
     for (const sentence of text.split(/(?<=[.!?])\s+/)) {
-      for (const word of DENY_WORDS) {
-        if (word === skip) continue;
-        const m = new RegExp(`\\b${word}\\w*`, 'i').exec(sentence);
-        if (!m) continue;
-        if (NEVER.has(word) || !REFUSAL.test(sentence.slice(0, m.index))) out.push(`${l.path}: ${word}`);
+      let refusedUpTo = -1;
+      for (const m of sentence.matchAll(DENY_AT)) {
+        const word = m[1].toLowerCase() as (typeof DENY_WORDS)[number];
+        const refused =
+          !NEVER.has(word) && (NEGATION_BEFORE.test(sentence.slice(0, m.index)) || (refusedUpTo >= 0 && LIST_ON.test(sentence.slice(refusedUpTo, m.index))));
+        refusedUpTo = refused ? m.index + m[0].length : -1;
+        if (!refused && word !== skip) out.push(`${l.path}: ${word}`);
       }
     }
   }
@@ -146,6 +152,21 @@ describe('[FR-AIS-54] parent-facing strings never say the machine writes, shapes
     ]);
   });
 
+  it('[FR-AIS-54] a negation elsewhere in the sentence is no refusal: only one directly before the word counts', () => {
+    const planted: Leaf[] = [
+      { path: 'a', text: "If you're not sure, we suggest a first line." },
+      { path: 'b', text: "Don't worry, we polish every letter for you." },
+      { path: 'c', text: 'No time to type, so we rewrite it as you go.' },
+      { path: 'd', text: "Not sure what to say, so we'll suggest a first line." },
+      { path: 'e', text: "If it doesn't sound right, we adjust the tone." },
+      { path: 'f', text: 'No rewrites here.' },
+      { path: 'g', text: 'We never shorten your words, and we polish them.' },
+      { path: 'h', text: 'We never rewrite your words, but we rewrite the title.' },
+      { path: 'i', text: 'We do not ask, we summarize.' },
+    ];
+    expect(machineWritesFindings(planted)).toEqual(['a: suggest', 'b: polish', 'c: rewrite', 'd: suggest', 'e: tone', 'f: rewrite', 'g: polish', 'h: rewrite', 'i: summar']);
+  });
+
   it('[FR-AIS-54] a refusal, a placeholder, the parent editing their own words and "said" pass', () => {
     const fine: Leaf[] = [
       { path: 'a', text: 'We never rewrite your words, shorten them or write for you.' },
@@ -155,13 +176,16 @@ describe('[FR-AIS-54] parent-facing strings never say the machine writes, shapes
       { path: 'e', text: 'Exactly as said' },
       { path: 'f', text: "J'ai dit bonjour, said Asha." },
       { path: 'g', text: 'A milestone? No, a stone.' },
+      { path: 'h', text: 'The app never rewrites what a person says.' },
+      { path: 'i', text: "We don't rewrite, and we won't ever polish." },
+      { path: 'j', text: 'It does not summarize, paraphrase, nor rewrite.' },
     ];
     expect(machineWritesFindings(fine)).toEqual([]);
   });
 
   it('[FR-AIS-54] an exemption needs its key and covers only its own rule', () => {
     const items: Leaf[] = [{ path: 'x.y', text: 'Your summary, polished.' }];
-    expect(machineWritesFindings(items, { 'x.y': { rule: 'summary' } })).toEqual(['x.y: polished', 'x.y: polish', 'x.y: summar']);
+    expect(machineWritesFindings(items, { 'x.y': { rule: 'summary' } })).toEqual(['x.y: polished', 'x.y: summar', 'x.y: polish']);
     expect(Object.keys(ALLOWED)).toEqual([]);
   });
 

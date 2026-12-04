@@ -43,6 +43,7 @@ import {
   type Tier,
 } from '../apps/mobile/src/lib/models/catalog';
 import { cleanSpoken, spokenEditLevel } from '../apps/mobile/src/lib/transcription-queue/clean';
+import { SILENCE_DBFS, isNearSilent } from '../apps/mobile/src/lib/transcribe-energy';
 import { PLAN_DEFAULTS, planChunks, vadWindows } from '../apps/mobile/src/lib/transcribe-plan';
 import { joinChunks, looksLikeLoop, speechOnly } from '../apps/mobile/src/lib/transcribe-post';
 import { DEFAULT_PROMPT_SEEDS, PROMPT_TOKEN_CAP, chunkPrompt, isDictionaryEcho, stripPromptEcho } from '../apps/mobile/src/lib/transcribe-prompt';
@@ -240,6 +241,13 @@ const PROBE_SPANS = [
   { startMs: 70_000, endMs: 71_000 },
 ];
 
+/**
+ * The near-silence skip in front of the voice detector (findSpeech, transcribe-energy.ts) on 30 ms frames held at
+ * -80 to -20 dBFS in 1 dB steps: which ones it would skip. A window it skips never reaches the detector (FR-AIS-39).
+ */
+const nearSilenceProbe = (): boolean[] =>
+  Array.from({ length: 61 }, (_, i) => isNearSilent(new Int16Array(480).fill(Math.round(32768 * 10 ** ((-80 + i) / 20)))));
+
 /** The shipped model for a language and tier (ADR 0015: first hosted entry), unless a candidate is named. */
 export function gateModel(language: SpeechLanguage, tier: Tier, override?: SpeechModelId): { id: SpeechModelId; shipped: boolean } {
   const shipped = asrModelFor(language, tier).id;
@@ -260,7 +268,7 @@ export function fingerprintFor(language: SpeechLanguage, tier: Tier, pack: PackI
     engineVersion: ENGINE_VERSION,
     decoder: `whisper.cpp ${WHISPER_CPP_BUILD.version}`,
     prompt: shortHash([seed, PROMPT_TOKEN_CAP, chunkPrompt(PROBE_DICTIONARY, language), chunkPrompt([], language)]),
-    vadSettings: shortHash([VAD_OPTIONS, vadWindows(11 * 60_000)]),
+    vadSettings: shortHash([VAD_OPTIONS, vadWindows(11 * 60_000), SILENCE_DBFS, nearSilenceProbe()]),
     planner: shortHash([PLAN_DEFAULTS, planChunks(PROBE_SPANS, 72_000)]),
     post: shortHash([
       speechOnly('[MUSIC] Asha laughed. (applause)'),
