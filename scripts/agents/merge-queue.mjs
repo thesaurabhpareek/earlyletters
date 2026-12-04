@@ -8,7 +8,7 @@
 //   node scripts/agents/merge-queue.mjs                    table of all open non-draft PRs
 //   node scripts/agents/merge-queue.mjs --only READY       only rows with that verdict
 //   node scripts/agents/merge-queue.mjs --quiet-minutes 20 head must be quiet 20 min (default 10)
-//   node scripts/agents/merge-queue.mjs --json             machine-readable rows
+//   node scripts/agents/merge-queue.mjs --json             machine-readable rows, cleaned and capped like the table (toJson)
 //   node scripts/agents/merge-queue.mjs --base <branch>    list PRs into that base (default develop)
 //   node scripts/agents/merge-queue.mjs --all-bases       list every base; other bases show OTHER-BASE, no ready line
 //   node scripts/agents/merge-queue.mjs --repo owner/name  default thesaurabhpareek/earlyletters (validated)
@@ -18,19 +18,33 @@
 // write path in this file. No token is read or printed here; `gh` holds its own login.
 // The one exception, only with the CR-149 flag on: a local `git merge-tree --write-tree --no-messages <base sha> <head>`
 // in this checkout, then `git diff-tree -r -z --raw --no-renames --ignore-submodules=none <base sha> <tree>` on the tree
-// it wrote (CR-70's mode check), both as `git --no-replace-objects` so a local replace ref cannot swap a commit (execFile,
-// no shell, every argument checked to be 40 lowercase hex). They write no ref, index or working-tree file (only tree and
-// blob objects into the local object store). Both commits must already be in the local clone, e.g. `git fetch origin
-// develop refs/pull/<n>/head`; the queue never fetches, and a missing commit is "could not run", which keeps the strict
-// rule. Use a full clone: in a partial (promisor) clone git may fetch a missing object from the remote by itself
-// (GIT_TERMINAL_PROMPT=0 makes that fail at once rather than wait on a prompt). Grafts are off (GIT_GRAFT_FILE).
+// it wrote (CR-70's mode check), both as `git --no-replace-objects -c core.commitGraph=false` (execFile, no shell, every
+// argument checked to be 40 lowercase hex): a local replace ref cannot swap a commit, and parents and merge bases come
+// from the commit objects, not from a commit-graph file that could disagree with them. They write no ref, index or
+// working-tree file (only tree and blob objects into the local object store). Both commits must already be in the local
+// clone, e.g. `git fetch origin develop refs/pull/<n>/head`; a missing commit is "could not run", which keeps the strict
+// rule. Grafts are off: GIT_GRAFT_FILE is the null device (os.devNull: /dev/null, or \\.\nul on Windows, which no
+// user can create as a file, where a made-up path such as C:\nonexistent could be).
+// No fetch, no prompt: the queue never fetches, and git must not fetch for it. In a partial (promisor) clone git fetches
+// a missing object from the remote by itself, so GIT_NO_LAZY_FETCH=1 turns that off (git 2.45.1, and the maintenance
+// releases cut with it back to 2.39.4; distributions backport it, so check `git help git`). An older git ignores that
+// variable, so GIT_ALLOW_PROTOCOL=none is set too (git 2.6.1 and later): it allows only a protocol named "none", which no
+// transport is, so the lazy fetch is refused before any connection, ssh included. Either way the read fails with a
+// missing object and the result is "could not run". GIT_TERMINAL_PROMPT=0 stops git's own credential prompt only; it
+// does not stop ssh from asking on the terminal, which is why the fetch is refused outright (and the 60 s timeout is
+// the last stop). Use a full clone anyway: in a partial clone rule 2 fails whenever the merge needs a blob it lacks.
+// Shallow clones and alternates: a shallow clone ($GIT_DIR/shallow) only hides parents, it never adds one. If the merge
+// base lies past the shallow boundary the two commits look unrelated, merge-tree refuses them (exit 128) and the result
+// is "could not run", the strict rule. Alternates (objects/info/alternates, GIT_ALTERNATE_OBJECT_DIRECTORIES) lend
+// objects from another store; an object is named by its hash, so a lent object cannot change what a sha means, and a
+// store that lost objects fails the read ("could not run"). Both are local state, trusted like the rest below.
 // What the queue trusts: the checkout it runs from and the environment it runs in. merge-tree reads that checkout's own
 // attributes (the working tree's .gitattributes, $GIT_DIR/info/attributes, core.attributesFile, the system
 // gitattributes file, attr.tree and GIT_ATTR_SOURCE), and a merge driver configured there is a command merge-tree runs,
-// which can turn a conflict into a clean merge; its merge.* and other config, the commit-graph file and any inherited
-// GIT_DIR or GIT_CONFIG_* variables count too. The PR's own .gitattributes is not used, and rule 4 holds any PR that
-// changes one. So run it from a clean develop checkout with a plain environment, never from a PR's worktree (there the
-// script itself would be PR content anyway).
+// which can turn a conflict into a clean merge; its merge.* and other config, the shallow file, the alternates and any
+// inherited GIT_DIR or GIT_CONFIG_* variables count too. The PR's own .gitattributes is not used, and rule 4 holds any
+// PR that changes one. So run it from a clean develop checkout with a plain environment, never from a PR's worktree
+// (there the script itself would be PR content anyway).
 //
 // Rules it applies:
 // - A review counts only if the FIRST LINE of a PR comment is exactly
@@ -60,6 +74,12 @@
 //   header or gh stderr is ever read, printed or logged. A READY row is followed by one
 //   line for Karma (CR-73): `#<n> ready for Karma to merge (CR-73) at <40-char head sha>`
 //   (JSON key `mergeNote`, was `founderAsk`). Nobody is asked to approve, comment or paste.
+// - Printing (BL-2318): buildQueue's rows hold names as GitHub gave them, and checks are matched on those raw names, so a
+//   run named like a required check plus a hidden character is a different check, never the same one. Every string is
+//   cleaned only on the way out, by printable(), for the table and for --json alike: clean() (no control, bidi, format
+//   or other invisible character), the words "ready for Karma" broken up so a PR-controlled path or name cannot spell a
+//   ready line even in the middle of a note, and a cap of MAX_PRINTED characters per string (MAX_LINE per table line).
+//   The one string left whole is the row's own mergeNote, which this file builds from the PR number and two shas.
 // - Security lens (CR-73): if an otherwise ready PR touches the trigger list (SECURITY_LENS_PATHS,
 //   the CR-70 founder-only path list) and no counted review at head has a `Lens:` line naming
 //   `security` or `security-architect`, the verdict is NEEDS-REVIEW with `reason: "security lens
@@ -123,6 +143,7 @@
 //   READY CR-149 (no overlap, merge-tree clean, source: run its tests and tsc on the scratch merge first)   the same, source
 import { execFile } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+import { devNull } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -439,17 +460,21 @@ export const cr149FlagOn = (env) => env?.[CR149_FLAG] === "1";
 export const CR149_BASE = "develop";
 const SHA40 = /^[0-9a-f]{40}$/;
 /**
- * The environment for the two local git reads: the caller's, with grafts turned off. `--no-replace-objects` does not
- * cover `info/grafts`, so GIT_GRAFT_FILE points at a path that never exists, and a local graft cannot make git read a
- * commit with other parents. GIT_TERMINAL_PROMPT=0 makes a partial clone that tries to fetch fail at once instead of
- * waiting on a credential prompt until the timeout.
+ * The environment for the two local git reads: the caller's, with these set after it so the caller cannot undo them.
+ * `--no-replace-objects` does not cover `info/grafts`, so GIT_GRAFT_FILE is the null device, which reads as an empty
+ * graft list on every system (a made-up path is a file someone can create on Windows), and a local graft cannot make
+ * git read a commit with other parents. GIT_NO_LAZY_FETCH=1 and GIT_ALLOW_PROTOCOL=none keep a partial clone from
+ * fetching a missing object (the first on newer git, the second on any git since 2.6.1; see the header), so the read
+ * fails as "could not run". GIT_TERMINAL_PROMPT=0 stops git's own credential prompt (ssh's is stopped by the refusal).
  */
-const GIT_ENV = { ...process.env, GIT_GRAFT_FILE: "/nonexistent/merge-queue-no-grafts", GIT_TERMINAL_PROMPT: "0" };
+const GIT_ENV = { ...process.env, GIT_GRAFT_FILE: devNull, GIT_TERMINAL_PROMPT: "0", GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "none" };
+/** Leads both git reads: no replace refs, and no commit-graph file (parents and merge bases come from the commits). */
+const GIT_READ = ["--no-replace-objects", "-c", "core.commitGraph=false"];
 /** The repo root of this checkout (scripts/agents/../..): the only place the local `git merge-tree` runs. */
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 /**
- * CR-149 rule 2, default implementation: `git --no-replace-objects merge-tree --write-tree --no-messages <baseSha> <head>`
+ * CR-149 rule 2, default implementation: `git --no-replace-objects -c core.commitGraph=false merge-tree --write-tree --no-messages <baseSha> <head>`
  * in this checkout, through execFile (never a shell). Returns "clean" (exit 0 and gitModeCheck "ok" on the tree it wrote), "special"
  * (exit 0, but gitModeCheck found a symlink or submodule), "conflict" (exit 1) or "error" (anything else: an argument
  * that is not 40 lowercase hex, a commit missing from the local clone, a timeout, an output over maxBuffer, a git older
@@ -459,14 +484,14 @@ const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
  * is "error", never "clean".
  * Both commits must already be in the local clone (for example `git fetch origin develop refs/pull/<n>/head`); the
  * queue never fetches. merge-tree writes tree and blob objects into the local object store, but no ref, no index and no
- * working-tree file, and it writes nothing on GitHub (in a full clone it reads nothing from it either; see the header).
+ * working-tree file, it writes nothing on GitHub, and it fetches nothing: a partial clone's lazy fetch is refused (see the header).
  * `run` and `cwd` are injectable for tests only.
  */
 export function gitMergeTree(baseSha, head, { run = execFile, cwd = REPO_ROOT, timeout = 60000 } = {}) {
   if (![baseSha, head].every((s) => typeof s === "string" && SHA40.test(s))) return Promise.resolve("error");
   return new Promise((resolve) => {
     try {
-      run("git", ["--no-replace-objects", "merge-tree", "--write-tree", "--no-messages", baseSha, head], { cwd, timeout, maxBuffer: 16 * 1024 * 1024, windowsHide: true, env: GIT_ENV }, (err, stdout) => {
+      run("git", [...GIT_READ, "merge-tree", "--write-tree", "--no-messages", baseSha, head], { cwd, timeout, maxBuffer: 16 * 1024 * 1024, windowsHide: true, env: GIT_ENV }, (err, stdout) => {
         const tree = String(stdout ?? "").split("\n", 1)[0];
         const wrote = SHA40.test(tree); // --write-tree printed a tree id
         if (err) return resolve(err.code === 1 && !err.killed && !err.signal && wrote ? "conflict" : "error");
@@ -505,7 +530,7 @@ export function readRawModes(out) {
 
 /**
  * CR-70's mode check on the CR-149 scratch merge (FU-17a). The files API shows no file mode, so CR-70 checks the dry-run
- * merge itself: `git --no-replace-objects diff-tree -r -z --raw --no-renames --ignore-submodules=none <baseSha> <tree>`
+ * merge itself: `git --no-replace-objects -c core.commitGraph=false diff-tree -r -z --raw --no-renames --ignore-submodules=none <baseSha> <tree>`
  * in this checkout, through execFile (never a shell), both arguments 40 lowercase hex. -r lists files inside folders; a submodule shows
  * as one 160000 entry, and --ignore-submodules=none keeps a .gitmodules `ignore` setting from hiding it; --no-renames
  * lists a rename as a delete and an add, so the modes of both its paths are read. Returns "ok", "special" (a mode
@@ -516,7 +541,7 @@ export function gitModeCheck(baseSha, tree, { run = execFile, cwd = REPO_ROOT, t
   if (![baseSha, tree].every((s) => typeof s === "string" && SHA40.test(s))) return Promise.resolve("error");
   return new Promise((resolve) => {
     try {
-      run("git", ["--no-replace-objects", "diff-tree", "-r", "-z", "--raw", "--no-renames", "--ignore-submodules=none", baseSha, tree], { cwd, timeout, maxBuffer: 64 * 1024 * 1024, windowsHide: true, env: GIT_ENV }, (err, stdout) => {
+      run("git", [...GIT_READ, "diff-tree", "-r", "-z", "--raw", "--no-renames", "--ignore-submodules=none", baseSha, tree], { cwd, timeout, maxBuffer: 64 * 1024 * 1024, windowsHide: true, env: GIT_ENV }, (err, stdout) => {
         resolve(err ? "error" : readRawModes(String(stdout ?? "")));
       });
     } catch {
@@ -600,10 +625,14 @@ export const cr149Verdict = (cls) => (cls === "docs" || cls === "test"
 
 /** AIE-G20 (AIE-R46): the check whose result a reviewer's focused run can hide. */
 export const SUITE_CHECK = "tests and content rules";
-/** Pure: conclusion of the newest run of SUITE_CHECK at the head ("pending" if unfinished), or "-" if there is none. */
+/**
+ * Pure: conclusion of the newest run of SUITE_CHECK at the head ("pending" if unfinished), or "-" if there is none.
+ * The name must be exactly SUITE_CHECK as GitHub gave it: a run named SUITE_CHECK plus a hidden character is another
+ * check, so a newer green one cannot stand in for a red suite (BL-2318). Cleaning is for printing, never for matching.
+ */
 export function suiteState(runs) {
   let newest;
-  for (const r of runs) if (clean(r.name) === SUITE_CHECK && (!newest || (r.id ?? 0) > (newest.id ?? 0))) newest = r;
+  for (const r of runs) if (r.name === SUITE_CHECK && (!newest || (r.id ?? 0) > (newest.id ?? 0))) newest = r;
   return !newest ? "-" : newest.status !== "completed" ? "pending" : clean(newest.conclusion ?? "pending");
 }
 /** Pure: true when a counted PASS stands at head but the suite is red ("PASS over a red suite"). */
@@ -641,6 +670,53 @@ export function hotFileGroups(rows) {
 const HIDDEN_RE = /[\p{Default_Ignorable_Code_Point}\p{Cf}\u2028\u2029\ufff9-\ufffb]/gu;
 /** Strip ANSI escape sequences, control characters and HIDDEN_RE characters from anything printed. */
 export const clean = (v) => String(v ?? "").replace(/\u001b\[[0-9;?]*[ -\/]*[@-~]/g, "").replace(/[\u0000-\u001f\u007f-\u009f]/g, "").replace(HIDDEN_RE, "");
+
+/** Longest string printed from a row, in code points (BL-2318; Review B on #2248 asked for about 120 for paths). */
+export const MAX_PRINTED = 300;
+/** Longest table line: twelve capped cells and their padding fit; only a note that lists many names is cut. */
+export const MAX_LINE = 4000;
+/** Pure: `s` cut to `max` code points (never half a surrogate pair), with a visible count of what was cut. */
+const cap = (s, max) => {
+  const cps = Array.from(s);
+  return cps.length > max ? `${cps.slice(0, max).join("")}...[${cps.length - max} more]` : s;
+};
+/** The words a reader looks for in a ready line, with any spacing and case (clean() has already removed hidden ones). */
+const READY_WORDS = /(ready)\s+(for)\s+(karma)/giu;
+/**
+ * Pure: one string as it may be printed: clean(), then the words "ready for Karma" broken up as "ready [PR text] for
+ * Karma", then capped at `max`. A path or check name is PR content, so it may spell `#8 ready for Karma to merge ...`;
+ * at the start of a line clean() already stops that (no line break survives), but a reader that greps the report, or
+ * an agent that reads it, must not find one in the middle of a note either (BL-2318, Review B on #2248).
+ */
+export const show = (v, max = MAX_PRINTED) => cap(clean(v).replace(READY_WORDS, "$1 [PR text] $2 $3"), max);
+const printableValue = (v) => {
+  if (typeof v === "string") return show(v);
+  if (Array.isArray(v)) return v.map(printableValue);
+  if (v && typeof v === "object") {
+    const seen = new Set();
+    // Keys are check names and lens names too. Two raw names can clean to one, so a later one is marked, never merged,
+    // and Object.fromEntries defines a key such as __proto__ as a plain property.
+    return Object.fromEntries(Object.entries(v).map(([k, x]) => {
+      let name = show(k);
+      for (let n = 2; seen.has(name); n += 1) name = `${show(k)} [dup ${n}]`;
+      seen.add(name);
+      return [name, printableValue(x)];
+    }));
+  }
+  return v;
+};
+/**
+ * Pure: a copy of one buildQueue row with every string and every key passed through show(). The row's own mergeNote is
+ * only cleaned: this file builds it from the PR number, the head sha and (CR-149 only) develop and a 40-hex base sha, so
+ * it holds no PR text, and it is the one place the words "ready for Karma" are meant to be read.
+ */
+export function printable(row) {
+  const out = printableValue(row);
+  if (row && typeof row === "object" && typeof row.mergeNote === "string") out.mergeNote = clean(row.mergeNote);
+  return out;
+}
+/** The --json output: every row through printable(), Infinity as null. */
+export const toJson = (rows) => JSON.stringify(rows.map(printable), (k, v) => (v === Infinity ? null : v), 2);
 
 /**
  * Strict first line: `## Review A|B at <40 lowercase hex>: <verdict words>`.
@@ -705,13 +781,17 @@ export function reviewState(comments, head) {
   };
 }
 
-/** Newest run per name -> state string: missing, pending, or the conclusion. */
+/**
+ * Newest run per name -> state string: missing, pending, or the conclusion. Names are matched exactly as GitHub gave
+ * them, never after clean(): clean() strips hidden characters, so a run named `required` plus U+200B would otherwise
+ * be the same check as `required`, and a newer green one would hide a red one (BL-2318). Keys stay raw; printable()
+ * cleans them on the way out. A macOS check with a hidden character is a third macOS entry, which can only hold a PR.
+ */
 export function checkState(runs, required = FALLBACK_REQUIRED) {
   const newest = new Map();
   let queued = 0;
   let inProgress = 0;
-  for (const r0 of runs) {
-    const r = { ...r0, name: clean(r0.name) };
+  for (const r of runs) {
     if (r.status === "queued") queued++;
     if (r.status === "in_progress") inProgress++;
     const prev = newest.get(r.name);
@@ -719,7 +799,7 @@ export function checkState(runs, required = FALLBACK_REQUIRED) {
   }
   const stateOf = (r) => (!r ? "missing" : r.status !== "completed" ? "pending" : (r.conclusion ?? "pending"));
   const out = { queued, inProgress, macos: {} };
-  for (const name of required) out[name] = stateOf(newest.get(clean(name)));
+  for (const name of required) out[name] = stateOf(newest.get(name));
   for (const [name, r] of newest) if (MACOS_CHECKS.some((re) => re.test(name))) out.macos[name] = stateOf(r);
   return out;
 }
@@ -792,7 +872,7 @@ export async function buildQueue({ api, repo = DEFAULT_REPO, now = new Date(), q
       let ctx;
       try {
         const rsc = (await get(`repos/${repo}/branches/${encodeURIComponent(base)}/protection`))?.required_status_checks;
-        ctx = [...new Set([...(rsc?.contexts ?? []), ...(rsc?.checks ?? []).map((c) => c.context)].map(clean))];
+        ctx = [...new Set([...(rsc?.contexts ?? []), ...(rsc?.checks ?? []).map((c) => c.context)].filter((c) => typeof c === "string"))];
         if (!ctx.length) throw new Error("no contexts");
       } catch {
         ctx = FALLBACK_REQUIRED;
@@ -881,7 +961,10 @@ export async function buildQueue({ api, repo = DEFAULT_REPO, now = new Date(), q
   return rows.sort((a, b) => a.number - b.number);
 }
 
-export function formatTable(allRows) {
+export function formatTable(input) {
+  // Every string below comes from printable(): cleaned, "ready for Karma" broken up, capped (BL-2318). The notes add only
+  // this file's own words around those strings, and the ready lines are each row's own mergeNote.
+  const allRows = input.map(printable);
   const stale = allRows.filter((r) => r.verdict === "STALE-UNKNOWN");
   const rows = allRows.filter((r) => r.verdict !== "STALE-UNKNOWN");
   const rev = (r) => `${r.reviews.A ? "A" : r.reviews.staleLenses.includes("A") ? "a" : "-"}${r.reviews.B ? "B" : r.reviews.staleLenses.includes("B") ? "b" : "-"}`;
@@ -890,7 +973,7 @@ export function formatTable(allRows) {
   const body = rows.map((r) => [
     `#${r.number}`, r.head, r.base, r.pushAgeMinutes === null ? "?" : String(r.pushAgeMinutes), rev(r), r.suite ?? "-",
     r.mergeable_state, ck(r), `${r.checks.queued}/${r.checks.inProgress}`, r.watch.length ? "WATCH " + r.watch.join(",") : "-", r.claim || "-", r.verdict,
-  ]);
+  ].map((c) => cap(c, MAX_PRINTED))); // a cell that joins many names (required, watch) is capped as one string
   const w = head.map((h, i) => Math.max(h.length, ...body.map((b) => b[i].length)));
   const line = (cells) => cells.map((c, i) => c.padEnd(w[i])).join("  ").trimEnd();
   const blockedNotes = rows.filter((r) => Object.keys(r.reviews.blocked).length).map((r) => `note: #${r.number} review not met, newest at head: ${Object.entries(r.reviews.blocked).map(([l, w]) => `${l}=${clean(w)}`).join(", ")}`);
@@ -911,7 +994,7 @@ export function formatTable(allRows) {
   const parked = stale.length
     ? ["", `stale-unknown (${stale.length}): mergeability unknown and head older than 7 days; not in the table above, no ready line`, ...stale.map((r) => `  #${r.number} base ${r.base}, last push ${days(r)} days ago, head ${r.head}`)]
     : [];
-  return [line(head), ...body.map(line), "", "rev: AB = counted PASS at this head; lowercase = PASS only at an older sha; - = none. suite: conclusion of `tests and content rules` at head, - = no run", ...blockedNotes, ...held, ...lensNotes, ...baseNotes, ...cr149Notes, ...redNotes, ...hotNotes, ...asks, ...parked].join("\n");
+  return [line(head), ...body.map(line), "", "rev: AB = counted PASS at this head; lowercase = PASS only at an older sha; - = none. suite: conclusion of `tests and content rules` at head, - = no run", ...blockedNotes, ...held, ...lensNotes, ...baseNotes, ...cr149Notes, ...redNotes, ...hotNotes, ...asks, ...parked].map((l) => cap(l, MAX_LINE)).join("\n");
 }
 
 function ghApi(path, { method = "GET" } = {}) {
@@ -952,7 +1035,7 @@ async function main() {
   let rows = await buildQueue({ api: ghApi, repo: o.repo, quietMinutes: o.quietMinutes, claims, notices, base: o.base, allBases: o.allBases, cr149: cr149FlagOn(process.env) });
   if (o.only) rows = rows.filter((r) => r.verdict === o.only || r.verdict.startsWith(`${o.only} `));
   for (const n of new Set(notices)) console.error(n);
-  console.log(o.json ? JSON.stringify(rows, (k, v) => (v === Infinity ? null : v), 2) : formatTable(rows));
+  console.log(o.json ? toJson(rows) : formatTable(rows));
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

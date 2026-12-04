@@ -3,9 +3,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, mkdtempSync, writeFileSync, symlinkSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
+import { tmpdir, devNull } from "node:os";
 import { execFileSync } from "node:child_process";
 import { STALE_UNKNOWN_MINUTES, securityLensHits, touchesSecurityLens, namedLenses, SECURITY_LENS_NAMES, SECURITY_LENS_CLASSES, buildQueue, workspaceOf, staleBase, parseReview, parseClaims, parseArgs, formatTable, suiteState, passOverRedSuite, hotFileHits, hotFileGroups, reviewState, touchesNative, clean, TRUSTED_ASSOCIATIONS, filesSince, UNREADABLE, parseCodeowners, protectedPathHits, touchesProtectedPath, classifyPr, CR149_FLAG, cr149FlagOn, evaluateCr149, gitMergeTree, gitModeCheck, readRawModes, SPECIAL_MODES, cr149Verdict, verdictFor } from "./merge-queue.mjs";
+// BL-2318 exports, read through the namespace so that on a file without them only the tests that use them fail.
+import * as MQ from "./merge-queue.mjs";
+const { toJson, printable, show, MAX_PRINTED, MAX_LINE, checkState: checkStateOf, SUITE_CHECK: SUITE } = MQ;
 
 const OLD = "c5cfa0cfaa96a0ba97ca5f34629747ab0badf438";
 const HEAD = "a83634ced2a5ecf32717bf833f941b892fc660b9";
@@ -108,7 +111,7 @@ test("every request is a GET on a repo path; output never contains Authorization
   const calls = [];
   const rows = await buildQueue({ api: fake({ comments: [review("A", HEAD), review("B", HEAD)], calls }), now: NOW });
   assert.ok(calls.length > 0 && calls.every((c) => c.method === "GET" && c.path.startsWith("repos/")));
-  const out = formatTable(rows) + JSON.stringify(rows);
+  const out = formatTable(rows) + toJson(rows);
   assert.doesNotMatch(out, /authorization|bearer|token/i);
 });
 
@@ -374,11 +377,11 @@ test("ANSI and control characters are stripped from check names, base and claim 
   assert.equal(claims[7], "ops");
   const runs = [...good, run(9, "evil\u001b[31m\u0007 check", "success")];
   const rows = await buildQueue({ api: fake({ comments: [], runs }), now: NOW });
-  const out = formatTable(rows) + JSON.stringify(rows);
+  const out = formatTable(rows) + toJson(rows);
   assert.doesNotMatch(out, /[\u0000-\u0008\u000b-\u001f]/.source ? /\u001b|\u0007/ : /x/);
   const mac = [...good, run(10, "iOS simulator build\u001b[31m (x)", "failure")];
   const wr = await buildQueue({ api: fake({ comments: [review("A", HEAD), review("B", HEAD)], runs: mac, files: ["package-lock.json"] }), now: NOW });
-  assert.doesNotMatch(JSON.stringify(wr) + formatTable(wr), /\u001b/);
+  assert.doesNotMatch(toJson(wr) + formatTable(wr), /\u001b/);
 });
 
 test("--repo is validated", () => {
@@ -959,6 +962,9 @@ test("CR-149 rule 1 and 4: an entry with only an old name, or a blank or non-str
 // nothing new.
 // ---------------------------------------------------------------------------------------------------------------------
 const DEV1 = "1111111111111111111111111111111111111111";
+// The two git reads lead with these (FU-17b, BL-2318), and a mock tells them apart by their subcommand.
+const GIT_READ_ARGS = ["--no-replace-objects", "-c", "core.commitGraph=false"];
+const sub = (args) => args.find((a) => a === "merge-tree" || a === "diff-tree");
 const DEV2 = "2222222222222222222222222222222222222222";
 const DEV3 = "3333333333333333333333333333333333333333";
 const b64 = (text) => ({ encoding: "base64", content: Buffer.from(text).toString("base64").replace(/(.{60})/g, "$1\n") });
@@ -1018,7 +1024,7 @@ test("CR-149 flag: the flag is read in one place only, main(), which passes cr14
   // (FU-17b, grafts off). GIT_ENV never reads the flag, and nothing else reads process.env.
   assert.equal(src.match(/process\.env/g).length, 2);
   assert.match(src, /cr149: cr149FlagOn\(process\.env\)/);
-  assert.match(src, /const GIT_ENV = \{ \.\.\.process\.env, GIT_GRAFT_FILE: "[^"]+", GIT_TERMINAL_PROMPT: "0" \};/);
+  assert.match(src, /const GIT_ENV = \{ \.\.\.process\.env, GIT_GRAFT_FILE: devNull, GIT_TERMINAL_PROMPT: "0", GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "none" \};/);
   assert.equal(src.match(/\[CR149_FLAG\]/g).length, 1, "one lookup of the flag, in cr149FlagOn");
   // GIT_ENV carries the whole environment, so a flag read through it would pass the checks above: pin where it is used
   // (its definition and the two git calls) and that the flag is read once, from process.env.
@@ -1270,22 +1276,22 @@ test("CR-149: formatTable prints the relaxed note and the failed note, and clean
 test("CR-149 rule 2 default (gitMergeTree): refuses an argument that is not 40 hex without running git, reads only the exit code", async () => {
   const ran = [];
   // merge-tree prints the tree id; the mode check that follows (diff-tree) prints nothing, an empty diff.
-  const run = (cmd, args, opts, cb) => { ran.push({ cmd, args, opts }); cb(null, args[1] === "merge-tree" ? `${DEV3}\n` : "", "noise"); };
+  const run = (cmd, args, opts, cb) => { ran.push({ cmd, args, opts }); cb(null, sub(args) === "merge-tree" ? `${DEV3}\n` : "", "noise"); };
   for (const [a, b] of [["abc", HEAD], [HEAD, "--output=/tmp/x"], [HEAD.toUpperCase(), HEAD], [HEAD, `${HEAD} --foo`], [undefined, HEAD], [HEAD, null]]) {
     assert.equal(await gitMergeTree(a, b, { run }), "error", `${a} ${b}`);
   }
   assert.equal(ran.length, 0, "git never runs on a bad argument");
   assert.equal(await gitMergeTree(DEV1, HEAD, { run }), "clean");
-  assert.deepEqual([ran[0].cmd, ran[0].args], ["git", ["--no-replace-objects", "merge-tree", "--write-tree", "--no-messages", DEV1, HEAD]]);
+  assert.deepEqual([ran[0].cmd, ran[0].args], ["git", [...GIT_READ_ARGS, "merge-tree", "--write-tree", "--no-messages", DEV1, HEAD]]);
   assert.equal(ran[0].opts.timeout, 60000);
   assert.ok(ran[0].opts.maxBuffer > 0 && !ran[0].opts.shell);
-  assert.deepEqual([ran[1].cmd, ran[1].args], ["git", ["--no-replace-objects", "diff-tree", "-r", "-z", "--raw", "--no-renames", "--ignore-submodules=none", DEV1, DEV3]], "FU-17a: the mode check runs on the tree merge-tree wrote");
+  assert.deepEqual([ran[1].cmd, ran[1].args], ["git", [...GIT_READ_ARGS, "diff-tree", "-r", "-z", "--raw", "--no-renames", "--ignore-submodules=none", DEV1, DEV3]], "FU-17a: the mode check runs on the tree merge-tree wrote");
   assert.ok(ran[1].opts.timeout > 0 && !ran[1].opts.shell);
   for (const r of ran.slice(0, 2)) {
-    assert.match(r.opts.env.GIT_GRAFT_FILE, /^\/nonexistent\//, `FU-17b: ${r.args[1]} runs with grafts off`);
-    assert.equal(r.opts.env.GIT_TERMINAL_PROMPT, "0", `FU-17b: ${r.args[1]} never prompts`);
+    assert.equal(r.opts.env.GIT_GRAFT_FILE, devNull, `FU-17b, BL-2318: ${sub(r.args)} runs with grafts off (the null device)`);
+    assert.equal(r.opts.env.GIT_TERMINAL_PROMPT, "0", `FU-17b: ${sub(r.args)} never prompts`);
   }
-  const exit = (err, stdout = `${DEV3}\nconflict info\n`) => (cmd, args, opts, cb) => cb(err, args[1] === "merge-tree" ? stdout : "", "");
+  const exit = (err, stdout = `${DEV3}\nconflict info\n`) => (cmd, args, opts, cb) => cb(err, sub(args) === "merge-tree" ? stdout : "", "");
   assert.equal(await gitMergeTree(DEV1, HEAD, { run: exit(Object.assign(new Error("x"), { code: 1 })) }), "conflict");
   // git 2.43 exits 1 for a commit it cannot find too, with no tree id on stdout: that is "could not run", not a conflict.
   assert.equal(await gitMergeTree(DEV1, HEAD, { run: exit(Object.assign(new Error("x"), { code: 1 }), "") }), "error");
@@ -1339,14 +1345,14 @@ test("FU-17a: gitModeCheck runs diff-tree on 40-hex arguments only, through exec
   }
   assert.equal(ran.length, 0, "git never runs on a bad argument");
   assert.equal(await gitModeCheck(DEV1, DEV3, { run: out(null, "") }), "ok");
-  assert.deepEqual([ran[0].cmd, ran[0].args], ["git", ["--no-replace-objects", "diff-tree", "-r", "-z", "--raw", "--no-renames", "--ignore-submodules=none", DEV1, DEV3]]);
+  assert.deepEqual([ran[0].cmd, ran[0].args], ["git", [...GIT_READ_ARGS, "diff-tree", "-r", "-z", "--raw", "--no-renames", "--ignore-submodules=none", DEV1, DEV3]]);
   assert.ok(!ran[0].opts.shell && ran[0].opts.maxBuffer > 0 && ran[0].opts.timeout > 0);
   assert.equal(await gitModeCheck(DEV1, DEV3, { run: out(null, RAW("000000", "120000", "A", "l")) }), "special");
   assert.equal(await gitModeCheck(DEV1, DEV3, { run: out(Object.assign(new Error("x"), { code: 128 }), "") }), "error");
   assert.equal(await gitModeCheck(DEV1, DEV3, { run: out(null, "garbage") }), "error");
   assert.equal(await gitModeCheck(DEV1, DEV3, { run: () => { throw new Error("spawn"); } }), "error");
   // Wired into gitMergeTree: a clean merge whose tree has a symlink is "special", and a mode check that fails is "error".
-  const both = (diff) => (cmd, args, opts, cb) => cb(diff instanceof Error && args[1] === "diff-tree" ? diff : null, args[1] === "merge-tree" ? `${DEV3}\n` : diff instanceof Error ? "" : diff, "");
+  const both = (diff) => (cmd, args, opts, cb) => cb(diff instanceof Error && sub(args) === "diff-tree" ? diff : null, sub(args) === "merge-tree" ? `${DEV3}\n` : diff instanceof Error ? "" : diff, "");
   assert.equal(await gitMergeTree(DEV1, HEAD, { run: both(RAW("000000", "160000", "A", "vendor/x")) }), "special");
   assert.equal(await gitMergeTree(DEV1, HEAD, { run: both(Object.assign(new Error("x"), { code: 128 })) }), "error");
   assert.equal(await gitMergeTree(DEV1, HEAD, { run: both("not raw") }), "error");
@@ -1481,4 +1487,166 @@ test("FU-17b: real git, a local graft cannot turn a symlink merge clean (GIT_GRA
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// BL-2318: the hardening left after #2248 (CR-70, CR-149). Each test names the item it proves.
+const READY_LINE = /#\d+ ready for Karma to merge/gi;
+
+test("BL-2318 item 1: both git reads run with -c core.commitGraph=false, so a commit-graph file cannot change parents or the merge base", async () => {
+  const ran = [];
+  const run = (cmd, args, opts, cb) => { ran.push(args); cb(null, sub(args) === "merge-tree" ? `${DEV3}\n` : "", ""); };
+  assert.equal(await gitMergeTree(DEV1, HEAD, { run }), "clean");
+  assert.equal(ran.length, 2);
+  for (const args of ran) {
+    const at = args.indexOf(sub(args));
+    assert.deepEqual(args.slice(0, at), ["--no-replace-objects", "-c", "core.commitGraph=false"], `${sub(args)}: the options sit before the subcommand`);
+  }
+});
+
+test("BL-2318 item 2: --json output is cleaned and every string, key included, is capped", () => {
+  const long = `docs/${"a".repeat(5000)}.md`;
+  const row = {
+    number: 8, head: HEAD, base: "develop", verdict: "NEEDS-REVIEW", reason: "security lens missing",
+    securityHits: [`scripts/agents/x\u202egpj.mjs`, long, `docs/a.md${String.fromCodePoint(0xe0049, 0xe0047)}`],
+    checks: { queued: 0, inProgress: 0, required: "success", macos: Object.fromEntries([["iOS simulator build\u200b", "failure"], ["iOS simulator build", "success"], ["__proto__", "success"]]) },
+    claim: "ops\u001b[2J", mergeNote: undefined,
+  };
+  const out = toJson([row]);
+  assert.doesNotMatch(out, /[\u202a-\u202e\u2066-\u2069\u200b-\u200f\ufeff\u001b]|[\u{e0000}-\u{e007f}]/u, "no bidi, zero-width, tag or escape character");
+  const [back] = JSON.parse(out);
+  const strings = [];
+  const walk = (v) => { if (typeof v === "string") strings.push(v); else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) { strings.push(k); walk(x); } };
+  walk(back);
+  assert.ok(strings.every((x) => Array.from(x).length <= MAX_PRINTED + 20), "every string is capped");
+  assert.equal(back.securityHits[1], `${long.slice(0, MAX_PRINTED)}...[${long.length - MAX_PRINTED} more]`, "a cut string says how much was cut");
+  assert.equal(back.securityHits[0], "scripts/agents/xgpj.mjs");
+  assert.equal(back.claim, "ops");
+  // Two raw names that clean to one stay two entries, and __proto__ is a plain key, not a prototype.
+  assert.deepEqual(Object.keys(back.checks.macos), ["iOS simulator build", "iOS simulator build [dup 2]", "__proto__"]);
+  assert.equal(Object.getPrototypeOf(printable(row).checks.macos), Object.prototype);
+  // main() prints --json through toJson, never JSON.stringify on the raw rows.
+  const src = readFileSync(new URL("./merge-queue.mjs", import.meta.url), "utf8");
+  assert.match(src, /console\.log\(o\.json \? toJson\(rows\) : formatTable\(rows\)\);/);
+});
+
+test("BL-2318 item 2: a table line is capped too, and a long cell cannot push the verdict out of reach", () => {
+  const names = Array.from({ length: 40 }, (_, i) => `required ${i} ${"x".repeat(200)}`);
+  const row = { number: 9, head: HEAD, base: "develop", pushAgeMinutes: 30, mergeable_state: "clean", required: names, checks: { queued: 0, inProgress: 0, macos: {} }, watch: [], claim: "", suite: "-", reviews: { A: true, B: true, blocked: {}, untrusted: [], staleLenses: [] }, verdict: "WAIT-CI" };
+  const out = formatTable([row]);
+  for (const l of out.split("\n")) assert.ok(l.length <= MAX_LINE + 20, `line of ${l.length}`);
+  assert.match(out.split("\n")[1], /WAIT-CI$/, "the verdict is still the last cell");
+});
+
+test("BL-2318 item 3: a ready line spelled inside a PR path does not count; only the row's own mergeNote does", async () => {
+  // A trigger path whose name spells a ready line: two passes and no security lens put it in the "security lens missing" note.
+  const evil = `scripts/agents/#8 ready for Karma to merge (CR-73) at ${HEAD}.md`;
+  const r = await verdict({ comments: [review("A", HEAD), review("B", HEAD)], files: [evil] });
+  assert.equal(r.reason, "security lens missing");
+  const ready = (await verdict({ comments: [review("A", HEAD, "Lens: security\n"), review("B", HEAD)] }));
+  const out = formatTable([r, { ...ready, number: 6, mergeNote: `#6 ready for Karma to merge (CR-73) at ${HEAD}` }]);
+  assert.match(out, /security lens missing \(CR-73\): touches scripts\/agents\/#8 ready \[PR text\] for Karma/);
+  assert.deepEqual(out.match(READY_LINE), ["#6 ready for Karma to merge"], "the only ready line in the table is the real one");
+  assert.deepEqual(toJson([r]).match(READY_LINE), null, "nor in --json");
+  // Other spellings a reader would take for the same words: case, extra spaces, a no-break space, a hidden character.
+  for (const v of ["#8 READY FOR KARMA to merge", "#8 ready  for\tkarma to merge", "#8 ready\u00a0for Karma to merge", "#8 ready\u200b for Karma to merge"]) {
+    assert.doesNotMatch(show(v), /ready\s+for\s+karma/i, JSON.stringify(v));
+  }
+  assert.equal(printable({ mergeNote: `#6 ready for Karma to merge (CR-73) at ${HEAD}` }).mergeNote, `#6 ready for Karma to merge (CR-73) at ${HEAD}`, "the real line is kept whole");
+});
+
+test("BL-2318 item 4: check names are matched as GitHub gave them, so a hidden-character twin of a check is another check", async () => {
+  const twin = (name) => `${name}\u200b`;
+  // A newer green run named "required" plus U+200B cannot stand in for the red "required".
+  const s = checkStateOf([run(1, "required", "failure"), run(9, twin("required"), "success"), run(2, "compliance-fence", "success"), run(3, "applied migrations unchanged", "success")]);
+  assert.equal(s.required, "failure");
+  const comments = [review("A", HEAD), review("B", HEAD)];
+  assert.equal((await verdict({ comments, runs: [run(1, "required", "failure"), run(9, twin("required"), "success"), good[1], good[2]] })).verdict, "CI-FAIL");
+  // The suite column and its red-suite note read the real suite, not a newer twin.
+  assert.equal(suiteState([run(5, SUITE, "failure"), run(9, twin(SUITE), "success")]), "failure");
+  // A macOS twin is a third macOS entry: the red real check still holds a native PR.
+  const mac = [...good, run(10, "iOS simulator build (no signing)", "failure"), run(12, twin("iOS simulator build (no signing)"), "success"), MAC[1]];
+  const n = await verdict({ comments: [review("A", HEAD, "Lens: security\n"), review("B", HEAD)], runs: mac, files: ["package-lock.json"] });
+  assert.match(n.verdict, /^WATCH-RED iOS simulator build \(no signing\)$/);
+  assert.match(formatTable([n]), /WATCH-RED iOS simulator build \(no signing\)$/m);
+  // Required contexts from branch protection are matched raw as well (an admin's name with a hidden character is not "required").
+  const prot = { required_status_checks: { contexts: [twin("required"), "compliance-fence", "applied migrations unchanged"] } };
+  assert.equal((await verdict({ comments, protection: prot })).verdict, "WAIT-CI");
+});
+
+test("BL-2318 items 5 and 6: the git reads refuse a lazy fetch on any git (GIT_NO_LAZY_FETCH, and GIT_ALLOW_PROTOCOL=none for older git)", async () => {
+  const ran = [];
+  const run = (cmd, args, opts, cb) => { ran.push(opts.env); cb(null, sub(args) === "merge-tree" ? `${DEV3}\n` : "", ""); };
+  await gitMergeTree(DEV1, HEAD, { run });
+  assert.equal(ran.length, 2);
+  for (const env of ran) {
+    assert.equal(env.GIT_NO_LAZY_FETCH, "1");
+    assert.equal(env.GIT_ALLOW_PROTOCOL, "none", "no transport is named none, so every fetch is refused, ssh included");
+    assert.equal(env.GIT_TERMINAL_PROMPT, "0");
+  }
+});
+
+test("BL-2318 items 5 and 6: real git, a partial clone does not fetch a missing blob for the queue; the merge could not run", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "mq-bl2318-lazy-"));
+  try {
+    const plainEnv = { ...process.env };
+    for (const k of ["GIT_NO_LAZY_FETCH", "GIT_ALLOW_PROTOCOL", "GIT_DIR", "GIT_WORK_TREE"]) delete plainEnv[k];
+    const g = (cwd, ...args) => execFileSync("git", ["-c", "user.name=Asha", "-c", "user.email=asha@example.invalid", "-c", "commit.gpgsign=false", ...args], { cwd, encoding: "utf8", env: plainEnv, stdio: ["ignore", "pipe", "ignore"] }).trim();
+    const src = join(dir, "src");
+    g(dir, "init", "-q", "-b", "main", src);
+    g(src, "config", "uploadpack.allowFilter", "true");
+    writeFileSync(join(src, "a.txt"), "1\n2\n3\n4\n5\n");
+    g(src, "add", "a.txt");
+    g(src, "commit", "-q", "-m", "base");
+    g(src, "checkout", "-q", "-b", "left");
+    writeFileSync(join(src, "a.txt"), "L\n2\n3\n4\n5\n");
+    g(src, "commit", "-q", "-am", "left");
+    const left = g(src, "rev-parse", "HEAD");
+    g(src, "checkout", "-q", "-b", "right", "main");
+    writeFileSync(join(src, "a.txt"), "1\n2\n3\n4\nR\n");
+    g(src, "commit", "-q", "-am", "right");
+    const right = g(src, "rev-parse", "HEAD");
+    // Both sides change a.txt, so the merge must read its blobs, and the blob:none clone has none of them.
+    const part = join(dir, "part");
+    g(dir, "clone", "-q", "--no-checkout", "--filter=blob:none", `file://${src}`, part);
+    g(part, "fetch", "-q", "origin", "left", "right");
+    const missing = () => g(part, "rev-list", "--objects", "--missing=print", "--all").split("\n").filter((l) => l.startsWith("?")).length;
+    const before = missing();
+    assert.ok(before > 0, "the clone is missing blobs");
+    assert.equal(await gitMergeTree(left, right, { cwd: part }), "error", "could not run: the strict rule holds");
+    assert.equal(missing(), before, "nothing was fetched from the promisor remote");
+    // Control: plain git in the same clone does fetch them, so the test exercised a real lazy fetch.
+    assert.match(g(part, "merge-tree", "--write-tree", "--no-messages", left, right), /^[0-9a-f]{40}$/);
+    assert.equal(missing(), 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("BL-2318 item 7: grafts are off through the null device, never a made-up path that Windows would let a user create", async () => {
+  const ran = [];
+  const run = (cmd, args, opts, cb) => { ran.push(opts.env); cb(null, sub(args) === "merge-tree" ? `${DEV3}\n` : "", ""); };
+  await gitMergeTree(DEV1, HEAD, { run });
+  for (const env of ran) assert.equal(env.GIT_GRAFT_FILE, devNull);
+  const src = readFileSync(new URL("./merge-queue.mjs", import.meta.url), "utf8");
+  assert.doesNotMatch(src.split("\n").filter((l) => !l.trimStart().startsWith("//") && !l.trimStart().startsWith("*")).join("\n"), /nonexistent/, "no made-up path in the code");
+});
+
+test("BL-2318 item 9: clean() strips format characters that are not default-ignorable (Arabic number signs, Egyptian hieroglyph controls)", () => {
+  // Each is \p{Cf} but not \p{Default_Ignorable_Code_Point}: only the \p{Cf} part of HIDDEN_RE removes them.
+  const cf = [0x0600, 0x0601, 0x0602, 0x0603, 0x0604, 0x0605, 0x06dd, 0x070f, 0x0890, 0x0891, 0x08e2, 0x110bd, 0x110cd, 0x13430, 0x13438, 0x13439, 0x1343f];
+  for (const cp of cf) {
+    const ch = String.fromCodePoint(cp);
+    assert.ok(/\p{Cf}/u.test(ch) && !/\p{Default_Ignorable_Code_Point}/u.test(ch), `U+${cp.toString(16)} is a format character outside the default-ignorable set`);
+    assert.equal(clean(`do${ch}cs/a.md`), "docs/a.md", `U+${cp.toString(16)}`);
+  }
+});
+
+test("BL-2318 (kept rule): a review heading that adds a word such as delta, or puts one after the sha, is not a counted review", async () => {
+  const bad = [`## Review A delta at ${HEAD}: PASS`, `## Delta Review A at ${HEAD}: PASS`, `## Review A (delta) at ${HEAD}: PASS`, `## Review A at ${HEAD} delta: PASS`];
+  for (const b of bad) assert.equal(parseReview(b), null, b);
+  // The heading itself parses, but "PASS (delta)" is not one of the two passing words, so it holds the lens.
+  assert.equal(parseReview(`## Review A at ${HEAD}: PASS (delta)`).word, "PASS (delta)");
+  const comments = (a) => [{ body: a, author_association: "MEMBER" }, review("B", HEAD)];
+  for (const b of bad) assert.equal((await verdict({ comments: comments(b) })).verdict, "NEEDS-REVIEW", b);
+  assert.equal((await verdict({ comments: comments(`## Review A at ${HEAD}: PASS (delta)`) })).verdict, "BLOCKED-REVIEW");
 });
