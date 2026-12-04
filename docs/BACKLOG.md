@@ -12679,11 +12679,11 @@ Source: reviews of merged PRs #1998, #2007, #2008, #2010, #2012, #2024 and #2026
 - Done when: `[J19] a link to Listen does not start recording by itself` passes on a web journeys run.
 - Source: status sync of 24 Nov 2026, fourth batch (CI run 45428180578). Not verified: the web value of `useScreenReader()` was read from the PR text, not from the hook.
 
-## Review follow-ups of 4 Dec 2026 (BL-2251 to BL-2258; filed by the product agent, docs only)
+## Review follow-ups of 4 Dec 2026 (BL-2296 to BL-2303; filed by the product agent, docs only)
 
-Ids start at BL-2251: the highest id on `develop` is BL-2244 and an open PR title uses BL-2245, plus a gap of five. Every row is a follow-up to a PR open on 4 Dec 2026; none edits a row owned by that PR. The platform age signal module (BL-1030 and its siblings) stays a 1.0.1 must under CCO-29 (`docs/agents/exec/RULINGS.md`, D-17 in `docs/agents/cto/RULINGS.md`); this batch does not touch it.
+Ids start at BL-2296: the highest id on `develop` is BL-2244 and open PR #2228 files BL-2245 to BL-2290 (read 4 Dec 2026), plus a gap of five. Every row is a follow-up to a PR open on 4 Dec 2026; none edits a row owned by that PR. The platform age signal module (BL-1030 and its siblings) stays a 1.0.1 must under CCO-29 (`docs/agents/exec/RULINGS.md`, D-17 in `docs/agents/cto/RULINGS.md`); this batch does not touch it.
 
-#### BL-2251 Reads of other members' letters and child details through table access are not gated on sensitive-data consent after withdrawal
+#### BL-2296 Reads of other members' letters and child details through table access are not gated on sensitive-data consent after withdrawal
 - Status: ready. Mode: agent. Owner: data architect. Milestone: M15. Size: M. Depends on: none.
 - Priority: High. Gate: none.
 - Satisfies: CR-179 (FR-PRV-20); refines BL-2143.
@@ -12692,7 +12692,7 @@ Ids start at BL-2251: the highest id on `develop` is BL-2244 and an open PR titl
 - Done when: the listing and counsel's reading are recorded in `docs/legal/` or the exec rulings, and each reachable path has its own follow-up row or a recorded reason it stays open.
 - Source: review of PR #2141, 4 Dec 2026.
 
-#### BL-2252 The deleted-letter tombstone guard lists only some columns
+#### BL-2297 The deleted-letter tombstone guard lists only some columns
 - Status: ready. Mode: agent. Owner: data architect. Milestone: M15. Size: S. Depends on: none.
 - Priority: Medium. Gate: none.
 - Satisfies: refines BL-2143; CR-179.
@@ -12701,7 +12701,7 @@ Ids start at BL-2251: the highest id on `develop` is BL-2244 and an open PR titl
 - Done when: each listed column rejects a change on a deleted letter in `npm run test:db`, red on the old guard and green after.
 - Source: review of PR #2141, 4 Dec 2026.
 
-#### BL-2253 Docs and the QA row M-27 still say no ZIP64 and a 3.9 GB cap
+#### BL-2298 Docs and the QA row M-27 still say no ZIP64 and a 3.9 GB cap
 - Status: ready. Mode: agent. Owner: export owner. Milestone: M15. Size: XS. Depends on: none.
 - Priority: Low. Gate: none.
 - Satisfies: refines BL-388; NS-52-R17.
@@ -12710,7 +12710,7 @@ Ids start at BL-2251: the highest id on `develop` is BL-2244 and an open PR titl
 - Done when: a grep for `3.9 GB` and `no ZIP64` in `docs` finds only history, and M-27 expects one file over 4 GB.
 - Source: review of PR #2252, 4 Dec 2026.
 
-#### BL-2254 A pasted code of the wrong length counts as a wrong code
+#### BL-2299 A pasted code of the wrong length counts as a wrong code
 - Status: ready. Mode: agent. Owner: mobile engineer. Milestone: M15. Size: S. Depends on: none.
 - Priority: Medium. Gate: none.
 - Satisfies: CR-189; refines the 8-digit code work of PR #2275.
@@ -12719,7 +12719,7 @@ Ids start at BL-2251: the highest id on `develop` is BL-2244 and an open PR titl
 - Done when: `npx vitest run` on the new test file passes; a 7-digit paste does not submit and does not count as an attempt.
 - Source: review of PR #2275, 4 Dec 2026.
 
-#### BL-2255 The foreign-key catalog scan can pass while scanning nothing, and composite keys are not covered
+#### BL-2300 The foreign-key catalog scan can pass while scanning nothing, and composite keys are not covered
 - Status: ready. Mode: agent. Owner: data architect. Milestone: M15. Size: S. Depends on: none.
 - Priority: Medium. Gate: none.
 - Satisfies: refines BL-581; PR #2272.
@@ -12728,7 +12728,7 @@ Ids start at BL-2251: the highest id on `develop` is BL-2244 and an open PR titl
 - Done when: `node supabase/tests/run.mjs <the sweep test>` fails when the scan is made empty and passes on the real catalog.
 - Source: review of PR #2272, 4 Dec 2026.
 
-#### BL-2256 Other places still quote the old Welcome line
+#### BL-2301 Other places still quote the old Welcome line
 - Status: ready. Mode: agent. Owner: content. Milestone: M15. Size: S. Depends on: none.
 - Priority: Medium. Gate: none.
 - Satisfies: refines BL-1469; PR #2270.
@@ -12737,7 +12737,7 @@ Ids start at BL-2251: the highest id on `develop` is BL-2244 and an open PR titl
 - Done when: the grep above finds only history, and `npm test -w packages/content` passes.
 - Source: review of PR #2270, 4 Dec 2026.
 
-#### BL-2257 Device check of the Storage row for a recording that will not delete
+#### BL-2302 Device check of the Storage row for a recording that will not delete
 - Status: ready. Mode: agent. Owner: qa engineer. Milestone: M15. Size: S. Depends on: none.
 - Priority: Low. Gate: none.
 - Satisfies: refines BL-1446; PR #2266.
@@ -12746,7 +12746,7 @@ Ids start at BL-2251: the highest id on `develop` is BL-2244 and an open PR titl
 - Done when: the evidence file records the announcement, the focus target and an AX5 note, each passed or noted.
 - Source: review of PR #2266, 4 Dec 2026. Not verified: no device was used.
 
-#### BL-2258 A distinct wire name for the support cancel refusal, if the app needs its own copy
+#### BL-2303 A distinct wire name for the support cancel refusal, if the app needs its own copy
 - Status: ready. Mode: agent. Owner: platform. Milestone: M15. Size: XS. Depends on: none.
 - Priority: Low. Gate: none.
 - Satisfies: refines BL-551; PR #2268.
