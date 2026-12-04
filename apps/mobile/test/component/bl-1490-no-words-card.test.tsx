@@ -10,7 +10,8 @@
  * whole, with no line limit, not disabled and not hidden from VoiceOver, and nothing else is offered (no Try again, no
  * Record again); on the letter page the note is whole and the card's one action, "Write the words", is the same; and
  * neither line says nobody spoke (D-084). At AX5 the app's own large-text branches run (the a11y hooks read the scale);
- * react-native-web draws no text scale, so the markup itself is the same at both sizes.
+ * react-native-web draws no text scale, so the card's own markup is the same at both sizes (the letter page's top bar
+ * and padding do change at AX5).
  * What it does NOT prove: VoiceOver's focus order, the height of the stack on an SE at AX5, or scrolling; those are
  * device checks, and docs/qa/DEVICE_TEST_PLAN.md has no step for this card yet (a follow-up row). The spoken title is
  * bl-1490-no-words-said.test.tsx.

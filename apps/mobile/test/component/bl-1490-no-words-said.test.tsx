@@ -10,7 +10,8 @@
  *
  * What this proves: nothing is said before Review has dissolved in; then the title, "No words in this one", is said
  * once, and only the title (never the letter's words, never the body); later renders of the same card say nothing
- * more. What it does NOT prove: whether VoiceOver speaks it on a phone, or over what; that is the device plan.
+ * more. What it does NOT prove: whether VoiceOver speaks it on a phone, or over what; that is a device check, and
+ * docs/qa/DEVICE_TEST_PLAN.md has no step for this card yet (a follow-up row).
  *
  * Stood in: React (the hooks stand-in), React Native and the drawing parts (plain names, never called), the route's
  * params, the store (one draft for Asha), the words queue, the player, and the parts of Review that need a phone.
