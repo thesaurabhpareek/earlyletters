@@ -167,7 +167,10 @@ export function useFromName(input: { draftId: string | null; keptEntryId: string
     shown: (parent) => {
       if (kept) return kept;
       const s = signatureForKeep({ typed, parentSignsAs: parent, offered, paused });
-      return s.ok ? s.authorSignsAs : parent;
+      if (s.ok) return s.authorSignsAs;
+      // Paused, the name Keep refuses is the one shown, so the refusal line under it reads true (BL-2350); with the
+      // control shown its sheet holds the name, as before.
+      return paused ? typed.trim() : parent;
     },
     signatureFor: (parent) => {
       const s = signatureForKeep({ typed, parentSignsAs: parent, offered, paused });
