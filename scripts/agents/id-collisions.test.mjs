@@ -2,11 +2,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { readFileSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { readFileSync, mkdtempSync, writeFileSync, rmSync, chmodSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { addedIds, definedIds, developIds, findCollisions, nextApplyFile, selectPrs, definesIds, report, EXEC_KINDS, KINDS, nextRulingId, unknownExecPrefixes, wholeFileReader, addedTextOf, WHOLE_LIMITS, OVERFLOW } from "./id-collisions.mjs";
+import { addedIds, definedIds, developIds, findCollisions, nextApplyFile, selectPrs, definesIds, report, EXEC_KINDS, KINDS, nextRulingId, unknownExecPrefixes, wholeFileReader, addedTextOf, WHOLE_LIMITS, OVERFLOW, ghText, jsonText, prReport, openPrTexts, definitionCounts } from "./id-collisions.mjs";
 import { nextIds } from "./hardening.mjs";
 
 const here = (f) => fileURLToPath(new URL(f, import.meta.url));
@@ -358,6 +358,9 @@ const BASE_BACKLOG = ["# Backlog", "", "#### BL-2249 Older task [High]", "Depend
 const blHeads = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => `#### BL-${from + i} Follow-up ${i + 1} [Medium]`).join("\n");
 const HEAD_BACKLOG = `${BASE_BACKLOG}\n${blHeads(2251, 2258)}\n`;
 const noPatch = { filename: BACKLOG, status: "modified", patch: null, changes: 513 };
+// The compare answer the reader takes the merge base from, and its size in bytes.
+const MB = (sha) => JSON.stringify({ merge_base_commit: { sha } });
+const MB_BYTES = MB("0".repeat(40)).length;
 
 test("#2228: a BACKLOG.md with no patch is read whole at the head, and its BL-2251 clashes with another PR's", () => {
   const prs = [
@@ -419,14 +422,14 @@ test("the live reader asks gh for the merge base and the raw file, as argument a
   const fetchText = (args) => {
     calls.push(args);
     assert.ok(Array.isArray(args));
-    if (args[0].includes("/compare/")) return `${BASE}\n`;
+    if (args[0].includes("/compare/")) return MB(BASE);
     assert.deepEqual(args.slice(0, 2), ["-H", "Accept: application/vnd.github.raw"]);
     const m = /^repos\/o\/r\/contents\/(.+)\?ref=([0-9a-f]{40})$/.exec(args[2]);
     return files[`${m[2]}:${decodeURIComponent(m[1])}`] ?? null;
   };
   const read = wholeFileReader("o/r", fetchText);
   assert.deepEqual(read(HEAD, noPatch), { head: HEAD_BACKLOG, base: BASE_BACKLOG });
-  assert.deepEqual(calls[0], [`repos/o/r/compare/develop...${HEAD}?per_page=1`, "--jq", ".merge_base_commit.sha"]);
+  assert.deepEqual(calls[0], [`repos/o/r/compare/develop...${HEAD}?per_page=1`]);
   assert.equal(calls[2][2], `repos/o/r/contents/docs/BACKLOG.md?ref=${BASE}`);
   // The merge base is fetched once per head.
   read(HEAD, noPatch);
@@ -441,6 +444,7 @@ test("the live reader asks gh for the merge base and the raw file, as argument a
   assert.equal(read(HEAD, { filename: "docs/backlog/new.md", status: "modified" }), null);
   assert.equal(wholeFileReader("o/r", () => null)(HEAD, noPatch), null);
   assert.equal(wholeFileReader("o/r", () => "not a sha\n")(HEAD, noPatch), null);
+  assert.equal(wholeFileReader("o/r", (a) => (a[0].includes("/compare/") ? MB("main") : HEAD_BACKLOG))(HEAD, noPatch), null);
   assert.equal(read(undefined, noPatch), null);
 });
 
@@ -505,7 +509,7 @@ test("whole reads have a per-run budget, a checked head sha and no dot segments"
   const BASE = "d".repeat(40);
   let contentCalls = 0;
   const fetchText = (args) => {
-    if (args[0].includes("/compare/")) return `${BASE}\n`;
+    if (args[0].includes("/compare/")) return MB(BASE);
     contentCalls++;
     return "#### BL-2001 x\n";
   };
@@ -514,7 +518,7 @@ test("whole reads have a per-run budget, a checked head sha and no dot segments"
   assert.ok(read(HEAD, noPatch));
   assert.equal(read(HEAD, noPatch), null, "the third file is over the file budget");
   const small = wholeFileReader("o/r", () => "x".repeat(600), { files: 10, bytes: 1000 });
-  const smallBase = wholeFileReader("o/r", (a) => (a[0].includes("/compare/") ? `${BASE}\n` : "x".repeat(600)), { files: 10, bytes: 1000 });
+  const smallBase = wholeFileReader("o/r", (a) => (a[0].includes("/compare/") ? MB(BASE) : "x".repeat(600)), { files: 10, bytes: 1000 });
   assert.equal(small(HEAD, noPatch), null, "no merge base, nothing read");
   assert.equal(smallBase(HEAD, noPatch), null, "head and base together pass the byte budget");
   assert.equal(smallBase(HEAD, noPatch), null, "and the budget stays spent");
@@ -540,21 +544,21 @@ test("the byte budget counts bytes, caps each call at what is left, and is spent
   const caps = [];
   let n = 0;
   const fetchText = (args, cap) => {
-    if (args[0].includes("/compare/")) return `${BASE}\n`;
+    if (args[0].includes("/compare/")) return MB(BASE);
     caps.push(cap);
     n++;
     return n === 1 ? OVERFLOW : "x";
   };
   const read = wholeFileReader("o/r", fetchText, { files: 10, bytes: 1000 });
   assert.equal(read(HEAD, noPatch), null, "an overflowed head read fails");
-  assert.deepEqual(caps, [1000], "the call may read no more than the budget left");
+  assert.deepEqual(caps, [1000 - MB_BYTES], "the call may read no more than the budget left, after the merge-base answer");
   assert.equal(read(HEAD, noPatch), null, "and spends the budget, so nothing more is fetched");
   assert.equal(n, 1);
   // Three-byte characters count as three bytes: head and base are 600 bytes each (400 characters together), so
   // the pair passes a 1000-byte budget that a character count would let through.
-  const wide = wholeFileReader("o/r", (a) => (a[0].includes("/compare/") ? `${BASE}\n` : "\u20ac".repeat(200)), { files: 10, bytes: 1000 });
+  const wide = wholeFileReader("o/r", (a) => (a[0].includes("/compare/") ? MB(BASE) : "\u20ac".repeat(200)), { files: 10, bytes: 1000 });
   assert.equal(wide(HEAD, noPatch), null);
-  const narrow = wholeFileReader("o/r", (a) => (a[0].includes("/compare/") ? `${BASE}\n` : "e".repeat(200)), { files: 10, bytes: 1000 });
+  const narrow = wholeFileReader("o/r", (a) => (a[0].includes("/compare/") ? MB(BASE) : "e".repeat(200)), { files: 10, bytes: 1000 });
   assert.ok(narrow(HEAD, noPatch), "400 one-byte characters fit");
 });
 
@@ -563,4 +567,280 @@ test("file names from PR data print as printable ASCII, so a name cannot forge a
   const out = report({ added: [], collisions: [{ kind: "BL", id: "BL-1", prs: [1, 2], onDevelop: false }], unchecked: [{ pr: 1, file: evil }], whole: [{ pr: 2, file: evil }] });
   for (const line of out.split("\n")) assert.match(line, /^[\x20-\x7e]*$/);
   assert.equal(out.split("\n").filter((l) => l.startsWith("No id collisions")).length, 0);
+});
+
+// ---------- follow-ups to the whole-file reader (#2323 review) ----------
+
+test("a gh call that fails is charged the bytes it wrote before it stopped, string or Buffer", () => {
+  const fail = (props) => () => {
+    throw Object.assign(new Error("gh failed"), props);
+  };
+  assert.deepEqual(ghText(["x"], 10, fail({ status: 1, stdout: "x".repeat(300) })), { failed: true, bytes: 300 });
+  assert.deepEqual(ghText(["x"], 10, fail({ code: "ETIMEDOUT", signal: "SIGTERM", stdout: "\u20ac".repeat(10) })), { failed: true, bytes: 30 });
+  assert.deepEqual(ghText(["x"], 10, fail({ status: 1, stdout: Buffer.alloc(77) })), { failed: true, bytes: 77 });
+  assert.deepEqual(ghText(["x"], 10, fail({ status: 1 })), { failed: true, bytes: 0 });
+  assert.equal(ghText(["x"], 10, fail({ code: "ENOBUFS", stdout: "x".repeat(10) })), OVERFLOW);
+  const seen = [];
+  assert.equal(ghText(["repos/o/r/x"], 123, (...a) => (seen.push(a), "ok")), "ok");
+  assert.deepEqual(seen[0].slice(0, 2), ["gh", ["api", "repos/o/r/x"]]);
+  assert.equal(seen[0][2].maxBuffer, 123);
+  assert.equal(seen[0][2].timeout, 60_000);
+  // The reader charges a failed call: after the merge-base answer and a failed head read that wrote all but 9 bytes
+  // of a 1000-byte budget, the next call may read only those 9 bytes.
+  const HEAD = "1".repeat(40);
+  const BASE = "2".repeat(40);
+  const caps = [];
+  const read = wholeFileReader("o/r", (args, cap) => {
+    if (args[0].includes("/compare/")) return MB(BASE);
+    caps.push(cap);
+    return caps.length === 1 ? { failed: true, bytes: 1000 - MB_BYTES - 9 } : "x";
+  }, { files: 10, bytes: 1000 });
+  assert.equal(read(HEAD, noPatch), null);
+  read(HEAD, noPatch);
+  assert.deepEqual(caps.slice(0, 2), [1000 - MB_BYTES, 9]);
+  // A failed call that wrote the rest of the budget leaves nothing to fetch.
+  let calls = 0;
+  const spent = wholeFileReader("o/r", (args) => (calls++, args[0].includes("/compare/") ? MB(BASE) : { failed: true, bytes: 1000 - MB_BYTES }), { files: 10, bytes: 1000 });
+  assert.equal(spent(HEAD, noPatch), null);
+  assert.equal(spent(HEAD, noPatch), null);
+  assert.equal(calls, 2, "one merge base and one failed head read, then nothing");
+});
+
+test("the merge-base call is charged against the byte budget and skipped once the budget is spent", () => {
+  const BASE = "4".repeat(40);
+  const serve = (args) => (args[0].includes("/compare/") ? MB(BASE) : "x".repeat(30));
+  // The merge-base answer, then 30 bytes at head and 30 at base.
+  const need = MB_BYTES + 60;
+  assert.equal(wholeFileReader("o/r", serve, { files: 10, bytes: need - 1 })("3".repeat(40), noPatch), null);
+  assert.ok(wholeFileReader("o/r", serve, { files: 10, bytes: need })("3".repeat(40), noPatch));
+  // The whole compare answer is charged, not only the sha in it: it carries the PR's own diff.
+  const bigCompare = JSON.stringify({ merge_base_commit: { sha: BASE }, files: [{ patch: "+".repeat(950) }] });
+  assert.equal(wholeFileReader("o/r", (a) => (a[0].includes("/compare/") ? bigCompare : "x".repeat(30)), { files: 10, bytes: 1000 })("3".repeat(40), noPatch), null);
+  // The merge-base call is capped at what is left, like any other.
+  const caps = [];
+  wholeFileReader("o/r", (args, cap) => (caps.push([args[0].includes("/compare/"), cap]), serve(args)), { files: 10, bytes: 500 })("3".repeat(40), noPatch);
+  assert.deepEqual(caps[0], [true, 500]);
+  // Once a head read overflows, a PR with another head sha makes no merge-base call at all.
+  const asked = [];
+  const read = wholeFileReader("o/r", (args) => (asked.push(args[0].includes("/compare/") ? "compare" : "contents"), args[0].includes("/compare/") ? MB(BASE) : OVERFLOW), { files: 10, bytes: 1000 });
+  assert.equal(read("5".repeat(40), noPatch), null);
+  assert.equal(read("6".repeat(40), noPatch), null);
+  assert.deepEqual(asked, ["compare", "contents"]);
+  // A merge-base call that overflows or fails is charged the same way.
+  let n = 0;
+  const over = wholeFileReader("o/r", () => (n++, OVERFLOW), { files: 10, bytes: 1000 });
+  assert.equal(over("7".repeat(40), noPatch), null);
+  assert.equal(over("8".repeat(40), noPatch), null);
+  assert.equal(n, 1);
+  n = 0;
+  const failed = wholeFileReader("o/r", () => (n++, { failed: true, bytes: 1000 }), { files: 10, bytes: 1000 });
+  assert.equal(failed("7".repeat(40), noPatch), null);
+  assert.equal(failed("8".repeat(40), noPatch), null);
+  assert.equal(n, 1);
+});
+
+test("next-id reads only the head: no merge-base or base call, so a file only at a stacked PR's head still counts", () => {
+  const HEAD = "9".repeat(40);
+  const calls = [];
+  const fetchText = (args) => {
+    calls.push(args);
+    assert.ok(!args[0].includes("/compare/"), "no merge-base call");
+    return args[2] === `repos/o/r/contents/docs/backlog/new.md?ref=${HEAD}` ? "#### BL-2290 x\n" : args[2].includes(`?ref=${HEAD}`) ? HEAD_BACKLOG : null;
+  };
+  const read = wholeFileReader("o/r", fetchText, WHOLE_LIMITS, { headOnly: true });
+  assert.deepEqual(read(HEAD, noPatch), { head: HEAD_BACKLOG });
+  assert.equal(calls.length, 1);
+  // A stacked PR lists a file as modified against its parent branch, though develop and the merge base lack it.
+  assert.deepEqual(read(HEAD, { filename: "docs/backlog/new.md", status: "modified" }), { head: "#### BL-2290 x\n" });
+  assert.deepEqual(read(HEAD, { filename: "docs/backlog/new.md", status: "renamed", previous_filename: "docs/backlog/gone.md" }), { head: "#### BL-2290 x\n" });
+  assert.equal(calls.length, 3, "one call per file, at the head");
+  // Only head bytes are charged: a 60-byte head fits a 70-byte budget the full reader (merge base, head and base) would pass.
+  const sixty = "#### BL-2291 x\n".padEnd(60, "y");
+  assert.deepEqual(wholeFileReader("o/r", () => sixty, { files: 10, bytes: 70 }, { headOnly: true })(HEAD, noPatch), { head: sixty });
+  // Through openPrTexts, the stacked PR's BL-2290 is counted, so next-id does not hand it out again.
+  const open = openPrTexts({
+    listPrs: () => [{ number: 2301, head: { sha: HEAD } }],
+    listFiles: () => [{ filename: "docs/backlog/new.md", status: "modified" }],
+    readHead: read,
+    warn: (t) => assert.fail(t),
+  });
+  assert.equal(nextIds([BASE_BACKLOG, ...open.texts]).BL, "BL-2291");
+});
+
+test("--json escapes C1 controls, U+2028, U+2029 and bidi controls, and still parses to the same strings", () => {
+  const nasty = "a\u0085b\u2028c\u2029d\u202ee\u2066f\u2069g\u200eh\u200fi\u061cj\u007fk\u009fl\u202am\u202bn\u202co\u202dp\u2067q\u2068r";
+  const UNSAFE = /[\u007f-\u009f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/;
+  const value = { title: nasty, plain: "caf\u00e9 \u20ac", slash: "\\\u0085", c0: "\u0001" };
+  const out = jsonText(value);
+  assert.doesNotMatch(out, UNSAFE);
+  assert.deepEqual(JSON.parse(out), value);
+  assert.ok(out.includes("\\u0085") && out.includes("\\u202e") && out.includes("\\u2028"));
+  assert.ok(out.includes("caf\u00e9 \u20ac"), "other characters stay as they are");
+  // With nothing to escape, the output is JSON.stringify's, byte for byte.
+  const r = run(load(APPLY26));
+  assert.equal(jsonText(r), JSON.stringify(r, null, 2));
+  // The CLI: a PR title and file name carrying them, in the main --json output and in --pr N --json.
+  const dir = mkdtempSync(join(tmpdir(), "idc-json-"));
+  try {
+    const fx = join(dir, "fx.json");
+    const file = `docs/backlog/x\u2028y\u202e.md`;
+    writeFileSync(fx, JSON.stringify({ develop: { files: {}, adrFiles: [] }, prs: [{ number: 5, title: nasty, files: [addTo(RULINGS, "### CR-60 a"), { filename: file, status: "modified" }] }] }));
+    const cli = (...a) => {
+      try {
+        return execFileSync(process.execPath, [SCRIPT, "--fixture", fx, "--json", ...a], { encoding: "utf8" });
+      } catch (e) {
+        return e.stdout;
+      }
+    };
+    const main = cli();
+    assert.doesNotMatch(main, UNSAFE);
+    const parsed = JSON.parse(main);
+    assert.equal(parsed.added[0].title, nasty);
+    assert.equal(parsed.unchecked[0].file, file);
+    const one = cli("--pr", "5");
+    assert.doesNotMatch(one, UNSAFE);
+    assert.deepEqual(JSON.parse(one).unchecked, [file]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("read whole: a second definition of an id the base already has is added, and collides with develop", () => {
+  const dup = `${BASE_BACKLOG}#### BL-2250 Asha's reminder copy, defined again [Low]\n`;
+  const r = addedIds([noPatch], () => ({ head: dup, base: BASE_BACKLOG }));
+  assert.deepEqual([...r.ids.BL], [2250]);
+  // The same added definition in a patch gives the same answer.
+  assert.deepEqual([...addedIds([{ filename: BACKLOG, status: "modified", patch: "+#### BL-2250 Asha's reminder copy, defined again [Low]" }]).ids.BL], [2250]);
+  const develop = developIds({ [BACKLOG]: BASE_BACKLOG }, []);
+  const c = findCollisions({ develop, prs: [{ number: 2228, files: [noPatch] }], readWhole: () => ({ head: dup, base: BASE_BACKLOG }) });
+  assert.deepEqual(c.collisions, [{ kind: "BL", id: "BL-2250", prs: [2228], onDevelop: true }]);
+  assert.match(report(c), /COLLISION backlog BL-2250: added by #2228 but already on develop\./);
+  // A duplicate the base already had is not the PR's; the count must grow.
+  assert.deepEqual([...addedIds([noPatch], () => ({ head: dup, base: dup })).ids.BL], []);
+  // A line counts once per id it defines: folding "### CR-16" into "### CR-16 to CR-18" adds CR-17 and CR-18, not CR-16.
+  const cr = addedIds([{ filename: RULINGS, status: "modified" }], () => ({ head: "### CR-16 to CR-18 x\n", base: "### CR-16 Old\n" }));
+  assert.deepEqual([...cr.ids.CR], [17, 18]);
+  assert.deepEqual([...definitionCounts("CR", RULINGS, ["### CR-16 to CR-18 x", "### CR-250 / CR-251 x", "### CR-250 again"])], [[16, 1], [17, 1], [18, 1], [250, 2], [251, 1]]);
+});
+
+test("--pr N names the files of PR N that went unchecked instead of saying it adds no id, and exits 2", () => {
+  assert.equal(prReport(3, []), "PR #3 adds no id that develop or another open PR already has.");
+  assert.equal(prReport(3, [{ pr: 4, file: BACKLOG }]), "PR #3 adds no id that develop or another open PR already has.");
+  const text = prReport(3, [{ pr: 3, file: BACKLOG }, { pr: 4, file: "docs/DECISIONS.md" }]);
+  assert.doesNotMatch(text, /adds no id/);
+  assert.match(text, /^PR #3: 1 file\(s\) went unchecked/);
+  assert.match(text, /\nunchecked: #3 docs\/BACKLOG\.md \(GitHub sent no patch/);
+  assert.doesNotMatch(text, /DECISIONS/);
+  const dir = mkdtempSync(join(tmpdir(), "idc-pr-"));
+  try {
+    const fx = join(dir, "fx.json");
+    writeFileSync(fx, JSON.stringify({
+      develop: { files: { [BACKLOG]: BASE_BACKLOG }, adrFiles: [] },
+      prs: [
+        { number: 3, files: [noPatch] },
+        { number: 4, files: [noPatch], whole: { [BACKLOG]: { head: HEAD_BACKLOG, base: BASE_BACKLOG } } },
+      ],
+    }));
+    const cli = (...a) => {
+      try {
+        return { code: 0, out: execFileSync(process.execPath, [SCRIPT, "--fixture", fx, ...a], { encoding: "utf8" }) };
+      } catch (e) {
+        return { code: e.status, out: e.stdout };
+      }
+    };
+    const three = cli("--pr", "3");
+    assert.equal(three.code, 2);
+    assert.doesNotMatch(three.out, /adds no id/);
+    assert.match(three.out, /unchecked: #3 docs\/BACKLOG\.md/);
+    const json = cli("--pr", "3", "--json");
+    assert.equal(json.code, 2);
+    assert.deepEqual(JSON.parse(json.out), { pr: 3, collisions: [], unchecked: [BACKLOG] });
+    // Another PR's unchecked file does not stop PR 4, whose file was read whole.
+    const four = cli("--pr", "4");
+    assert.equal(four.code, 0);
+    assert.equal(four.out, "PR #4 adds no id that develop or another open PR already has.\n");
+    // The main report is unchanged: it lists the file and exits on collisions only.
+    const all = cli();
+    assert.equal(all.code, 0);
+    assert.match(all.out, /unchecked: #3 docs\/BACKLOG\.md/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("next-id fails when the open PR list (or a PR's file list) cannot be read, rather than counting develop alone", () => {
+  const boom = () => {
+    throw new Error("gh GET /repos/o/r/pulls?state=open failed: HTTP 502");
+  };
+  let fileCalls = 0;
+  assert.throws(() => openPrTexts({ listPrs: boom, listFiles: () => (fileCalls++, []), readHead: () => null }), /HTTP 502/);
+  assert.throws(() => openPrTexts({ listPrs: () => null, listFiles: () => (fileCalls++, []), readHead: () => null }), /open PR list could not be read/);
+  assert.equal(fileCalls, 0);
+  assert.throws(() => openPrTexts({ listPrs: () => [{ number: 9 }], listFiles: () => null, readHead: () => null }), /files of PR #9 could not be read/);
+  assert.throws(() => openPrTexts({ listPrs: () => [{ number: 9 }], listFiles: boom, readHead: () => null }), /HTTP 502/);
+  // The lists are sorted the way next-id used them.
+  const ok = openPrTexts({
+    listPrs: () => [{ number: 1, head: { sha: "a".repeat(40) } }],
+    listFiles: () => [
+      { filename: "docs/adr/0031-x.md", status: "added", patch: "+# x" },
+      { filename: RULINGS, status: "modified", patch: "+### CR-300 x" },
+      { filename: EXEC, status: "modified", patch: "+### CPO-200 x" },
+      { filename: "supabase/APPLY.md", status: "modified", patch: "+## File 90: x" },
+      { filename: "scripts/x.test.mjs", status: "modified", patch: "+D-999" },
+    ],
+    readHead: () => assert.fail("every file has a patch"),
+  });
+  assert.deepEqual(ok, { texts: ["## File 90: x"], applyTexts: ["## File 90: x"], crTexts: ["### CR-300 x"], execTexts: ["### CPO-200 x"], adrFiles: ["docs/adr/0031-x.md"] });
+  const warned = [];
+  openPrTexts({ listPrs: () => [{ number: 2, head: { sha: "b".repeat(40) } }], listFiles: () => [{ filename: "docs/backlog/x\u001b.md", status: "modified" }], readHead: () => null, warn: (t) => warned.push(t) });
+  assert.deepEqual(warned, ["next-id: warning: #2 docs/backlog/x?.md has no patch and could not be read whole at its head, so the ids it adds are not counted"]);
+});
+
+// next-id end to end, with a fake `gh` first on PATH: it serves the PR list, the files and the raw file at the head,
+// and logs every call. A real gh is never run.
+function nextIdWithFakeGh(script) {
+  const dir = mkdtempSync(join(tmpdir(), "next-id-"));
+  try {
+    const log = join(dir, "calls.log");
+    writeFileSync(join(dir, "gh"), `#!/bin/sh\nprintf '%s\\n' "$*" >> '${log}'\n${script}\n`);
+    chmodSync(join(dir, "gh"), 0o755);
+    let res;
+    try {
+      res = { code: 0, out: execFileSync(process.execPath, [here("./next-id.mjs")], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, GITHUB_REPOSITORY: "o/r" } }), err: "" };
+    } catch (e) {
+      res = { code: e.status, out: e.stdout, err: e.stderr };
+    }
+    let calls = "";
+    try {
+      calls = readFileSync(log, "utf8");
+    } catch {}
+    return { ...res, calls };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test("next-id exits 2 with a clear message when the open PR list fails, and prints no ids", () => {
+  const r = nextIdWithFakeGh("echo 'HTTP 502' >&2\nexit 1");
+  assert.equal(r.code, 2);
+  assert.equal(r.out, "");
+  assert.match(r.err, /next-id: could not read the open PRs, so no id is suggested/);
+  assert.match(r.calls, /pulls\?state=open/);
+});
+
+test("next-id reads a no-patch file at the PR head only, with no merge-base call", () => {
+  const sha = "a".repeat(40);
+  const pr = JSON.stringify([{ number: 7, head: { sha, ref: "x" }, base: { ref: "y" } }]);
+  const files = JSON.stringify([{ filename: "docs/BACKLOG.md", status: "modified" }]);
+  const r = nextIdWithFakeGh(`case "$*" in
+  *compare*) exit 1 ;;
+  *pulls?state=open*) printf '%s' '${pr}' ;;
+  */pulls/7/files*) printf '%s' '${files}' ;;
+  *contents/docs/BACKLOG.md?ref=${sha}*) printf '#### BL-9990 x\\n' ;;
+  *) exit 1 ;;
+esac`);
+  assert.equal(r.code, 0, r.err);
+  assert.equal(JSON.parse(r.out).BL, "BL-9991");
+  assert.doesNotMatch(r.calls, /compare/);
+  assert.doesNotMatch(r.err, /warning/);
 });

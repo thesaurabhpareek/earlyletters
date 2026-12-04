@@ -8,7 +8,7 @@ import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { ROOT, loadRoster, repoSlug, ghAll } from "./lib.mjs";
 import { nextIds } from "./hardening.mjs";
-import { nextApplyFile, definesIds, nextRulingId, EXEC_KINDS, wholeFileReader, addedTextOf } from "./id-collisions.mjs";
+import { nextApplyFile, nextRulingId, EXEC_KINDS, wholeFileReader, openPrTexts, ghText, WHOLE_LIMITS } from "./id-collisions.mjs";
 
 const roster = loadRoster();
 const repo = repoSlug(roster);
@@ -27,24 +27,26 @@ if (existsSync(backlogDir)) {
 const adrFiles = existsSync(join(ROOT, "docs", "adr")) ? readdirSync(join(ROOT, "docs", "adr")) : [];
 // GitHub sends no patch for a large file (#2228's 2.2 MB docs/BACKLOG.md); the reader then fetches it whole at the PR
 // head (see id-collisions.mjs), so an id that PR holds is never handed out again. A failed read is warned, not hidden.
-const readWhole = wholeFileReader(repo);
-const addedText = (pr, f) =>
-  addedTextOf(f, (file) => readWhole(pr.head?.sha, file), () =>
-    console.error(`next-id: warning: #${pr.number} ${String(f.filename).replace(/[^\x20-\x7e]/g, "?")} has no patch and could not be read whole at its head, so the ids it adds are not counted`),
-  );
-for (const pr of ghAll(`/repos/${repo}/pulls?state=open`, { allowFail: true }) ?? []) {
-  for (const f of ghAll(`/repos/${repo}/pulls/${pr.number}/files?per_page=100`, { allowFail: true }) ?? []) {
-    if (f.filename.startsWith("docs/adr/")) adrFiles.push(f.filename);
-    if (f.filename === CR_FILE || f.filename === EXEC_FILE) {
-      (f.filename === CR_FILE ? crTexts : execTexts).push(addedText(pr, f));
-      continue;
-    }
-    // Only the files that define ids: a test fixture mentioning "D-999" (#164) once made this print D-1000.
-    if (!definesIds(f.filename)) continue;
-    const added = addedText(pr, f);
-    if (f.filename === "supabase/APPLY.md") applyTexts.push(added);
-    texts.push(added);
-  }
+// Only the head is read: next-id never uses the merge-base copy.
+const readHead = wholeFileReader(repo, ghText, WHOLE_LIMITS, { headOnly: true });
+let open;
+try {
+  // No allowFail: a PR list (or a PR's file list) that cannot be read stops next-id. Taking it as empty would hand
+  // out an id an open PR already uses.
+  open = openPrTexts({
+    listPrs: () => ghAll(`/repos/${repo}/pulls?state=open`),
+    listFiles: (pr) => ghAll(`/repos/${repo}/pulls/${pr.number}/files?per_page=100`),
+    readHead,
+    warn: (text) => console.error(text),
+  });
+} catch (err) {
+  console.error(`next-id: could not read the open PRs, so no id is suggested (one an open PR uses could be handed out): ${err.message}`);
+  process.exit(2);
 }
+texts.push(...open.texts);
+applyTexts.push(...open.applyTexts);
+crTexts.push(...open.crTexts);
+execTexts.push(...open.execTexts);
+adrFiles.push(...open.adrFiles);
 const rulings = { CR: nextRulingId("CR", crTexts), ...Object.fromEntries(EXEC_KINDS.map((k) => [k, nextRulingId(k, execTexts)])) };
 console.log(JSON.stringify({ ...nextIds(texts, adrFiles), APPLY: nextApplyFile(applyTexts), ...rulings }));

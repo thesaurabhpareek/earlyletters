@@ -8,12 +8,13 @@
 // BL-2276: one- and three-digit CR ids (CR-1 to CR-9, CR-100 on) and the exec seat ids were not read until then.
 //
 //   node scripts/agents/id-collisions.mjs                 -> live: develop plus open PRs (GitHub REST)
-//   node scripts/agents/id-collisions.mjs --pr N          -> author pre-push check: exit 1 only if PR N is in a collision (default output unchanged)
+//   node scripts/agents/id-collisions.mjs --pr N          -> author pre-push check: exit 1 if PR N is in a collision, 2 if none
+//                                                            but some of its files went unchecked (default output unchanged)
 //   node scripts/agents/id-collisions.mjs --json          -> the same, as JSON
 //   node scripts/agents/id-collisions.mjs --ref <ref>     -> compare against <ref> instead of origin/develop
 //   node scripts/agents/id-collisions.mjs --all-bases     -> also PRs into main or other branches (noisy)
 //   node scripts/agents/id-collisions.mjs --fixture <f>   -> offline, from a JSON file (see id-collisions.fixture.json)
-// Exit code: 0 no collisions, 1 collisions found, 2 usage or fetch error.
+// Exit code: 0 no collisions, 1 collisions found, 2 usage or fetch error (with --pr N, also: a file of PR N went unchecked).
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -94,21 +95,32 @@ export function unknownExecPrefixes(path, lines) {
   return out;
 }
 
-/** Ids of `kind` defined by the given lines of file `path`. */
-export function definedIds(kind, path, lines) {
+/**
+ * How many lines of file `path` define each id of `kind`, as a Map from id to count. A line counts once for each id
+ * it defines, so a range heading "### CR-16 to CR-18" or a joint heading defines CR-16 once, not twice.
+ */
+export function definitionCounts(kind, path, lines) {
   const rule = RULES[kind];
-  const out = new Set();
+  const out = new Map();
   if (!rule || !rule.file(path)) return out;
+  const joint = kind === "CR" || EXEC_KINDS.includes(kind);
   for (const line of lines) {
+    const here = new Set();
     for (const re of rule.res) {
       const m = re.exec(line);
-      if (m) out.add(Number(m[1]));
+      if (m) here.add(Number(m[1]));
     }
     const range = rule.range ? rule.range.exec(line) : null;
-    if (range) for (let n = Number(range[1]); n <= Number(range[2]) && n - Number(range[1]) < 50; n++) out.add(n);
-    if (kind === "CR" || EXEC_KINDS.includes(kind)) for (const [, prefix, n] of jointIds(line)) if (prefix === kind) out.add(Number(n));
+    if (range) for (let n = Number(range[1]); n <= Number(range[2]) && n - Number(range[1]) < 50; n++) here.add(n);
+    if (joint) for (const [, prefix, n] of jointIds(line)) if (prefix === kind) here.add(Number(n));
+    for (const id of here) out.set(id, (out.get(id) ?? 0) + 1);
   }
   return out;
+}
+
+/** Ids of `kind` defined by the given lines of file `path`. */
+export function definedIds(kind, path, lines) {
+  return new Set(definitionCounts(kind, path, lines).keys());
 }
 
 const adrNumber = (filename) => {
@@ -123,8 +135,9 @@ const adrNumber = (filename) => {
  *
  * GitHub sends no `patch` for a large file (#2228's 2.2 MB docs/BACKLOG.md), which once hid the BL-2251 to BL-2258
  * clash. `readWhole(file)`, when given, returns {head, base}: the file's full text at the PR head and at its merge
- * base with develop, or null when either cannot be read. The ids defined at head and not at base are then added, and
- * the file is listed in `whole`. Without a reader, or when it returns null, the file stays `unchecked`.
+ * base with develop, or null when either cannot be read. An id is then added when more lines define it at head than at
+ * base: a new id, or a second definition of an id the base already has (as an added line does in a patch). The file
+ * is listed in `whole`. Without a reader, or when it returns null, the file stays `unchecked`.
  */
 export function addedIds(files, readWhole) {
   const ids = Object.fromEntries(KINDS.map((k) => [k, new Set()]));
@@ -150,8 +163,8 @@ export function addedIds(files, readWhole) {
           // The base copy may sit at the old path of a renamed file; its ids are read under the new path's rules.
           found = { ids: [], unknown: [] };
           for (const k of kinds) {
-            const before = definedIds(k, f.filename, base);
-            for (const id of definedIds(k, f.filename, head)) if (!before.has(id)) found.ids.push([k, id]);
+            const before = definitionCounts(k, f.filename, base);
+            for (const [id, n] of definitionCounts(k, f.filename, head)) if (n > (before.get(id) ?? 0)) found.ids.push([k, id]);
           }
           const knownBefore = unknownExecPrefixes(f.filename, base);
           for (const prefix of unknownExecPrefixes(f.filename, head)) if (!knownBefore.has(prefix)) found.unknown.push(prefix);
@@ -288,6 +301,40 @@ export function addedTextOf(f, readWhole, onUnread = () => {}) {
   return "";
 }
 
+/**
+ * What next-id counts from the open PRs: for each PR from `listPrs()`, each file from `listFiles(pr)` that defines
+ * ids, the lines it adds (addedTextOf, with `readHead(headSha, file)` for a file with no patch), sorted into the
+ * lists next-id passes to nextIds, nextApplyFile and nextRulingId, plus the ADR file names. Either list call may
+ * throw; an answer that is not an array throws too. A list that cannot be read is never taken as empty, because
+ * next-id would then hand out an id an open PR already holds. `warn(text)` names a file that could not be read.
+ */
+export function openPrTexts({ listPrs, listFiles, readHead, warn = () => {} }) {
+  const out = { texts: [], applyTexts: [], crTexts: [], execTexts: [], adrFiles: [] };
+  const prs = listPrs();
+  if (!Array.isArray(prs)) throw new Error("the open PR list could not be read");
+  for (const pr of prs) {
+    const files = listFiles(pr);
+    if (!Array.isArray(files)) throw new Error(`the files of PR #${Number(pr?.number)} could not be read`);
+    const added = (f) =>
+      addedTextOf(f, (file) => readHead(pr.head?.sha, file), () =>
+        warn(`next-id: warning: #${pr.number} ${shown(f.filename)} has no patch and could not be read whole at its head, so the ids it adds are not counted`),
+      );
+    for (const f of files) {
+      if (f.filename.startsWith("docs/adr/")) out.adrFiles.push(f.filename);
+      if (f.filename === CR_FILE || f.filename === EXEC_FILE) {
+        (f.filename === CR_FILE ? out.crTexts : out.execTexts).push(added(f));
+        continue;
+      }
+      // Only the files that define ids: a test fixture mentioning "D-999" (#164) once made this print D-1000.
+      if (!definesIds(f.filename)) continue;
+      const text = added(f);
+      if (f.filename === "supabase/APPLY.md") out.applyTexts.push(text);
+      out.texts.push(text);
+    }
+  }
+  return out;
+}
+
 /** Next free CR or exec ruling id ("CR-246", "CPrivO-62"), from texts of the file that defines it: develop's copy and lines open PRs add to it. */
 export function nextRulingId(kind, texts) {
   if (kind !== "CR" && !EXEC_KINDS.includes(kind)) throw new Error(`nextRulingId: ${kind} is not CR or an exec kind`);
@@ -304,6 +351,10 @@ export function nextApplyFile(texts) {
   return String(max + 1);
 }
 
+// File names come from PR data: print only printable ASCII, so a name cannot forge a line or move the terminal.
+const shown = (name) => String(name).replace(/[^\x20-\x7e]/g, "?");
+const uncheckedLine = (u) => `unchecked: #${u.pr} ${shown(u.file)} (GitHub sent no patch, usually because the diff is too large)`;
+
 export function report({ added, collisions, unchecked, unknown = [], whole = [] }) {
   const out = [];
   const label = { D: "decision", ADR: "ADR", APPLY: "APPLY.md File", BL: "backlog", CR: "CTO ruling", S1: "device row", ...Object.fromEntries(EXEC_KINDS.map((k) => [k, "exec ruling"])) };
@@ -315,14 +366,32 @@ export function report({ added, collisions, unchecked, unknown = [], whole = [] 
     if (c.onDevelop) parts.push(c.prs.length > 1 ? "and already on develop" : `added by ${who} but already on develop`);
     out.push(`COLLISION ${label[c.kind]} ${c.id}: ${parts.join(" ")}. Renumber all but the first to merge (next free: node scripts/agents/next-id.mjs).`);
   }
-  // File names come from PR data: print only printable ASCII, so a name cannot forge a line or move the terminal.
-  const shown = (name) => String(name).replace(/[^\x20-\x7e]/g, "?");
-  for (const u of unchecked) out.push(`unchecked: #${u.pr} ${shown(u.file)} (GitHub sent no patch, usually because the diff is too large)`);
+  for (const u of unchecked) out.push(uncheckedLine(u));
   for (const w of whole) out.push(`read whole at head: #${w.pr} ${shown(w.file)} (GitHub sent no patch, so its ids were read from the file at the PR head against its merge base with develop)`);
   for (const u of unknown) out.push(`unknown: #${u.pr} ${u.file} heads a ruling ${u.prefix}-n, but ${u.prefix} is not in EXEC_KINDS of scripts/agents/id-collisions.mjs, so its ids are not checked`);
   if (added.length) out.push("", "Ids added by open PRs:");
   for (const a of added) out.push(`  #${a.pr} ${a.ids.join(" ")}`);
   return out.join("\n");
+}
+
+/**
+ * The --pr N text when PR N is in no collision: "adds no id" only when every id file of the PR was read; otherwise
+ * it names the files that went unchecked, since an id in them is not known.
+ */
+export function prReport(n, unchecked) {
+  const mine = unchecked.filter((u) => u.pr === n);
+  if (!mine.length) return `PR #${n} adds no id that develop or another open PR already has.`;
+  return [`PR #${n}: ${mine.length} file(s) went unchecked, so it is not known whether they add an id that develop or another open PR already has. The files that were read add none.`, ...mine.map(uncheckedLine)].join("\n");
+}
+
+// Characters JSON.stringify leaves raw that can still mislead a reader or a terminal: DEL, the C1 controls, the line
+// and paragraph separators (a line break to some JSON readers and to JavaScript before ES2019) and the bidi controls
+// that reorder text on screen. Titles and file names come from PR data, so --json writes these as \uXXXX. They only
+// ever occur inside a JSON string, where the escape parses back to the same character.
+const JSON_UNSAFE = /[\u007f-\u009f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g;
+/** JSON.stringify(value, null, 2), with JSON_UNSAFE characters escaped: still valid JSON that parses to the same value. */
+export function jsonText(value) {
+  return JSON.stringify(value, null, 2).replace(JSON_UNSAFE, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
 }
 
 // ---------- live inputs ----------
@@ -340,14 +409,18 @@ export const OVERFLOW = Symbol("overflow");
 const MAX_CALL_BYTES = 64 * 1024 * 1024;
 
 /**
- * Output of `gh api` with argument list `args` (never a shell string), or null when the call fails, or OVERFLOW when
- * the response passed `maxBytes` (gh has then already downloaded that much).
+ * Output of `gh api` with argument list `args` (never a shell string), or OVERFLOW when the response passed `maxBytes`
+ * (gh has then already downloaded that much), or {failed: true, bytes} when the call failed otherwise (a non-zero exit
+ * or the 60 s timeout): `bytes` is the size of what it wrote before it stopped, which still counts against the budget.
+ * `exec` is injectable so tests stay offline.
  */
-function ghText(args, maxBytes = MAX_CALL_BYTES) {
+export function ghText(args, maxBytes = MAX_CALL_BYTES, exec = execFileSync) {
   try {
-    return execFileSync("gh", ["api", ...args], { encoding: "utf8", maxBuffer: maxBytes, timeout: 60_000, stdio: ["ignore", "pipe", "ignore"] });
+    return exec("gh", ["api", ...args], { encoding: "utf8", maxBuffer: maxBytes, timeout: 60_000, stdio: ["ignore", "pipe", "ignore"] });
   } catch (e) {
-    return e?.code === "ENOBUFS" ? OVERFLOW : null;
+    if (e?.code === "ENOBUFS") return OVERFLOW;
+    const out = e?.stdout;
+    return { failed: true, bytes: typeof out === "string" || Buffer.isBuffer(out) ? Buffer.byteLength(out) : 0 };
   }
 }
 
@@ -363,47 +436,68 @@ const badPath = (p) => typeof p !== "string" || p.split("/").some((seg) => seg =
  * text at the PR head and at the merge base of develop and that head (a renamed or copied file is read at its
  * previous_filename there, an added one is empty there). The raw media type is used because the JSON contents API
  * stops at 1 MB. Any failed fetch gives null, which the callers report; it never counts as "no ids added".
- * `fetchText(args)` is injectable so tests stay offline.
+ * With `{headOnly: true}` (next-id, which counts only the head) it returns {head} and makes no merge-base or base
+ * call, so a file that exists only at a stacked PR's head is still read.
+ * `fetchText(args, maxBytes)` is injectable so tests stay offline; it returns the text, OVERFLOW, {failed, bytes} or null.
  */
-export function wholeFileReader(repo, fetchText = ghText, limits = WHOLE_LIMITS) {
+export function wholeFileReader(repo, fetchText = ghText, limits = WHOLE_LIMITS, { headOnly = false } = {}) {
   const bases = new Map();
   let files = 0;
   let bytes = 0;
+  // Every call, the merge-base lookup included, is charged against the byte budget: what it returned, what a failed
+  // call wrote before it stopped, or the rest of the budget for one that overflowed. Once the budget is spent, no call
+  // is made and the file stays unchecked.
+  const fetchCharged = (args) => {
+    const left = limits.bytes - bytes;
+    if (left <= 0) return null;
+    // A call may read no more than what is left of the budget; one that passes it spends the rest of the budget,
+    // because gh had already downloaded that much before it stopped.
+    const text = fetchText(args, Math.min(MAX_CALL_BYTES, left));
+    if (text === OVERFLOW) {
+      bytes = limits.bytes;
+      return null;
+    }
+    if (typeof text !== "string") {
+      if (text?.failed === true) bytes += Math.max(0, Number(text.bytes) || 0);
+      return null;
+    }
+    bytes += Buffer.byteLength(text, "utf8");
+    return bytes > limits.bytes ? null : text;
+  };
+  // The compare response is read whole, not through --jq: it holds the PR's own diff (up to 300 files), so what gh
+  // downloads is what is charged and capped, not the 41 bytes of a sha.
   const mergeBase = (sha) => {
     if (!bases.has(sha)) {
-      const out = fetchText([`repos/${repo}/compare/develop...${sha}?per_page=1`, "--jq", ".merge_base_commit.sha"]);
-      const base = out === null ? "" : out.trim();
+      const out = fetchCharged([`repos/${repo}/compare/develop...${sha}?per_page=1`]);
+      let base = "";
+      try {
+        base = String(JSON.parse(out ?? "null")?.merge_base_commit?.sha ?? "");
+      } catch {
+        base = "";
+      }
       bases.set(sha, SHA.test(base) ? base : null);
     }
     return bases.get(sha);
   };
   const contents = (path, ref) => {
-    const left = limits.bytes - bytes;
-    if (left <= 0) return null;
     let url;
     try {
       url = `repos/${repo}/contents/${path.split("/").map(encodeURIComponent).join("/")}?ref=${ref}`;
     } catch {
       return null; // a name encodeURIComponent refuses (a lone surrogate)
     }
-    // A call may read no more than what is left of the budget; one that passes it spends the rest of the budget,
-    // because gh had already downloaded that much before it stopped.
-    const cap = Math.min(MAX_CALL_BYTES, left);
-    const text = fetchText(["-H", "Accept: application/vnd.github.raw", url], cap);
-    if (text === OVERFLOW) {
-      bytes = limits.bytes;
-      return null;
-    }
-    if (typeof text !== "string") return null;
-    bytes += Buffer.byteLength(text, "utf8");
-    return bytes > limits.bytes ? null : text;
+    return fetchCharged(["-H", "Accept: application/vnd.github.raw", url]);
   };
   return (headSha, f) => {
     if (!SHA.test(String(headSha ?? "")) || !f?.filename) return null;
     const old = f.previous_filename ?? f.filename;
-    if (badPath(f.filename) || (f.status !== "added" && badPath(old))) return null;
+    if (badPath(f.filename) || (!headOnly && f.status !== "added" && badPath(old))) return null;
     if (files >= limits.files) return null;
     files++;
+    if (headOnly) {
+      const head = contents(f.filename, headSha);
+      return head === null ? null : { head };
+    }
     const base = mergeBase(headSha);
     if (!base) return null;
     const head = contents(f.filename, headSha);
@@ -484,11 +578,14 @@ async function main(argv) {
     if (!Number.isInteger(n)) throw new Error("--pr needs a PR number");
     if (!prs.some((p) => p.number === n)) throw new Error(`PR ${n} is not an open PR into develop (or stacked on one)`);
     const mine = result.collisions.filter((c) => c.prs.includes(n));
-    if (json) console.log(JSON.stringify({ pr: n, collisions: mine }, null, 2));
-    else console.log(mine.length ? report({ ...result, collisions: mine, added: [] }) : `PR #${n} adds no id that develop or another open PR already has.`);
-    return mine.length ? 1 : 0;
+    const unread = result.unchecked.filter((u) => u.pr === n);
+    if (json) console.log(jsonText({ pr: n, collisions: mine, unchecked: unread.map((u) => u.file) }));
+    else console.log(mine.length ? report({ ...result, collisions: mine, added: [] }) : prReport(n, result.unchecked));
+    // A file that went unchecked may hold a colliding id, so the pre-push check does not pass: exit 2, as for a
+    // failed fetch.
+    return mine.length ? 1 : unread.length ? 2 : 0;
   }
-  console.log(json ? JSON.stringify(result, null, 2) : report(result));
+  console.log(json ? jsonText(result) : report(result));
   return result.collisions.length ? 1 : 0;
 }
 
