@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { countBookLetters, getActiveChild, listChildren, setActiveChildId, subscribe, type Child } from '@/lib/store';
 
 /** Children plus the active one; re-reads on any store change. */
@@ -22,9 +22,10 @@ export function holdsALetter(): boolean {
   return active !== null && countBookLetters(active.id) > 0;
 }
 
-/** `holdsALetter()`, re-read on any store change. */
+/**
+ * `holdsALetter()`, re-read on any store change. Read through `useSyncExternalStore` (BL-2379), so a change made after
+ * the first render and before an effect could subscribe (a letter saved by an earlier effect) is not missed.
+ */
 export function useHoldsALetter(): boolean {
-  const [holds, setHolds] = useState(holdsALetter);
-  useEffect(() => subscribe(() => setHolds(holdsALetter())), []);
-  return holds;
+  return useSyncExternalStore(subscribe, holdsALetter, holdsALetter);
 }

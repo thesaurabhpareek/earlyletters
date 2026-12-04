@@ -12,7 +12,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { nodeDb } from './helpers/node-db';
-import { renderHook } from './helpers/mini-react';
+import { reactStandIn, renderHook } from './helpers/mini-react';
 
 vi.mock('react', async () => (await import('./helpers/mini-react')).reactStandIn);
 vi.mock('expo-crypto', () => ({ getRandomBytes: (n: number) => new Uint8Array(n).fill(7) }));
@@ -118,6 +118,41 @@ describe('[BL-2372] the code step says "still on this phone" only with a letter 
     // The first read comes from the store, not from a later change: no render shows the line missing first.
     expect(run.result.current).toBe(true);
     expect(run.renders).toBe(1);
+    run.unmount();
+  });
+
+  it('[BL-2379] a letter saved after the first render and before the hook subscribes is not missed', () => {
+    const asha = addAsha();
+    const { useEffect } = reactStandIn;
+    // An effect earlier in the same render runs before the hook's own (React runs a component's effects in order, and a
+    // child's before its parent's): the store changes after the hook's first read and before a subscribe made in an effect.
+    const run = renderHook(() => {
+      useEffect(() => {
+        expect(store.saveEntry(letter({ id: newId(), childId: asha.id }))).toBe(true);
+      }, []);
+      return useHoldsALetter();
+    });
+    expect(holdsALetter()).toBe(true);
+    expect(run.result.current).toBe(true);
+    run.unmount();
+  });
+
+  it('[BL-2379] the hook follows the book in front of the person: hiding it, showing it again, switching books', () => {
+    const asha = addAsha();
+    expect(store.saveEntry(letter({ id: newId(), childId: asha.id }))).toBe(true);
+    const run = renderHook(() => useHoldsALetter());
+    expect(run.result.current).toBe(true);
+    // Hidden: no book is in front of the person, so no line.
+    store.hideChild(asha.id);
+    expect(run.result.current).toBe(false);
+    store.unhideChild(asha.id);
+    expect(run.result.current).toBe(true);
+    // Another book, still empty, in front: no line; back to Asha's: the line again.
+    const second = store.addChild({ name: 'Asha', birthday: '2026-11-20', dueDate: null, signsAs: 'Papa' });
+    store.setActiveChildId(second.id);
+    expect(run.result.current).toBe(false);
+    store.setActiveChildId(asha.id);
+    expect(run.result.current).toBe(true);
     run.unmount();
   });
 
