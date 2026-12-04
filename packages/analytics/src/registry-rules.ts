@@ -279,7 +279,7 @@ function stripComments(text: string): { code: string; origin: Int32Array } {
  * `}`, or when the word before it is one of REGEX_AFTER_WORD (and not a member name such as `x.in`); otherwise it is a
  * division. A quoted string ends at LF or CR (a backslash before LF, CR or CRLF continues it), and a regex literal at
  * any line end. This pass can misread code: a quote, a backtick or `</` in JSX text (`Don't`, ``the ` key``,
- * `</Text>`), a division read as a regex (`i++ / 2`, `of / 2`, `1. / 2`), or a regex read as a division (after `}`).
+ * `</Text>`), a division read as a regex (`i++ / 2`, `of / 2`, `1. / 2`), or a regex read as a division (after `)`, `]` or `}`, as in `if (ok) /[//]/.test(s)`).
  * A misread opens a string, a template or a regex literal where there is none, or misses one, and the state can stay
  * out of step past the line (a template does not end at a line end). A later real `//` or `/*` is then read as code,
  * or real code is read as a comment and blanked. `scanTrackCalls` therefore reads both passes and keeps every read.
@@ -402,12 +402,15 @@ type TrackRead = { readonly at: number; readonly arg?: string; readonly escape?:
  * characters), `/*` in JSX text, and a call that both passes miss at once: after a `/*` in a string or a regex literal
  * (the first pass reads a comment up to the next close) on a line where the second pass also misreads, such as after an
  * apostrophe in JSX text (`<Text>Don't</Text>{f('/*'), track(x)}` with a block comment close later); and a trailing
- * line comment inside a call (any of the four shapes of BL-2373), a destructuring pattern or after `.bind`, `.call` or
- * `.apply`, anywhere the second pass misreads earlier text, as a string, template, regex or comment (an apostrophe,
- * `</`, a backtick or `//` in JSX text, even lines above, a division such as `i++ / 2`, or a regex after `)` or `]`
- * that holds `//`): the first pass never strips a trailing comment, and the
- * second either blanks the call or keeps the comment as code, so `<Text>Don't</Text>{track // c` then a new line and
- * `(x)}` is missed, and in shape 3 the comment's text can be read as the argument. A cast
+ * line comment in any of the four shapes of BL-2373, a destructuring pattern, or after `.bind`, `.call` or `.apply`,
+ * wherever the second pass is out of step with the code before it: any misread of earlier text as a string, template,
+ * regex or comment (an apostrophe, `</` or `//` in JSX text, a division read as a regex such as `i++ / 2`, or a regex
+ * after `)`, `]` or `}` read as a division, whose `//` opens a comment), on that line, or on any later line while a
+ * template or block comment that a misread opened stays open (a backtick in JSX text, a backtick or `/*` in a regex
+ * read as a division, or a real template's opening backtick that a misread string, regex or comment swallowed). The
+ * first pass never strips a trailing comment, and the second either blanks the call or keeps
+ * the comment as code, so `<Text>Don't</Text>{track // c` then a new line and `(x)}` is missed, and in shape 3 the
+ * comment's text can be read as the argument. A cast
  * `track as F` is reported as `V3.alias`; it fails closed. A method signature with type parameters but no `extends`
  * (`track<T>(name: T)`) reads as a call. It is the standard's backstop; the typed `track`
  * and the runtime checks V11 to V13 stand in front of it.
