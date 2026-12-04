@@ -85,7 +85,9 @@ describe('"You can start now" is said only where it is true', () => {
     expect(review).toMatch(/keep: \(\) => void keepRecordingOnly\(\)/);
     // Listen never starts or waits for the speech download. It only reads state (BL-1999: installedPathsFor, the
     // stored choice and useSpeechDownload, to offer typing); Karma's ruling narrowed this pin from any mention.
-    expect(src('app/listen.tsx')).not.toMatch(/startSpeechDownload|requestWords|retryWords|setSpeechDownloadChoice|(await|\.then\()[^;\n]*(speechDownload|SpeechDownload)/);
+    // BL-2194 (D-087): the other calls that fetch, start or drop a speech pack are banned too, so a Listen that
+    // asked for the pack, started the queue or removed a pack on its own would fail here.
+    expect(src('app/listen.tsx')).not.toMatch(/startSpeechDownload|requestWords|retryWords|setSpeechDownloadChoice|requestSpeechFor|ensureSpeechFor|startTranscriptionQueue|removeSpeechPack|(await|\.then\()[^;\n]*(speechDownload|SpeechDownload)/);
   });
 
   it('the card draws it from showsStartNow, one still line, no rotation', () => {
