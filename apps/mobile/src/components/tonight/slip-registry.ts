@@ -29,6 +29,8 @@ export type SlipState = {
   today: string;
   /** This person quieted the open book (NS-23-R8). */
   quiet: boolean;
+  /** This person's "Include in my reminders" for the open book. Off means no day slip for it (NS-50-R8). */
+  included: boolean;
 };
 
 /** The slip that shows. One of these, or none. */
@@ -67,9 +69,17 @@ export function orderedRules(rules: readonly SlipRule[]): SlipRule[] {
   return [...rules].sort((a, b) => SLIP_ORDER.indexOf(a.type) - SLIP_ORDER.indexOf(b.type));
 }
 
+/**
+ * A day slip is about the open book, so a book this person quieted, or left out of their reminders, gets none (NS-50-R8,
+ * R-IA-6, NS-32-R14). Checked here, once, so the day row BL-942 or BL-1014 adds cannot forget it. A hidden book is never
+ * the open one: Home's book comes from the visible books only (getActiveChildId reads listChildren).
+ */
+const dayAllowed = (s: SlipState): boolean => !s.quiet && s.included;
+
 /** The one slip Home shows, or null: the first due rule in SLIP_ORDER, and no other. */
 export function chooseSlip(state: SlipState, rules: readonly SlipRule[] = SLIP_REGISTRY): Slip | null {
   for (const rule of orderedRules(rules)) {
+    if (rule.type === 'day' && !dayAllowed(state)) continue;
     const slip = rule.show(state);
     if (slip) return slip;
   }

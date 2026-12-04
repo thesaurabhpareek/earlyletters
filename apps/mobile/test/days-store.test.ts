@@ -443,6 +443,8 @@ describe('[NS-47-R6] BL-1200: a file that is too big or too crowded reads as unr
 
   it('a duplicate id in the file text is corrupt, and a repeated off-year is corrupt', () => {
     expect(parseDays(`{"v":1,"owner":"${A}","ticked":{"${DAY}":{},"${DAY}":{"authority":"src-a"}}}`).kind).toBe('corrupt');
+    // A library id has an underscore (BL-1322): its repeat is found the same way.
+    expect(parseDays(`{"v":1,"owner":"${A}","ticked":{"new_years_day":{},"new_years_day":{"authority":"us_5usc6103"}}}`).kind).toBe('corrupt');
     expect(parseDays(text({ [DAY]: { offYear: [2027, 2027] } })).kind).toBe('corrupt');
     expect(parseDays(text({ [DAY]: { offYear: [2027, 2028] } })).kind).toBe('ok');
   });

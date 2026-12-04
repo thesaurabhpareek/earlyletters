@@ -107,7 +107,7 @@ const M = tokens.motion;
  * dateline all come from `at`, so a room read again (on focus, on a change in the store, on coming back from the
  * background) is never stale.
  */
-type Room = { family: Family | null; quiet: boolean; drafts: Draft[]; window: Entry[]; markToday: boolean; at: Date };
+type Room = { family: Family | null; quiet: boolean; included: boolean; drafts: Draft[]; window: Entry[]; markToday: boolean; at: Date };
 
 function readRoom(): Room {
   const childId = getActiveChildId();
@@ -116,6 +116,7 @@ function readRoom(): Room {
   return {
     family: getFamily(),
     quiet: getActiveChild()?.quiet === true,
+    included: getActiveChild()?.remindersOn === true,
     drafts: childId ? listDrafts(childId) : [],
     window: read.window,
     markToday: read.markToday,
@@ -216,8 +217,8 @@ export default function Tonight() {
   // The one slip Home shows, in the one fixed order (BL-963, [FRAME-SLIP]): the waiting set, else one past letter. A
   // quieted book brings no past letter back (NS-23-R8, J-N19).
   const slip = useMemo(
-    () => chooseSlip({ cards, window: room?.window ?? [], today, quiet: !!room?.quiet }),
-    [cards, room?.window, room?.quiet, today],
+    () => chooseSlip({ cards, window: room?.window ?? [], today, quiet: !!room?.quiet, included: !!room?.included }),
+    [cards, room?.window, room?.quiet, room?.included, today],
   );
   // A new held letter, or one kept or let go, closes the held list; the row shows the new count, closed.
   const heldCount = slip?.type === 'waiting' ? heldCountOf(slip.rows) : 0;
