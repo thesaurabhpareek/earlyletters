@@ -22,15 +22,21 @@ export function createPhotoResizer(
   // An over-the-air update can bring this JavaScript to an older binary: no function, no resizer.
   const resizeStored = native?.resizeStored?.bind(native);
   if (!resizeStored) return undefined;
+  // True while a native call runs, even one past its timeout: a native call cannot be cancelled, so a new one would queue
+  // behind it and a take could overlap two decodes. While one runs, a copy is left unmade instead (NS-37-R2).
+  let running = false;
   return {
     async resize(source, size) {
       const from = storedUri(source.mediaId);
-      if (!from) return null;
+      if (!from || running) return null;
       let out: string | undefined;
       try {
         out = files.destination();
+        running = true;
+        const call = new Promise<string>((ok) => ok(resizeStored(from, out!, Math.max(size.width, size.height)))); // a throw rejects
+        void call.then(() => (running = false), () => (running = false));
         // The native side resolves the destination it was given; anything else is not trusted.
-        if ((await within(resizeStored(from, out, Math.max(size.width, size.height)), timeoutMs)) !== out) return null;
+        if ((await within(call, timeoutMs)) !== out) return null;
         return await files.read(out);
       } catch {
         return null;
