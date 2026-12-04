@@ -7,12 +7,22 @@
  * Maestro runs (BL-1403) and the device run (BL-044). The budgets are BL-408's, not new ones.
  * Fixture: 2,000 letters for the fictional family Asha (two children, 1,000 each, over five years).
  */
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 // child-store reads the native store; chapters.ts uses only its signature rule (as test/book-chapters.test.ts does).
 vi.mock('@/components/child/child-store', () => ({ authorOf: (e: { authorSignsAs?: string }, c: { signsAs: string }) => e.authorSignsAs ?? c.signsAs }));
+// [BL-2227] the store facade over node:sqlite, as test/store.facade.test.ts opens it.
+vi.mock('expo-crypto', () => ({ getRandomBytes: (n: number) => new Uint8Array(n).fill(7) }));
+vi.mock('../src/lib/db/repos/open-native', () => ({
+  openNativeDb: () => {
+    throw new Error('native open must not be used in tests');
+  },
+}));
 
 import { BOOK_PAGE, createBookPages, type RangeRead } from '../src/components/book/book-pages.logic';
+import { firstSeen, parseSeen, watchBook, withLeaving, type BookRead } from '../src/components/book/book.logic';
+import { bookIsShared, resetBookWritersForTest } from '../src/components/book/book-writers';
+import * as store from '../src/lib/store';
 import { bookChapters } from '../src/components/book/chapters';
 import { monthRows } from '../src/components/book/book-page.logic';
 import { entries, children, letters, settings } from '../src/lib/db/repos';
@@ -210,5 +220,146 @@ describe('[BL-1402] the local store at five years, SQL path on a CI machine', ()
     expect(plans).toHaveLength(1);
     expect(plans[0].some((l) => /SEARCH entries USING (COVERING )?INDEX \w+ \(child_id=\?/.test(l))).toBe(true);
     expect(noFullScan(plans[0])).toBe(true);
+  });
+});
+
+/**
+ * BL-2227: one child switch, timed as the app runs it, on the same 2,000-letter fixture, against the switch budget.
+ *
+ * The switch is the switcher's `select` (child-switcher.tsx, through useChildren): one setting write and the store
+ * event it raises. Both tabs are mounted (a tab once visited stays mounted), so the event reaches, in the order the
+ * tabs subscribe: each useChildren (Tonight's screen and its switcher, the Book's screen and its switcher), Tonight's
+ * room (index.tsx `readRoom`) and the Book's watchBook, which rereads the old book's held pages from their floor. The
+ * render after it then reads the new book: watchBook's reread calls `first` (one chapter through listBookRange,
+ * BL-2225), the chapters and month rows are built, the outline is read while older pages are unread, the first card
+ * asks bookIsShared, and the first-seen effect reads the seen list and keeps the book's mark. Not the whole-book
+ * listForChild the [BL-1402] switch case times.
+ */
+describe('[BL-2227] a child switch (Tonight and the Book\'s first chapter) on 2,000 letters, through the store facade', () => {
+  const f = seeded();
+  const SEEN_KEY = 'book.seenFromOthers'; // (tabs)/book.tsx
+
+  beforeAll(() => {
+    store.closeStore();
+    expect(store.openStore({ open: () => ({ db: f.db, close: () => {} }), now: f.ctx.now, newId: f.ctx.newId }).ok).toBe(true);
+  });
+  afterAll(() => {
+    resetBookWritersForTest();
+    store.closeStore();
+    f.close();
+  });
+
+  /** (tabs)/index.tsx `readRoom`, call for call. */
+  function readRoom() {
+    const childId = store.getActiveChildId();
+    const at = new Date();
+    const read = store.readTonight(childId, store.todayISO(at));
+    return {
+      family: store.getFamily(),
+      quiet: store.getActiveChild()?.quiet === true,
+      drafts: childId ? store.listDrafts(childId) : [],
+      window: read.window,
+      markToday: read.markToday,
+      recentKeys: read.recentKeys,
+      lastOccurredOn: read.lastOccurredOn,
+      at,
+    };
+  }
+
+  /** use-children.ts `read`. */
+  const readChildren = () => ({ children: store.listChildren(), active: store.getActiveChild() });
+
+  /**
+   * Both tabs mounted on `from`, wired to the store as the screens wire them. `read` is the Book's ranged read
+   * (store.listBookRange unless a test plants another). Returns the switch and what each screen holds after it.
+   */
+  function mountTabs(from: string, read: RangeRead = store.listBookRange) {
+    store.setActiveChildId(from);
+    let room = readRoom();
+    let chosen = readChildren();
+    const pages = createBookPages(read, BOOK_PAGE, store.bookArrivals);
+    let book: BookRead = { childId: from, entries: pages.first(from) };
+    // React applies the Book's queued state updates on its next render; here they are applied where that render runs.
+    const queued: ((held: BookRead) => BookRead)[] = [];
+    const set = (next: (held: BookRead) => BookRead) => void queued.push(next);
+    const render = () => {
+      while (queued.length) book = queued.shift()!(book);
+    };
+    const offs = [
+      store.subscribe(() => void (chosen = readChildren())), // Tonight's useChildren
+      store.subscribe(() => void (chosen = readChildren())), // Tonight's ChildSwitcher
+      store.subscribe(() => void (room = readRoom())), // Tonight: subscribe(load)
+      store.subscribe(() => void (chosen = readChildren())), // the Book's useChildren
+      store.subscribe(() => void (chosen = readChildren())), // the Book's ChildSwitcher
+    ];
+    let offBook = watchBook({ childId: from, read: pages.reread, subscribe: store.subscribe, set });
+    render();
+
+    /** One switch, from the switcher's select to the new book's first chapter on screen. */
+    const switchTo = (to: string) => {
+      store.setActiveChildId(to); // select(id): the setting and its event (every listener above runs here)
+      render(); // the old book's queued reread
+      const active = chosen.active!;
+      // The Book's effect on active.id: off the old book, watch the new one (its reread is `first`: one chapter).
+      offBook();
+      offBook = watchBook({ childId: active.id, read: pages.reread, subscribe: store.subscribe, set });
+      render();
+      // The render: chapters and month rows of what is held, the outline while older pages are unread, the cards.
+      const chapters = bookChapters(withLeaving(book.entries, null, active.id), active, store.todayISO());
+      const months = monthRows(chapters);
+      const outline = pages.done(active.id) ? null : store.bookOutline(active.id);
+      bookIsShared(active.id);
+      // The first-seen effect: the seen list, then the book's mark. isOwnEntry with no one signed in (the fixture's
+      // case, child-store.ts) counts every row as this phone's own.
+      const raw = store.getSetting(SEEN_KEY);
+      const next = firstSeen(book.entries.filter((e) => !pages.olderPage(e.id)), () => true, parseSeen(raw));
+      const value = JSON.stringify(next.seen);
+      if (value !== raw) store.setSetting(SEEN_KEY, value);
+      const keep = pages.keepMark(active.id);
+      if (keep !== null) store.bookArrivals.keep(active.id, keep);
+      return { room, active, book, months, outline };
+    };
+    const unmount = () => {
+      offBook();
+      for (const off of offs) off();
+    };
+    return { switchTo, unmount };
+  }
+
+  /** Times `n` switches back and forth between the two books. */
+  function timeSwitches(n: number, read?: RangeRead) {
+    const tabs = mountTabs(ASHA, read);
+    const rowsRead: number[] = [];
+    const t = time(n, (i) => {
+      const to = i % 2 === 0 ? NIA : ASHA;
+      const after = tabs.switchTo(to);
+      expect(after.active.id).toBe(to);
+      expect(after.room.family?.childName).toBe(to === ASHA ? 'Asha' : 'Nia');
+      expect(after.room.lastOccurredOn).not.toBeNull();
+      expect(after.book.childId).toBe(to);
+      expect(after.months.length).toBeGreaterThan(0);
+      rowsRead.push(after.book.entries.length);
+    });
+    tabs.unmount();
+    return { t, rowsRead };
+  }
+
+  it('[BL-2227] switching the active child reads Tonight and the new book\'s first chapter inside 300 ms (p95)', () => {
+    const { t, rowsRead } = timeSwitches(SAMPLES);
+    expect(p95(t)).toBeLessThanOrEqual(BUDGETS.switchMs);
+    // The Book after a switch holds one chapter, never the whole book (1,000 rows a child here).
+    expect(Math.max(...rowsRead)).toBeLessThanOrEqual(BOOK_PAGE);
+    expect(Math.min(...rowsRead)).toBeGreaterThan(0);
+  });
+
+  it('[BL-2227] planted slow read: the switch check turns red when the Book\'s read is slow and green on the real one', () => {
+    // Planted slowness inside the switch: the Book's ranged read also runs an unindexed scan until past the budget.
+    const slowRead: RangeRead = (childId, range) => {
+      const end = performance.now() + BUDGETS.switchMs + 20;
+      while (performance.now() < end) f.db.all("SELECT count(*) FROM entries WHERE lower(final_text) LIKE '%rain%'");
+      return store.listBookRange(childId, range);
+    };
+    expect(within(timeSwitches(5, slowRead).t, BUDGETS.switchMs)).toBe(false);
+    expect(within(timeSwitches(5).t, BUDGETS.switchMs)).toBe(true);
   });
 });
