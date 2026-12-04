@@ -6,7 +6,6 @@
 import * as Crypto from 'expo-crypto';
 import { captureState } from '../speech-gate';
 import { localSqlDb, notifyStoreChanged, uuidv7 } from '../store';
-import { createOrientationBaker } from './baker';
 import { entryMediaStore } from './entry-media';
 import { expoBakedFiles, expoPhotoFiles, expoPickedFiles, photoFilesOf, pickerDestination, storedPhotoFile, type BackupFlag } from './files';
 import { photosBuildEnabled } from './flag';
@@ -16,7 +15,7 @@ import { PendingPhoto } from './pending';
 import { createPhotoPicker } from './picker';
 import { registerPending, registerPhotoPicker } from './registry';
 import { createPhotoResizer } from './resizer';
-import type { PhotoDeps, PickedFiles, StoredPhoto } from './types';
+import type { OrientationBaker, PhotoDeps, PickedFiles, StoredPhoto } from './types';
 
 const hex = (b: ArrayBuffer): string => Array.from(new Uint8Array(b), (x) => x.toString(16).padStart(2, '0')).join('');
 
@@ -41,6 +40,23 @@ function backupFlag(): BackupFlag | null {
 }
 
 /**
+ * The re-encode Keep runs for a turned, non-JPEG or oversized picture. baker.ts is loaded by `import()` on the first bake,
+ * and only commitPhoto bakes, at Keep, so nothing the capture path imports reaches baker.ts statically (NS-37-R2; CR-273,
+ * the baker pin). Absent without the native module, as before; a load that fails is a failed bake and is tried again.
+ */
+function keepBaker(): OrientationBaker | undefined {
+  const native = nativePhoto();
+  if (!native) return undefined;
+  let made: Promise<OrientationBaker | undefined> | undefined;
+  const load = () =>
+    (made ??= import('./baker').then(
+      (m) => m.createOrientationBaker(native, expoBakedFiles(() => uuidv7())),
+      () => (made = undefined),
+    ));
+  return { bake: async (original, source) => ((await load())?.bake(original, source) ?? null) };
+}
+
+/**
  * The deps `commitPhoto`, `addPhotoToLetter` and the rest run against. The re-encode and the resizer are absent without
  * the native module; the copies wait while a take is open (NS-37-R2).
  */
@@ -50,7 +66,7 @@ export function photoDeps(): PhotoDeps {
     files: expoPhotoFiles(backupFlag()),
     newId: () => uuidv7(),
     now: () => new Date(),
-    orientation: createOrientationBaker(nativePhoto(), expoBakedFiles(() => uuidv7())),
+    orientation: keepBaker(),
     resizer: createPhotoResizer(nativePhoto(), expoBakedFiles(() => uuidv7()), (id) => storedPhotoFile(id)?.uri ?? null),
     busy: () => captureState() !== 'idle',
     sha256: async (bytes) => hex(await Crypto.digest(Crypto.CryptoDigestAlgorithm.SHA256, bytes as Uint8Array<ArrayBuffer>)),

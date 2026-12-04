@@ -245,6 +245,22 @@ describe('[NS-01-R16a][NS-01-R16b][NS-01-R16c] delete, restore and purge treat l
     expect(d.busy?.()).toBe(false);
     expect(await d.files.excludeFromBackup?.('m1-512.jpg')).toBe(true); // through the flag the device loaded
   });
+
+  it('[BL-932][NS-01-R6] the phone deps still bake at Keep, with baker.ts loaded by import() on the first bake (CR-273, the baker pin)', async () => {
+    phone('0020');
+    vi.resetModules();
+    const { deviceState: state } = await import('../src/lib/photos/device-state');
+    const { pickerDestination } = await import('../src/lib/photos/files');
+    const upright = makeJpeg({ width: 40, height: 30, seed: 4 });
+    const asked: string[] = [];
+    state.native = { pickOne: async () => null, reencodeUpright: async (s: string, d: string) => (asked.push(s), put(h.disk, d, upright), d) };
+    const d = (await import('../src/lib/photos/device')).photoDeps();
+    const picked = put(h.disk, pickerDestination('p1'), makeJpeg({ exif: true, orientation: 6, seed: 5 }));
+    expect(await d.orientation?.bake(Uint8Array.of(1), { uri: picked })).toEqual(upright);
+    expect(await d.orientation?.bake(Uint8Array.of(1), { uri: `${h.disk.documents}elsewhere.jpg` })).toBeNull(); // only a picked original
+    expect(asked).toEqual([picked]);
+    expect([...h.disk.files.keys()].filter((f) => f.includes('/ScribePhoto/'))).toEqual([]); // the temporary file went
+  });
 });
 
 /** A stand-in for ScribeFiles' backup flag: `takes` says which files the set sticks on. */
