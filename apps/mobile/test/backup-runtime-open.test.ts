@@ -232,7 +232,7 @@ describe('[B5-5] the sweep never runs on a Keychain read that failed or was unav
   const U = '3f2b8c1e-5d4a-4e7b-9c60-1a2b3c4d5e6f';
   const session = JSON.stringify({ user: { id: U } });
 
-  it('the read is typed: found, unavailable (a null, an empty value or a throw), no_user_id (a blob with no string user id)', async () => {
+  it('the read is typed: found, unavailable (a null, an empty value or a throw), no_user_id (a blob with no UUID user id)', async () => {
     const { readStoredSession } = await import('../src/lib/auth/stored-session.logic');
     expect(await readStoredSession(async () => session)).toEqual({ kind: 'found', userId: U });
     expect(await readStoredSession(async () => null)).toEqual({ kind: 'unavailable' }); // BL-1198: a locked Keychain may answer null
@@ -294,6 +294,73 @@ describe('[B5-5] the sweep never runs on a Keychain read that failed or was unav
     expect(read).toEqual({ kind: 'found', userId: U });
     const plan = backupSweepFor(read.kind === 'found' ? read.userId : null, null, read);
     expect(plan).toEqual({ run: true, keep: U });
+    if (plan.run) deleteBackupFilesExcept(plan.keep);
+    expect(h.disk.files.has(at(FILE))).toBe(true);
+    expect(h.disk.files.has(at(BEE_FILE))).toBe(false);
+  });
+
+  // Strings that are not the UUID shape a backup file is named for: kept as `found`, each would spare no real file.
+  const NOT_IDS = [
+    '',
+    ' ',
+    'asha',
+    'undefined',
+    'null',
+    ` ${U}`,
+    `${U} `,
+    `${U}\n`,
+    `{${U}}`,
+    U.slice(0, -1),
+    `${U}0`,
+    U.replace(/-/g, ''),
+    `backup-${U}`,
+    `${U}.db`,
+    `../${U}`,
+    '-'.repeat(36),
+    'g'.repeat(8) + U.slice(8),
+  ];
+
+  it('[BL-1199] a stored user id that is a string but not a UUID is no_user_id, carries nothing, and deletes nothing', async () => {
+    const { readStoredSession, backupSweepFor } = await import('../src/lib/auth/stored-session.logic');
+    const { deleteBackupFilesExcept } = await import('../src/lib/backup/files');
+    put(h.disk, at(FILE), 64);
+    put(h.disk, at(`${FILE}-wal`), 64);
+    for (const id of NOT_IDS) {
+      const read = await readStoredSession(async () => JSON.stringify({ access_token: 'asha-token', user: { id } }));
+      expect(read, JSON.stringify(id)).toEqual({ kind: 'no_user_id' });
+      expect(Object.keys(read)).toEqual(['kind']);
+      const plan = backupSweepFor(read.kind === 'found' ? read.userId : null, null, read);
+      expect(plan, JSON.stringify(id)).toEqual({ run: false });
+      if (plan.run) deleteBackupFilesExcept(plan.keep);
+      expect(h.disk.files.has(at(FILE)) && h.disk.files.has(at(`${FILE}-wal`))).toBe(true);
+    }
+  });
+
+  it('[BL-1199] a signed-in id that is not a UUID never sweeps, even after a live sign-out of another user', async () => {
+    const { backupSweepFor } = await import('../src/lib/auth/stored-session.logic');
+    const { deleteBackupFilesExcept } = await import('../src/lib/backup/files');
+    put(h.disk, at(FILE), 64);
+    put(h.disk, at(`${FILE}-wal`), 64);
+    for (const id of NOT_IDS.filter(Boolean)) {
+      for (const before of [null, U]) {
+        const plan = backupSweepFor(id, before, { kind: 'found', userId: id });
+        expect(plan, `${JSON.stringify(id)} after ${before}`).toEqual({ run: false });
+        if (plan.run) deleteBackupFilesExcept(plan.keep);
+        expect(h.disk.files.has(at(FILE)) && h.disk.files.has(at(`${FILE}-wal`))).toBe(true);
+      }
+    }
+  });
+
+  it('[BL-1199] an upper-case UUID is still the same account: found, and its own file is kept', async () => {
+    const { readStoredSession, backupSweepFor } = await import('../src/lib/auth/stored-session.logic');
+    const { deleteBackupFilesExcept } = await import('../src/lib/backup/files');
+    const BEE_FILE = 'backup-7a1c9d2e-0b3f-4a5d-8e6c-2f1a0b9c8d7e.db';
+    put(h.disk, at(FILE), 64);
+    put(h.disk, at(BEE_FILE), 64);
+    const read = await readStoredSession(async () => JSON.stringify({ user: { id: U.toUpperCase() } }));
+    expect(read).toEqual({ kind: 'found', userId: U.toUpperCase() });
+    const plan = backupSweepFor(read.kind === 'found' ? read.userId : null, null, read);
+    expect(plan).toEqual({ run: true, keep: U.toUpperCase() });
     if (plan.run) deleteBackupFilesExcept(plan.keep);
     expect(h.disk.files.has(at(FILE))).toBe(true);
     expect(h.disk.files.has(at(BEE_FILE))).toBe(false);
