@@ -3066,6 +3066,7 @@ strings.en.ts#en.childrenExtra.edit.born.pickerLabel,app screen,in-app,packages/
 strings.en.ts#en.childrenExtra.edit.born.confirm,app screen,in-app,packages/content/src/strings.en.ts,en,Set the birthday,16,,,,,,content,live on develop,content
 strings.en.ts#en.childrenExtra.edit.born.hideButton,app screen,in-app,packages/content/src/strings.en.ts,en,Hide,4,,,,,,content,live on develop,content
 strings.en.ts#en.childrenExtra.edit.born.hereRow,app screen,in-app,packages/content/src/strings.en.ts,en,{child} is here?,16,,,,,,content,live on develop,content
+strings.en.ts#en.childrenExtra.edit.born.hereRowHint,app screen,in-app,packages/content/src/strings.en.ts,en,Opens a step to set {child}'s birthday.,39,,,,,,content,live on develop,content
 strings.en.ts#en.childrenExtra.edit.born.keepNote,app screen,in-app,packages/content/src/strings.en.ts,en,Letters written before this day stay in Before You.,51,,,,,,content,live on develop,content
 strings.en.ts#en.childrenExtra.familyCanReadHelp,app screen,in-app,packages/content/src/strings.en.ts,en,Family see the letters you add to {child}'s book. This starts once family can join.,83,,,,,,content,live on develop,content
 strings.en.ts#en.childrenExtra.plusNotYet,app screen,in-app,packages/content/src/strings.en.ts,en,Plus is not available on this device yet.,41,,,,,,content,live on develop,content

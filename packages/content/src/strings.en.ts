@@ -1392,6 +1392,8 @@ export const en = {
         // The row while the book is expecting (BL-472, F12-U16): a baby can arrive before the due date. It opens the same
         // birthday step as the card. A question, not a prompt: no count, no notification, never on Tonight.
         hereRow: "{child} is here?",
+        // PROPOSED (BL-1661): the row's VoiceOver hint. The shared "Opens to change it." points at a value this row does not have.
+        hereRowHint: "Opens a step to set {child}'s birthday.",
         keepNote: "Letters written before this day stay in Before You.",
       },
     },
