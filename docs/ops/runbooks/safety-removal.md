@@ -29,7 +29,7 @@ The two-parent book (NS-25) does not turn on in a store build until both of thes
 - Agent sessions never run these steps or read the mailbox. The founder does.
 
 ## 1. Record it (same day)
-- Request log row (`data-requests-by-email.md` section 1): kind `safety`, or `other` for a dispute with no safety claim.
+- Request log row (`data-requests-by-email.md` section 1): kind `dispute_or_third_party` (section 0 of that file), with or without a safety claim. If the message says someone is in danger, the date the safety pointer went goes in `acknowledged` on that row, not on a separate `safety` row (section 11 of that file, "A third party in danger"); it never says whether an account exists (IAM-R09).
 - An `ops.audit_log` row with runbook `safety_removal` only when a step touches data. The value exists in `ops.audit_log` (`supabase/migrations/20261004200000_ops_deletion_worker.sql`). The tool itself will write one `access_limit` row per use (FR-BKO-14); that value is not in the table's check yet and comes with BL-1360.
 
 ## 2. Decide
