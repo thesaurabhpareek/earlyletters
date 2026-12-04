@@ -47,8 +47,8 @@ const NAMES = ['Asha', 'Avi', 'Zoya'];
 const DAY_WORDS = ['Diwali with Nani', 'Eid at the park', 'First Christmas', 'Rakhi with Avi', 'Shabbat dinner'];
 /** The fixed typed-day lines (CDesO-53, BL-873): a typed day's note carries one title and body pair from these. */
 const LINES = reminderCopy.neutral.typedDayLines;
-const LINE_TITLES = LINES.map((l) => l.title);
-const LINE_BODIES = LINES.map((l) => l.body);
+const LINE_TITLES: readonly string[] = LINES.map((l) => l.title);
+const LINE_BODIES: readonly string[] = LINES.map((l) => l.body);
 
 /** mulberry32: small, seeded, the same sequence on every machine. */
 function rng(seed: number): () => number {

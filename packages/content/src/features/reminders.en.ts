@@ -37,7 +37,7 @@ export const reminderCopy = {
     // Approved as written by CDesO-53 (BL-873; NX-39-R17, NX-39-R25, NX-39-R26). A local reminder on a day the parent
     // typed on the occasions screen (R25). Fixed keys, picked when scheduled, carrying nothing from the library (R26):
     // no occasion name, place, photo, count or {child}, and none of "waiting", "missed", "still", "forgot", "don't"
-    // (R17). The same lines whatever the day is, so the lock screen never hints at what the parent typed.
+    // (R17). Only these lines, whatever the parent typed, so the lock screen never hints at what the day is.
     // The planner picks one by the date (`typedDayLine`, planner.ts): its title always, and its body unless the
     // day-names switch and names are both on (then the body is their words, unchanged; NS-18-R3). They are on the
     // lock-screen allowlist in `apps/mobile/src/lib/reminders/payload.ts`; test/typed-day-reminders.test.ts holds them

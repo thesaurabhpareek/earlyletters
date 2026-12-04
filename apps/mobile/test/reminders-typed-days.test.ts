@@ -199,7 +199,7 @@ describe('[NS-18-R3] words hidden by default', () => {
   });
 
   it('[BL-873] the title and body are one of the fixed typed-day lines, picked by the date alone', () => {
-    const lines = new Map(LINES.map((l) => [l.title, l.body]));
+    const lines = new Map<string, string>(LINES.map((l) => [l.title, l.body]));
     const days = Array.from({ length: LINES.length * 2 }, (_, i) => plus('2026-11-05', i));
     const picked = days.map((date) => onDate(planReminders(base({ typedDays: [{ date, words }] })), date)[0]!);
     for (const n of picked) {
@@ -404,7 +404,7 @@ describe('typed days on the phone (real store and scheduler)', () => {
 
   it('[CPrivO-58] names, day names or App lock going off dismisses a delivered typed-day note with the words, and nothing else', async () => {
     const shown = (identifier: string, body: string, data: unknown): Req => ({ identifier, content: { title: LINES[0]!.title, body, data } });
-    // Names off and App lock on also take the month note that names a child (FU-11b, test/reminders-named-notes.test.ts).
+    // Every fixed line stays; only the words go. Names off and App lock on also take the month note that names a child (FU-11b, test/reminders-named-notes.test.ts).
     const off: [string, () => void, boolean][] = [
       ['names off', () => store.setSetting('notifications.lockScreenNames', 'off'), true],
       ['day names off', () => store.setSetting('notifications.dayNames', 'off'), false],
@@ -419,16 +419,17 @@ describe('typed days on the phone (real store and scheduler)', () => {
       const delivered = [
         shown(`el.typed.${plus(today(), -1)}`, CANARY, { source: 'scribe.reminders', kind: 'typedDay' }),
         shown(`el.typed.${today()}`, LINES[0]!.body, { source: 'scribe.reminders', kind: 'typedDay' }),
+        ...LINES.slice(1).map((l, i) => shown(`el.typed.${plus(today(), i + 1)}`, l.body, { source: 'scribe.reminders', kind: 'typedDay' })),
         shown('el.month.2026-11-01', 'Asha is 8 months', { source: 'scribe.reminders', kind: 'monthAge' }),
         shown('someone-else', CANARY, { source: 'another.app', kind: 'typedDay' }),
       ];
       for (const d of delivered) os.presented.set(d.identifier, d);
       // While the words may show, a re-plan leaves Notification Center alone.
       await reminders.rescheduleReminders();
-      expect(os.presented.size, label).toBe(4);
+      expect(os.presented.size, label).toBe(3 + LINES.length);
       turnOff();
       await reminders.rescheduleReminders();
-      expect([...os.presented.keys()], label).toEqual([`el.typed.${today()}`, ...(namesGo ? [] : ['el.month.2026-11-01']), 'someone-else']);
+      expect([...os.presented.keys()], label).toEqual([`el.typed.${today()}`, ...LINES.slice(1).map((_, i) => `el.typed.${plus(today(), i + 1)}`), ...(namesGo ? [] : ['el.month.2026-11-01']), 'someone-else']);
     }
   });
 
