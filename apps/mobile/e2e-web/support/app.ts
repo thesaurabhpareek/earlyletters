@@ -34,12 +34,23 @@ export async function tapWhenStill(target: Locator) {
 /** The agreement box on Before you begin (F2): a native checkbox named by its sentence. */
 export const agreeBox = (page: Page) => page.getByRole('checkbox', { name: 'I agree to the Terms of Service and Privacy Policy.' });
 
-/** Before you begin: Yes, the agreement box, Continue. The gate's words leave first (exitMs), then the welcome takes the light. */
+/**
+ * Before you begin: Yes, the agreement box, Continue. Then one wait for each step the app takes before "Begin the book".
+ * (1) The gate leaves: the agreement is stored, the words go up and out (exitMs), and only then does the gate's refresh
+ * swap it for the app (components/gate/age-gate-screen.tsx, submit). The Yes answer is gone once that swap is made.
+ * (2) The welcome: it is on screen within a frame of the swap, but the next frame starts the launch services
+ * (startServices, app/_layout.tsx). On the web each settings read there is a synchronous call to the database worker,
+ * and the page's main thread spins until the worker answers, so Playwright cannot read the page until those reads end.
+ * Timed at 8 workers on 4 cores: the gate left 0.5 s to 4.9 s after Continue (186 runs), and the welcome, already on
+ * screen, was read 0.4 s to 8.4 s after that, behind blocked stretches of up to 4.9 s. The whole wait took up to
+ * 10.3 s (279 runs), past the 10 s default, so the second wait has 15 s. No delay and no retry.
+ */
 export async function passAgeGate(page: Page) {
   await page.getByRole('radio', { name: 'Yes' }).click();
   await agreeBox(page).click();
   await btn(page, 'Continue').click();
-  await expect(btn(page, 'Begin the book')).toBeVisible();
+  await expect(page.getByRole('radio', { name: 'Yes' }), 'the age gate left (its words, then its refresh)').toHaveCount(0);
+  await expect(btn(page, 'Begin the book'), 'the welcome, once the launch reads after the gate let the page answer').toBeVisible({ timeout: 15_000 });
 }
 
 /**
