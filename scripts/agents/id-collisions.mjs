@@ -315,8 +315,10 @@ export function report({ added, collisions, unchecked, unknown = [], whole = [] 
     if (c.onDevelop) parts.push(c.prs.length > 1 ? "and already on develop" : `added by ${who} but already on develop`);
     out.push(`COLLISION ${label[c.kind]} ${c.id}: ${parts.join(" ")}. Renumber all but the first to merge (next free: node scripts/agents/next-id.mjs).`);
   }
-  for (const u of unchecked) out.push(`unchecked: #${u.pr} ${u.file} (GitHub sent no patch, usually because the diff is too large)`);
-  for (const w of whole) out.push(`read whole at head: #${w.pr} ${w.file} (GitHub sent no patch, so its ids were read from the file at the PR head against its merge base with develop)`);
+  // File names come from PR data: print only printable ASCII, so a name cannot forge a line or move the terminal.
+  const shown = (name) => String(name).replace(/[^\x20-\x7e]/g, "?");
+  for (const u of unchecked) out.push(`unchecked: #${u.pr} ${shown(u.file)} (GitHub sent no patch, usually because the diff is too large)`);
+  for (const w of whole) out.push(`read whole at head: #${w.pr} ${shown(w.file)} (GitHub sent no patch, so its ids were read from the file at the PR head against its merge base with develop)`);
   for (const u of unknown) out.push(`unknown: #${u.pr} ${u.file} heads a ruling ${u.prefix}-n, but ${u.prefix} is not in EXEC_KINDS of scripts/agents/id-collisions.mjs, so its ids are not checked`);
   if (added.length) out.push("", "Ids added by open PRs:");
   for (const a of added) out.push(`  #${a.pr} ${a.ids.join(" ")}`);
@@ -333,14 +335,28 @@ function git(root, args) {
   }
 }
 
-/** Output of `gh api` with argument list `args` (never a shell string), or null when the call fails. */
-function ghText(args) {
+/** A fetch that stopped because the response passed its byte cap: the bytes it read still count against the budget. */
+export const OVERFLOW = Symbol("overflow");
+const MAX_CALL_BYTES = 64 * 1024 * 1024;
+
+/**
+ * Output of `gh api` with argument list `args` (never a shell string), or null when the call fails, or OVERFLOW when
+ * the response passed `maxBytes` (gh has then already downloaded that much).
+ */
+function ghText(args, maxBytes = MAX_CALL_BYTES) {
   try {
-    return execFileSync("gh", ["api", ...args], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, timeout: 60_000, stdio: ["ignore", "pipe", "ignore"] });
-  } catch {
-    return null;
+    return execFileSync("gh", ["api", ...args], { encoding: "utf8", maxBuffer: maxBytes, timeout: 60_000, stdio: ["ignore", "pipe", "ignore"] });
+  } catch (e) {
+    return e?.code === "ENOBUFS" ? OVERFLOW : null;
   }
 }
+
+// Per run, at most this many files are read whole and this many bytes downloaded; past either, a file stays
+// unchecked. One open PR with many large files could otherwise spend the shared token's rate limit and gigabytes.
+export const WHOLE_LIMITS = { files: 20, bytes: 50 * 1024 * 1024 };
+const SHA = /^[0-9a-f]{40}$/;
+// A path segment git itself would refuse ("", ".", ".."); never put one in an API path.
+const badPath = (p) => typeof p !== "string" || p.split("/").some((seg) => seg === "" || seg === "." || seg === "..");
 
 /**
  * The live reader for a file GitHub sent no patch for: returns (headSha, file) => {head, base} | null, the file's full
@@ -349,13 +365,6 @@ function ghText(args) {
  * stops at 1 MB. Any failed fetch gives null, which the callers report; it never counts as "no ids added".
  * `fetchText(args)` is injectable so tests stay offline.
  */
-// Per run, at most this many files are read whole and this many bytes downloaded; past either, a file stays
-// unchecked. One open PR with many large files could otherwise spend the shared token's rate limit and gigabytes.
-export const WHOLE_LIMITS = { files: 20, bytes: 50 * 1024 * 1024 };
-const SHA = /^[0-9a-f]{40}$/;
-// A path segment git itself would refuse ("", ".", ".."); never put one in an API path.
-const badPath = (p) => typeof p !== "string" || p.split("/").some((seg) => seg === "" || seg === "." || seg === "..");
-
 export function wholeFileReader(repo, fetchText = ghText, limits = WHOLE_LIMITS) {
   const bases = new Map();
   let files = 0;
@@ -369,16 +378,25 @@ export function wholeFileReader(repo, fetchText = ghText, limits = WHOLE_LIMITS)
     return bases.get(sha);
   };
   const contents = (path, ref) => {
-    if (bytes >= limits.bytes) return null;
+    const left = limits.bytes - bytes;
+    if (left <= 0) return null;
     let url;
     try {
       url = `repos/${repo}/contents/${path.split("/").map(encodeURIComponent).join("/")}?ref=${ref}`;
     } catch {
       return null; // a name encodeURIComponent refuses (a lone surrogate)
     }
-    const text = fetchText(["-H", "Accept: application/vnd.github.raw", url]);
-    if (text !== null) bytes += text.length;
-    return text === null || bytes > limits.bytes ? null : text;
+    // A call may read no more than what is left of the budget; one that passes it spends the rest of the budget,
+    // because gh had already downloaded that much before it stopped.
+    const cap = Math.min(MAX_CALL_BYTES, left);
+    const text = fetchText(["-H", "Accept: application/vnd.github.raw", url], cap);
+    if (text === OVERFLOW) {
+      bytes = limits.bytes;
+      return null;
+    }
+    if (typeof text !== "string") return null;
+    bytes += Buffer.byteLength(text, "utf8");
+    return bytes > limits.bytes ? null : text;
   };
   return (headSha, f) => {
     if (!SHA.test(String(headSha ?? "")) || !f?.filename) return null;

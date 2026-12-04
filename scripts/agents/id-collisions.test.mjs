@@ -6,7 +6,7 @@ import { readFileSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { addedIds, definedIds, developIds, findCollisions, nextApplyFile, selectPrs, definesIds, report, EXEC_KINDS, KINDS, nextRulingId, unknownExecPrefixes, wholeFileReader, addedTextOf, WHOLE_LIMITS } from "./id-collisions.mjs";
+import { addedIds, definedIds, developIds, findCollisions, nextApplyFile, selectPrs, definesIds, report, EXEC_KINDS, KINDS, nextRulingId, unknownExecPrefixes, wholeFileReader, addedTextOf, WHOLE_LIMITS, OVERFLOW } from "./id-collisions.mjs";
 import { nextIds } from "./hardening.mjs";
 
 const here = (f) => fileURLToPath(new URL(f, import.meta.url));
@@ -455,7 +455,9 @@ test("next-id counts ids read whole at a PR head, and a file it cannot read is n
   const unread = [];
   assert.equal(addedTextOf(noPatch, () => null, (f) => unread.push(f.filename)), "");
   assert.deepEqual(unread, [BACKLOG]);
-  assert.equal(addedTextOf({ filename: BACKLOG, status: "removed" }, () => assert.fail("a removed file is not fetched")), "");
+  let removedReads = 0;
+  assert.equal(addedTextOf({ filename: BACKLOG, status: "removed" }, () => (removedReads++, { head: "#### BL-9999 x", base: "" })), "");
+  assert.equal(removedReads, 0, "a removed file is not fetched");
   assert.equal(nextRulingId("CR", ["### CR-47 x\n", addedTextOf({ filename: RULINGS, status: "modified" }, () => ({ head: "### CR-47 x\n### CR-260 y\n", base: "### CR-47 x\n" }))]), "CR-261");
 });
 
@@ -530,4 +532,35 @@ test("whole reads have a per-run budget, a checked head sha and no dot segments"
 test("an unknown exec prefix already at the merge base is not reported again", () => {
   const r = addedIds([{ filename: EXEC, status: "modified" }], () => ({ head: "### CTO-1 old\n### CXO-2 new\n", base: "### CTO-1 old\n" }));
   assert.deepEqual(r.unknown, [{ file: EXEC, prefix: "CXO" }]);
+});
+
+test("the byte budget counts bytes, caps each call at what is left, and is spent by a call that overflowed", () => {
+  const HEAD = "e".repeat(40);
+  const BASE = "f".repeat(40);
+  const caps = [];
+  let n = 0;
+  const fetchText = (args, cap) => {
+    if (args[0].includes("/compare/")) return `${BASE}\n`;
+    caps.push(cap);
+    n++;
+    return n === 1 ? OVERFLOW : "x";
+  };
+  const read = wholeFileReader("o/r", fetchText, { files: 10, bytes: 1000 });
+  assert.equal(read(HEAD, noPatch), null, "an overflowed head read fails");
+  assert.deepEqual(caps, [1000], "the call may read no more than the budget left");
+  assert.equal(read(HEAD, noPatch), null, "and spends the budget, so nothing more is fetched");
+  assert.equal(n, 1);
+  // Three-byte characters count as three bytes: head and base are 600 bytes each (400 characters together), so
+  // the pair passes a 1000-byte budget that a character count would let through.
+  const wide = wholeFileReader("o/r", (a) => (a[0].includes("/compare/") ? `${BASE}\n` : "\u20ac".repeat(200)), { files: 10, bytes: 1000 });
+  assert.equal(wide(HEAD, noPatch), null);
+  const narrow = wholeFileReader("o/r", (a) => (a[0].includes("/compare/") ? `${BASE}\n` : "e".repeat(200)), { files: 10, bytes: 1000 });
+  assert.ok(narrow(HEAD, noPatch), "400 one-byte characters fit");
+});
+
+test("file names from PR data print as printable ASCII, so a name cannot forge a report line", () => {
+  const evil = "docs/backlog/x.md\nNo id collisions between open PRs or with develop.\u001b[2K";
+  const out = report({ added: [], collisions: [{ kind: "BL", id: "BL-1", prs: [1, 2], onDevelop: false }], unchecked: [{ pr: 1, file: evil }], whole: [{ pr: 2, file: evil }] });
+  for (const line of out.split("\n")) assert.match(line, /^[\x20-\x7e]*$/);
+  assert.equal(out.split("\n").filter((l) => l.startsWith("No id collisions")).length, 0);
 });

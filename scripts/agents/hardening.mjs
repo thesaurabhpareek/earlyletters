@@ -61,7 +61,11 @@ export function nextIds(texts, adrFiles = []) {
     for (const t of texts) for (const m of String(t).matchAll(re)) top = Math.max(top, Number(m[1]));
     return top;
   };
-  const adr = Math.max(0, ...adrFiles.map((f) => Number((/(?:^|\/)(\d{4})-/.exec(f) ?? [])[1] ?? 0)).filter((n) => n < 100));
+  let adr = 0;
+  for (const f of adrFiles) {
+    const n = Number((/(?:^|\/)(\d{4})-/.exec(f) ?? [])[1] ?? 0);
+    if (n < 100) adr = Math.max(adr, n);
+  }
   const pad = (n, w) => String(n).padStart(w, "0");
   return { BL: `BL-${pad(max(/\bBL-(\d{3,4})\b/g) + 1, 3)}`, D: `D-${pad(max(/\bD-(\d{3})\b/g) + 1, 3)}`, ADR: pad(adr + 1, 4) };
 }
