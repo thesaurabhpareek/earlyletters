@@ -10,3 +10,4 @@ Verification: a row is added only after the PR is read as open by REST. The chec
 
 | id | owner session | branch | PR | globs | claimed UTC | expires UTC | note |
 |---|---|---|---|---|---|---|---|
+| BL-1446 | mobile-bl1446 | feat/mobile-remove-now | 2277 | `apps/mobile/src/app/settings/storage.tsx`, `apps/mobile/src/lib/capture/**`, `apps/mobile/test/ns09-remove-now.test.ts` | 2026-12-04T11:33Z | 2026-12-07T11:33Z | PR read as open by REST at 2026-12-04T11:33Z |
