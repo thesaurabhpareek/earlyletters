@@ -405,8 +405,10 @@ type TrackRead = { readonly at: number; readonly arg?: string; readonly escape?:
  * line comment in any of the four shapes of BL-2373, a destructuring pattern, or after `.bind`, `.call` or `.apply`,
  * wherever the second pass is out of step with the code before it: any misread of earlier text as a string, template,
  * regex or comment (an apostrophe, `</` or `//` in JSX text, a division read as a regex such as `i++ / 2`, or a regex
- * after `)`, `]` or `}` read as a division, whose `//` opens a comment), on that line or, after a backtick in JSX text,
- * on any later line. The first pass never strips a trailing comment, and the second either blanks the call or keeps
+ * after `)`, `]` or `}` read as a division, whose `//` opens a comment), on that line, or on any later line while a
+ * template or block comment that a misread opened stays open (a backtick in JSX text, a backtick or `/*` in a regex
+ * read as a division, or a real template's opening backtick that a misread string, regex or comment swallowed). The
+ * first pass never strips a trailing comment, and the second either blanks the call or keeps
  * the comment as code, so `<Text>Don't</Text>{track // c` then a new line and `(x)}` is missed, and in shape 3 the
  * comment's text can be read as the argument. A cast
  * `track as F` is reported as `V3.alias`; it fails closed. A method signature with type parameters but no `extends`
