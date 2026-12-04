@@ -2687,7 +2687,7 @@ All six belong to resuming PR #306 (`fix/invite-redeem-by-code`) under BL-445. T
 
 ### Release-path follow-ups (1 Nov 2026, CR-45 lanes)
 #### BL-559 Deleted books never leave the phone at first sign-in
-- Status: done (found built in code and tests on 4 Dec 2026: `sync/ownership.ts` filters Recently deleted books; `sync-deleted-book-stays-local.test.ts` and `erase-all.test.ts`; commits d94c348a7 and f77bb040b; the backup half is not exercised because backup is off in production). Mode: agent. Owner: sync owner, privacy engineer. Milestone: M12. Size: S. Depends on: none.
+- Status: partly done (4 Dec 2026: the first-sign-in half is built and tested: `sync/ownership.ts` filters Recently deleted books; `sync-deleted-book-stays-local.test.ts` (including `backupSource`) and `erase-all.test.ts`; commits d94c348a7 and f77bb040b; left: a signed-in Erase everything reaching the server, F17-REQ-026, which is not built). Mode: agent. Owner: sync owner, privacy engineer. Milestone: M12. Size: S. Depends on: none.
 - **BL-559 Deleted books never leave the phone at first sign-in.** Status: ready. Owner: `sync` with `privacy`. When: before sign-in is switched on for anyone (D-121). Scope: `apps/mobile/src/lib/sync/ownership.ts` (lines 54 and 78 at #520's head) must skip books in Recently deleted. `backup/local-store.ts` (line 54) must not back up their recordings. The signed-in erase flow (F17-REQ-026) must exist. Found by the privacy review of #520. Done when: tests prove a book deleted on the phone is never uploaded or backed up, and a signed-in Erase everything reaches the server.
 #### BL-560 The Plus line on Write
 - Status: done in code (#668, a8bf1576; #508, which it waited for, merged as 9898add2). Mode: agent. Owner: mobile engineer. Milestone: M12. Size: S. Depends on: none.
@@ -7781,11 +7781,11 @@ The plan said these rows are written in a session with the founder. This run had
 ## Delivery plan rows (proposed; docs/engineering/readiness-20nov/DELIVERY-PLAN.md)
 
 #### BL-1446 A recording that will not delete shows in Storage with Remove now (NS-09-R6, plan row P-4a)
-- Status: ready (4 Dec 2026, CR-246: the words are approved, CDesO-17 and CR-187; BL-925 is done; the failure counter is merged in #1835). Mode: agent. Owner: mobile engineer. Milestone: M15. Size: M. Depends on: none.
+- Status: ready (4 Dec 2026, CR-246: the words are approved, CDesO-17 and CPO-85; BL-925 is done; the failure counter is merged in #1835). Mode: agent. Owner: mobile engineer. Milestone: M15. Size: M. Depends on: none.
 - Priority: High (P1: it holds the first store build under the plan's Q1 recommendation). Gate: the first store build.
 - Satisfies: NS-09-R6 (`docs/product/prd/08-keeping-and-trust.md:309`). Also cited: ruling E28, plan 17 row P-4.
 - Problem and evidence: a let-go recording whose delete has failed on 3 launches is invisible; `storage.tsx` says letters and recordings never appear there. No backlog row builds NS-09-R6 (plan 17 section 8 and row P-4 say "no row"). Unverified: that BL-977's failure counter is already merged; it is not on develop as of the plan.
-- Scope: Storage in Me (`apps/mobile/src/app/settings/storage.tsx`) shows one state line, "A recording is still being removed" (PROPOSED), and a Remove now button that retries once; never a list or a count; amend the file's header comment to match.
+- Scope: Storage in Me (`apps/mobile/src/app/settings/storage.tsx`) shows one state line, the approved `en.listen.letGoStuck` (CPO-85: not the older "still being removed" wording), and a Remove now button (`en.listen.removeNowButton`, hint `en.listen.removeNowA11yHint`) that retries once; never a list or a count; amend the file's header comment to match.
 - Done when: `[NS-09-R6] a stuck recording is visible in Storage` passes and fails without the line, the content rules test passes, and plan 17 row P-4 can say built.
 - Test: `apps/mobile/test` Storage screen test with a stuck job; content rules.
 
@@ -10522,7 +10522,7 @@ Servers on, decided by the founder (D-170, which confirms D-157, D-160 and D-161
 - Done when: the notes entry is saved and a fresh install signs in with the demo account and reaches Asha's book.
 
 #### BL-1871 Cut the release: the release PR into main, then the release branch
-- Status: blocked (waits on the cut rows of plan 17 section 3a: BL-925, BL-926, BL-977, BL-1446, BL-922, BL-978, BL-958 and the NS-32 and NS-33 rows merged). Mode: human. Owner: platform. Milestone: M12. Size: XS. Depends on: BL-925, BL-926, BL-977, BL-1446, BL-922, BL-978, BL-1876, BL-1987, BL-1986.
+- Status: blocked (waits on the cut rows of plan 17 section 3a: BL-925, BL-926, BL-977, BL-1446, BL-922, BL-978 and the NS-32 and NS-33 rows merged). Mode: human. Owner: platform. Milestone: M12. Size: XS. Depends on: BL-925, BL-926, BL-977, BL-1446, BL-922, BL-978, BL-1876, BL-1987, BL-1986.
 - Satisfies: ADR 0022; `docs/product/prd/17-engineering-project-plan.md` section 3a (release path). No row existed for this; PR #830 (the earlier snapshot into main) closed unmerged.
 - Scope: open the release PR from `develop` into `main` and cut `release/1.0` from `main` (`docs/ops/RELEASE.md`); agents never push or merge to `main`. A GitHub write under CR-176 item 5 that Karma makes; it is a queue row only if the session proxy refuses it. It is the step before `docs/release/FOUNDER_QUEUE.md` session sheet rows 5 and 7 (gates G2 and G3 there): see the session sheet rows 5 and 7. The release PR carries BL-1854, so BL-1987 (the store flag that keeps Erase now off on a signed-in phone) and BL-1986 (the release check) merge before the cut (CPO-70).
 - Done when: `release/1.0` exists and its head is the commit the RC will be built from.
