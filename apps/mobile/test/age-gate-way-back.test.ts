@@ -166,6 +166,7 @@ describe('[BL-2008] the stop screen: "I answered by mistake"', () => {
 });
 
 describe('[BL-2008] the same press, compiled by the React Compiler as the app is built', () => {
+  // Removed in afterAll; .gitignore keeps a killed run's copy out of commits.
   const dir = path.join(__dirname, `.compiled-${process.pid}`);
   let Compiled: Screen;
 
@@ -182,6 +183,8 @@ describe('[BL-2008] the same press, compiled by the React Compiler as the app is
       plugins: [fromPreset.resolve('babel-plugin-react-compiler'), fromPreset.resolve('@babel/plugin-syntax-jsx')],
     });
     expect(out?.code).toContain('react/compiler-runtime');
+    // The screen itself is memoized (its body opens on the compiler's cache), not only something else in the file.
+    expect(out?.code).toMatch(/function AgeGateScreen\([^)]*\) \{\s*const \$ = _c\(\d+\);/);
     fs.mkdirSync(dir, { recursive: true });
     const target = path.join(dir, 'age-gate-screen.tsx');
     fs.writeFileSync(target, out!.code!);
