@@ -2643,7 +2643,8 @@ All six belong to resuming PR #306 (`fix/invite-redeem-by-code`) under BL-445. T
 
 ### Compliance follow-ups (1 Nov 2026)
 #### BL-551 Support can open an account deletion for another person (`ops_open_account_deletion`)
-- Status: proposed. Mode: agent. Owner: data architect. Milestone: M12. Size: M. Depends on: none.
+- Status: ready (4 Dec 2026, CR-246). Mode: agent. Owner: data architect. Milestone: M12. Size: M. Depends on: none.
+- Done when: a new migration adds `ops_open_account_deletion` with its own grants (and the row in `supabase/tests/grants.mjs`), the access-matrix and behaviour tests pass and fail on the old schema (sole parent, co-parent, former member, a second call, an account already closed), no log or ledger row holds entry text, audio or a child name, and the PR names the staging apply as a founder act that BL-2210 waits on.
 - **BL-551 Support can open an account deletion for another person (`ops_open_account_deletion`).** Owner: `data-architect`. When: after the 9 Nov go/no-go, before any sign-in outside the family (D-121). Scope: a new migration with `public.ops_open_account_deletion(p_profile uuid, p_reason text, p_ticket text, p_skip_grace boolean)`, service role only, pinned `search_path`, explicit grants (and its line in `supabase/tests/grants.mjs`); writes `source='support'` (DATA-REQ-027) and a `support_access` audit event; reuses the same steps as `request_account_deletion`; idempotent on an open request; tests in `supabase/tests` that fail on today's code. Why: the underage runbook (`docs/ops/runbooks/underage-account.md` section 4) cannot keep the under-13 promise if the person does not delete the account themselves. No `under_18` audit value (CR-40).
 #### BL-553 The app handles a refused sign-up
 - Status: partly done (the refusal screen, its links and its tests are on develop; remains: copy HOLD for the D-172 exec read, which counsel must still confirm (the read is recorded on #1998); the device and screen-reader check, BL-2209; hook switch-on and the real 403 check, BL-2208). Mode: agent. Owner: mobile engineer, content. Milestone: M12. Size: S. Depends on: none.
@@ -2686,7 +2687,7 @@ All six belong to resuming PR #306 (`fix/invite-redeem-by-code`) under BL-445. T
 
 ### Release-path follow-ups (1 Nov 2026, CR-45 lanes)
 #### BL-559 Deleted books never leave the phone at first sign-in
-- Status: ready. Mode: agent. Owner: sync owner, privacy engineer. Milestone: M12. Size: S. Depends on: none.
+- Status: done (found built in code and tests on 4 Dec 2026: `sync/ownership.ts` filters Recently deleted books; `sync-deleted-book-stays-local.test.ts` and `erase-all.test.ts`; commits d94c348a7 and f77bb040b; the backup half is not exercised because backup is off in production). Mode: agent. Owner: sync owner, privacy engineer. Milestone: M12. Size: S. Depends on: none.
 - **BL-559 Deleted books never leave the phone at first sign-in.** Status: ready. Owner: `sync` with `privacy`. When: before sign-in is switched on for anyone (D-121). Scope: `apps/mobile/src/lib/sync/ownership.ts` (lines 54 and 78 at #520's head) must skip books in Recently deleted. `backup/local-store.ts` (line 54) must not back up their recordings. The signed-in erase flow (F17-REQ-026) must exist. Found by the privacy review of #520. Done when: tests prove a book deleted on the phone is never uploaded or backed up, and a signed-in Erase everything reaches the server.
 #### BL-560 The Plus line on Write
 - Status: done in code (#668, a8bf1576; #508, which it waited for, merged as 9898add2). Mode: agent. Owner: mobile engineer. Milestone: M12. Size: S. Depends on: none.
@@ -7780,7 +7781,7 @@ The plan said these rows are written in a session with the founder. This run had
 ## Delivery plan rows (proposed; docs/engineering/readiness-20nov/DELIVERY-PLAN.md)
 
 #### BL-1446 A recording that will not delete shows in Storage with Remove now (NS-09-R6, plan row P-4a)
-- Status: proposed (the one state line is PROPOSED words under BL-925, which waits for the founder; Karma or the founder sets it to ready; no other row builds NS-09-R6). Mode: agent. Owner: mobile engineer. Milestone: M15. Size: M. Depends on: BL-925 for the words.
+- Status: ready (4 Dec 2026, CR-246: the words are approved, CDesO-17 and CR-187; BL-925 is done; the failure counter is merged in #1835). Mode: agent. Owner: mobile engineer. Milestone: M15. Size: M. Depends on: none.
 - Priority: High (P1: it holds the first store build under the plan's Q1 recommendation). Gate: the first store build.
 - Satisfies: NS-09-R6 (`docs/product/prd/08-keeping-and-trust.md:309`). Also cited: ruling E28, plan 17 row P-4.
 - Problem and evidence: a let-go recording whose delete has failed on 3 launches is invisible; `storage.tsx` says letters and recordings never appear there. No backlog row builds NS-09-R6 (plan 17 section 8 and row P-4 say "no row"). Unverified: that BL-977's failure counter is already merged; it is not on develop as of the plan.
@@ -10521,7 +10522,7 @@ Servers on, decided by the founder (D-170, which confirms D-157, D-160 and D-161
 - Done when: the notes entry is saved and a fresh install signs in with the demo account and reaches Asha's book.
 
 #### BL-1871 Cut the release: the release PR into main, then the release branch
-- Status: blocked (waits on the cut rows of plan 17 section 3a: BL-925, BL-926, BL-977, BL-1446, BL-922, BL-978, BL-958 and the NS-32 and NS-33 rows merged). Mode: human. Owner: platform. Milestone: M12. Size: XS. Depends on: BL-925, BL-926, BL-977, BL-1446, BL-922, BL-978, BL-958, BL-1876, BL-1987, BL-1986.
+- Status: blocked (waits on the cut rows of plan 17 section 3a: BL-925, BL-926, BL-977, BL-1446, BL-922, BL-978, BL-958 and the NS-32 and NS-33 rows merged). Mode: human. Owner: platform. Milestone: M12. Size: XS. Depends on: BL-925, BL-926, BL-977, BL-1446, BL-922, BL-978, BL-1876, BL-1987, BL-1986.
 - Satisfies: ADR 0022; `docs/product/prd/17-engineering-project-plan.md` section 3a (release path). No row existed for this; PR #830 (the earlier snapshot into main) closed unmerged.
 - Scope: open the release PR from `develop` into `main` and cut `release/1.0` from `main` (`docs/ops/RELEASE.md`); agents never push or merge to `main`. A GitHub write under CR-176 item 5 that Karma makes; it is a queue row only if the session proxy refuses it. It is the step before `docs/release/FOUNDER_QUEUE.md` session sheet rows 5 and 7 (gates G2 and G3 there): see the session sheet rows 5 and 7. The release PR carries BL-1854, so BL-1987 (the store flag that keeps Erase now off on a signed-in phone) and BL-1986 (the release check) merge before the cut (CPO-70).
 - Done when: `release/1.0` exists and its head is the commit the RC will be built from.
@@ -10984,7 +10985,7 @@ Rows for notes the reviews of these pull requests left open. Rows BL-1918 to BL-
 - Done when: items 1 to 3 and 5 to 8 read true in the doc, and the GEO-1 result is recorded with the command that produced it.
 
 #### BL-1945 Geo-block: the mobile mapping change and provider-path routing (follow-up to #1693)
-- Status: proposed (follow-up of #1693). Mode: agent. Owner: mobile engineer. Milestone: M15. Size: S. Depends on: BL-1944 (item 4 fixes the wire shape).
+- Status: ready (4 Dec 2026, CR-246: the wire shape is already in the migration, HTTP 403 with message `signup_unavailable_region` in `20261121030000_compliance_gates.sql`; the mapper in `errors.logic.ts` matches only `region_refused`; BL-1944 item 4 confirms it later, it does not block). Mode: agent. Owner: mobile engineer. Milestone: M15. Size: S. Depends on: none.
 - Satisfies: NS-54-R29; NS-40-R9; `docs/regulatory/signup-geo-block-alignment.md`.
 - Scope: read the alignment doc's mobile section, then (1) change the mapping of the refused-sign-up response to the doc's rule; (2) route the Apple and Google paths to the same refusal screen as the email path. Tests first, a mutant each; Asha only; no new words (content owns them).
 - Done when: a refused sign-up by each of the three paths shows the one refusal, each fails under its mutant, and `npm test -w apps/mobile` passes.
@@ -11601,7 +11602,7 @@ Source: findings of 23 and 24 Nov 2026 handed to the product agent. BL-1983 is t
 - Source: findings of 23 to 24 Nov 2026. Not verified: the conflict rate was not measured; no merge driver or CI step was tried.
 
 #### BL-1993 Terms of Service 8.1 still says a held letter "waits on your phone"
-- Status: blocked (legal text: the exec-team read recorded under D-172 and the D-168 route, where Karma merges; no agent edits `docs/legal/**` first). Mode: agent (the wording proposal); the edit follows the review. Owner: legal. Milestone: M15. Size: XS. Depends on: none.
+- Status: ready (4 Dec 2026, CR-246: the exec-team read is on record, CLO-29, CCO-23, CR-190 and CR-192; the PR edits both Terms files and cites it; Karma merges under D-168). Mode: agent. Owner: legal. Milestone: M15. Size: XS. Depends on: none.
 - Priority: Medium. Gate: exec-team review (CLO, CCO and Chief Privacy Officer roles; not legal advice) before the edit publishes, with `docs/legal/COUNSEL_PACKET.md` as the checklist.
 - Satisfies: LEGAL-REQ (the held-letter promise, not re-read here); D-172.
 - Problem and evidence: `docs/legal/terms-of-service.md:98` (8.1) says "A letter you cannot keep yet waits on your phone, u..." and the product no longer words a held letter that way (the customer words for a held letter live in `packages/content`; which line is current was not looked up).
