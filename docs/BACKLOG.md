@@ -13867,7 +13867,7 @@ Filed on the head of PR #2389 (`f36c71887`, stacked on PRs #2338 and #2228; merg
 - Source: Karma's list of 4 Dec 2026 (stream 4); PR #2424's body. Not verified: no device run; TalkBack on an Android release device is a device-pass item. Left out by the PR: BL-2399 and BL-2401.
 
 #### BL-2388 Backlog: blocker ids written in prose outside the Status parentheses
-- Status: in-review (PR #XXXX, this sync). Mode: agent. Owner: product (stream 1). Milestone: M15. Size: XS. Depends on: none.
+- Status: in-review (PR #2434, this sync). Mode: agent. Owner: product (stream 1). Milestone: M15. Size: XS. Depends on: none.
 - Priority: Medium (a row the ruling holds would run). Gate: docs only.
 - Satisfies: refines BL-2371.
 - Problem and evidence: PR #2399 (BL-2371) reads only ids inside the parentheses of a `blocked (...)` Status as blockers, so `blocked (BL-1) and BL-2` runs once BL-1 is done; its Not verified list counts 11 blocked and 16 ready rows on develop `b08af4877` that name an id that way. Read row by row in this sync: in two blocked rows the ruling's own words make an outside id a blocker that neither the parenthesis nor Depends on reads, BL-1410 (BL-939) and BL-1267 (BL-1236, BL-1237 and BL-1239). In the other nine blocked rows (BL-939, BL-969, BL-984, BL-1012, BL-1014, BL-1018, BL-1252, BL-1320 and BL-1321) each outside id is a fact (done, ready, superseded, a review route, or the rows a split made) or already in Depends on (BL-1252). In the 16 ready rows each id is already inside a parenthesis or in Depends on, and a ready Status has no blocker parenthesis: the dispatcher reads a ready row's waits from Depends on only.
