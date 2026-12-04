@@ -15,7 +15,7 @@
  * Motion: a wrong code clears and refocuses the field, and its line fades in (swapMs, ErrorLine);
  * no shake, no red, no haptic.
  *
- * While the email is on its way, and only when this phone holds a letter, "Your letters are still
+ * While the email is on its way, and only when the active book holds a letter, "Your letters are still
  * on this phone." sits under the field (a fresh install, or an empty book, has no letters here). "Not now" sits top right, in
  * the header, so it stays in reach with the number pad up at every text size; it closes the sheet and
  * changes nothing on this phone, as on the first step (P8a critics S2, lens A3).
@@ -77,7 +77,7 @@ export default function CodeStep() {
   // memoised render would read once. (The compiler also skips it today for its try/finally; this says it on purpose.)
   'use no memo';
   const auth = useAuth();
-  // "Still on this phone" is true only with a letter here, in any book, a hidden one included (BL-489 point 3, BL-2372).
+  // "Still on this phone" is true only when the active book holds a letter (BL-2372).
   const letterHere = useHoldsALetter();
   const c = useColors();
   const ax = useIsAccessibilitySize();
@@ -331,7 +331,7 @@ export default function CodeStep() {
       </View>
 
       {/* While waiting, the one thing that is true whatever happens with the email (errors.network's first sentence),
-          and only when this phone holds a letter: a fresh install or an empty book has no letters here (BL-2372). */}
+          and only when the active book holds a letter: a fresh install or an empty book has no letters here (BL-2372). */}
       {message ? (
         <ErrorLine message={message} />
       ) : letterHere ? (
