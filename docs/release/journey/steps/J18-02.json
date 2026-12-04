@@ -5,7 +5,106 @@
   "title": "Tonight, dark",
   "note": "Tonight at night: the dateline, the one question in the letter face, Speak and Type, and the card for the recording waiting on Review with \"Read it back\". (Seeded fictional family Asha.)",
   "from": "J18-01",
-  "shot": "screens/J18-02.png",
+  "a11y": {
+    "tree": [
+      {
+        "role": "heading",
+        "name": "Good afternoon, Mama.",
+        "order": 0
+      },
+      {
+        "role": "button",
+        "name": "Another thought",
+        "order": 1
+      },
+      {
+        "role": "img",
+        "name": "",
+        "order": 2
+      },
+      {
+        "role": "button",
+        "name": "Friday, December 4, 2026. Asha, um, today you you held the spoon by yourself. You mostly painted your face with it, but you were so so proud. I want you to know that I was too. Read it back.",
+        "order": 3
+      },
+      {
+        "role": "button",
+        "name": "Speak",
+        "order": 4
+      },
+      {
+        "role": "img",
+        "name": "",
+        "order": 5
+      },
+      {
+        "role": "button",
+        "name": "Type",
+        "order": 6
+      },
+      {
+        "role": "img",
+        "name": "",
+        "order": 7
+      },
+      {
+        "role": "button",
+        "name": "Not much today",
+        "order": 8
+      },
+      {
+        "role": "tablist",
+        "name": "",
+        "order": 9
+      },
+      {
+        "role": "tab",
+        "name": "Home",
+        "order": 10
+      },
+      {
+        "role": "img",
+        "name": "",
+        "order": 11
+      },
+      {
+        "role": "img",
+        "name": "",
+        "order": 12
+      },
+      {
+        "role": "tab",
+        "name": "Book",
+        "order": 13
+      },
+      {
+        "role": "img",
+        "name": "",
+        "order": 14
+      },
+      {
+        "role": "img",
+        "name": "",
+        "order": 15
+      },
+      {
+        "role": "tab",
+        "name": "Me",
+        "order": 16
+      },
+      {
+        "role": "img",
+        "name": "",
+        "order": 17
+      },
+      {
+        "role": "img",
+        "name": "",
+        "order": 18
+      }
+    ],
+    "unnamed": []
+  },
   "route": "/",
   "viewport": {
     "width": 402,
@@ -22,12 +121,12 @@
     }
   },
   "scrolls": false,
-  "text": "Asha · 7 months Good afternoon, Mama. What was cooking in your kitchen today? Another thought Friday 0:31 Asha, um, today you you held the spoon by yourself. You mostly painted your face with it, but you were so so proud. I want you to know that I was too. Read it back Speak Type Not much today Tonight Book Family",
+  "text": "Asha · 7 months Good afternoon, Mama. What is Asha's favorite thing in the house this week? Another thought Friday 0:31 Asha, um, today you you held the spoon by yourself. You mostly painted your face with it, but you were so so proud. I want you to know that I was too. Read it back Speak Type Not much today Home Book Me",
   "lines": [
     "Asha · 7 months",
     "Good afternoon,",
     "Mama.",
-    "What was cooking in your kitchen today?",
+    "What is Asha's favorite thing in the house this week?",
     "Another thought",
     "Friday",
     "0:31",
@@ -36,8 +135,8 @@
     "Speak",
     "Type",
     "Not much today",
-    "Tonight",
+    "Home",
     "Book",
-    "Family"
+    "Me"
   ]
 }

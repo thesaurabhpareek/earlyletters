@@ -22,8 +22,9 @@
  * (a gradient or a picture) before an opaque colour is found, an ancestor background colour this file cannot parse, and a
  * small SVG that holds a picture or a gradient. Only ancestors are read: a layer drawn beside the content and over it (a
  * sibling, such as the lamp or ExcerptFade's gradient, components/ui/excerpt-fade.tsx) is not seen, and the text under it
- * is measured on the paint below the layer. A slider, switch, checkbox, radio or text field that draws nothing visible is a
- * miss at 1:1, never skipped, so a listed control that goes invisible still fails. The atmosphere wash (the lamp, components/ui/lamp.tsx) is a
+ * is measured on the paint below the layer. A slider that draws nothing visible is a miss at 1:1, never skipped, so a
+ * listed slider that goes invisible still fails; so is a switch, checkbox, radio or text field with no words or icon of
+ * its own. The atmosphere wash (the lamp, components/ui/lamp.tsx) is a
  * decorative SVG layer beside the content, not an ancestor, so text on Tonight is measured against the paper under the lamp.
  * The lamp's peak opacity is capped by tokens.atmosphere.peak so every reading colour keeps 4.5:1 at the core of the pool;
  * packages/design-tokens/test/atmosphere.test.ts and apps/mobile/test/lamp.test.ts prove that part, not this file.
@@ -234,9 +235,11 @@ export function auditInPage(probe: [string, string] | null = null): Audit {
     const drawn = paintsOf(el, opacityTo(el, b.at), stateful);
     const paints = drawn.filter((p) => ratio(over(p, b.c), b.c) >= 1.01);
     if (!paints.length) {
-      // A slider, switch, checkbox, radio or text field that shows nothing (its track gone, or painted the colour under it)
-      // is the worst case, not a pass: judged on what it draws, at most 1.01:1, or 1:1 when it draws nothing at all.
-      if (stateful) judge('control', key, drawn.length ? drawn : [b.c], b.c, 3);
+      // A stateful control that shows nothing is the worst case, not a pass: judged on what it draws, at most 1.01:1, or
+      // 1:1 when it draws nothing at all. A slider always (no words show its position: its track gone, or painted the
+      // colour under it, is invisible); a switch, checkbox, radio or text field unless its own words or icon identify it
+      // (a list row of choices, its state shown by the check icon the icon check holds).
+      if (stateful && (found.matches('[role=slider]') || !ownWords(el))) judge('control', key, drawn.length ? drawn : [b.c], b.c, 3);
       continue; // any other control that draws no shape of its own
     }
     if (!stateful && ownWords(el)) {

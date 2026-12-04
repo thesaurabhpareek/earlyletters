@@ -93,7 +93,8 @@ test('[J18] dark mode: the same screens at night', async ({ app, record }) => {
   await app.waitForTimeout(600);
   await expectDark(app);
   await expect.poll(() => appearanceBg(app), { message: 'Appearance takes the dark page when Dark is chosen' }).toBe(tokens.dark.bg);
-  // The audit is not blind: a light-mode muted line put on the dark page is found as a miss, then taken away again.
+  // The audit is not blind: a light-mode muted line put on the dark page, and a slider that draws nothing, are found as
+  // misses, then taken away again.
   await app.evaluate(
     ([fg, bg]) => {
       const d = document.createElement('div');
@@ -101,12 +102,20 @@ test('[J18] dark mode: the same screens at night', async ({ app, record }) => {
       d.textContent = 'BL-394 probe';
       d.style.cssText = `position:fixed;top:45%;left:24px;z-index:2147483647;padding:8px;background:${bg};color:${fg}`;
       document.body.appendChild(d);
+      // And a slider that draws nothing (a scrub whose track went): invisible is a miss at 1:1, not a skip.
+      const s = document.createElement('div');
+      s.id = 'bl394-slider-probe';
+      s.setAttribute('role', 'slider');
+      s.setAttribute('data-testid', 'bl394.slider-probe');
+      s.style.cssText = 'position:fixed;top:60%;left:24px;width:200px;height:44px;z-index:2147483647';
+      document.body.appendChild(s);
     },
     [tokens.light.textMuted, tokens.dark.bg],
   );
   const caught = await app.evaluate(auditInPage, null);
-  await app.evaluate(() => document.getElementById('bl394-probe')?.remove());
+  await app.evaluate(() => ['bl394-probe', 'bl394-slider-probe'].forEach((id) => document.getElementById(id)?.remove()));
   expect(caught.misses.map((m) => m.element)).toContain('text "BL-394 probe"');
+  expect(caught.misses.find((m) => m.element === 'control slider "bl394.slider-probe"')?.ratio).toBe(1);
   await expectDarkContrast(app, 'Appearance');
   await step('happy', 'Appearance: Dark', 'Theme is per phone: Match this phone, Light or Dark. Choosing Dark re-themes every screen at once, and the reading-size sample under it, the person\'s own newest words, takes the dark page too.');
 

@@ -1,0 +1,66 @@
+{
+  "id": "J18-09",
+  "journey": "dark-mode",
+  "kind": "happy",
+  "title": "Plan, dark (store app)",
+  "note": "The store app's Plan screen at night: the Plus section with the line that Plus is not available on this device yet (no StoreKit on the web), its footer, Restore purchases and the payment line, on the dark page.",
+  "from": "J12-01",
+  "a11y": {
+    "tree": [
+      {
+        "role": "link",
+        "name": "Settings, back",
+        "order": 0
+      },
+      {
+        "role": "heading",
+        "name": "Plus",
+        "order": 1
+      },
+      {
+        "role": "heading",
+        "name": "What Plus includes",
+        "order": 2
+      },
+      {
+        "role": "button",
+        "name": "Restore purchases, Finds Plus bought with this Apple Account.",
+        "order": 3
+      },
+      {
+        "role": "img",
+        "name": "",
+        "order": 4
+      }
+    ],
+    "unnamed": []
+  },
+  "route": "/settings/plus",
+  "viewport": {
+    "width": 402,
+    "height": 874
+  },
+  "safeArea": {
+    "appliedOnWeb": {
+      "top": 0,
+      "bottom": 0
+    },
+    "iphone17ProNominal": {
+      "top": 62,
+      "bottom": 34
+    }
+  },
+  "scrolls": false,
+  "text": "Plan Plus Plus is not available on this device yet. Your first two letters are free. After that, Plus keeps the book growing. Reading, listening and your copy stay free. What Plus includes Keep adding letters to every book, as many as you like. Restore purchases Finds Plus bought with this Apple Account. Apple handles payment for Plus. We never see your card details.",
+  "lines": [
+    "Plan",
+    "Plus",
+    "Plus is not available on this device yet.",
+    "Your first two letters are free. After that, Plus keeps the book growing. Reading, listening and your copy stay free.",
+    "What Plus includes",
+    "Keep adding letters to every book, as many as you like.",
+    "Restore purchases",
+    "Finds Plus bought with this Apple Account.",
+    "Apple handles payment for Plus. We never see your card details."
+  ]
+}

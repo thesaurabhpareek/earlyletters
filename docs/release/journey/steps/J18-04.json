@@ -5,7 +5,116 @@
   "title": "A letter, dark",
   "note": "The letter page at night: the words in the letter face, signed \"From Mama\", the pill player (\"Hear Mama\" and its length), the provenance line and the actions.",
   "from": "J18-03",
-  "shot": "screens/J18-04.png",
+  "a11y": {
+    "tree": [
+      {
+        "role": "heading",
+        "name": "Sunday, October 4, 2026. Asha is 5 months old.",
+        "order": 0
+      },
+      {
+        "role": "button",
+        "name": "Hear it in Mama's voice, 42 seconds",
+        "order": 1
+      },
+      {
+        "role": "img",
+        "name": "",
+        "order": 2
+      },
+      {
+        "role": "slider",
+        "name": "Position in the recording",
+        "order": 3
+      },
+      {
+        "role": "img",
+        "name": "",
+        "order": 4
+      },
+      {
+        "role": "img",
+        "name": "",
+        "order": 5
+      },
+      {
+        "role": "button",
+        "name": "Exactly as said",
+        "order": 6
+      },
+      {
+        "role": "button",
+        "name": "Change words",
+        "order": 7
+      },
+      {
+        "role": "img",
+        "name": "",
+        "order": 8
+      },
+      {
+        "role": "img",
+        "name": "",
+        "order": 9
+      },
+      {
+        "role": "button",
+        "name": "Make private",
+        "order": 10
+      },
+      {
+        "role": "img",
+        "name": "",
+        "order": 11
+      },
+      {
+        "role": "img",
+        "name": "",
+        "order": 12
+      },
+      {
+        "role": "button",
+        "name": "Change the date",
+        "order": 13
+      },
+      {
+        "role": "img",
+        "name": "",
+        "order": 14
+      },
+      {
+        "role": "img",
+        "name": "",
+        "order": 15
+      },
+      {
+        "role": "button",
+        "name": "Delete",
+        "order": 16
+      },
+      {
+        "role": "img",
+        "name": "",
+        "order": 17
+      },
+      {
+        "role": "button",
+        "name": "Back",
+        "order": 18
+      },
+      {
+        "role": "img",
+        "name": "",
+        "order": 19
+      },
+      {
+        "role": "button",
+        "name": "Reading size",
+        "order": 20
+      }
+    ],
+    "unnamed": []
+  },
   "route": "/letter/:id",
   "viewport": {
     "width": 402,
@@ -21,18 +130,38 @@
       "bottom": 34
     }
   },
-  "scrolls": false,
-  "text": "Aa Sunday, August 30, 2026 So it rained all morning so we sat by the window and you tried to catch the drops on the glass. You were so serious about it. From Mama Hear Mama 0:42 Spoken, with small fixes. Recording kept on this phone. Exactly as said Make private Delete",
+  "scrolls": true,
+  "text": "Sunday, October 4, 2026 So it rained all morning so we sat by the window and you tried to catch the drops on the glass. You were so serious about it. Voice 0:42 3 months August 4 to September 3 Saturday, August 22, 2026 You smell like warm milk and the lavender soap Papa insists on. I could sit here all night. 2 months July 4 to August 3 Tuesday, July 7, 2026 You laughed today. A real one. It sounded like a little hiccup that surprised you as much as it surprised me. Voice 0:42 The first weeks May 4 to June 3 Friday, May 22, 2026 Asha, you are four days old and the whole house is quiet. Your Nani made dal and nobody ate it because we were all watching you sleep. Voice 0:42 Sunday, October 4, 2026 So it rained all morning so we sat by the window and you tried to catch the drops on the glass. You were so serious about it. From Mama Hear Mama 0:42 Spoken, with small fixes. Recording kept on this phone. Exactly as said Change words Make private Change the date Delete Back Aa",
   "lines": [
-    "Aa",
-    "Sunday, August 30, 2026",
+    "Sunday, October 4, 2026",
+    "So it rained all morning so we sat by the window and you tried to catch the drops on the glass. You were so serious about it.",
+    "Voice 0:42",
+    "3 months",
+    "August 4 to September 3",
+    "Saturday, August 22, 2026",
+    "You smell like warm milk and the lavender soap Papa insists on. I could sit here all night.",
+    "2 months",
+    "July 4 to August 3",
+    "Tuesday, July 7, 2026",
+    "You laughed today. A real one. It sounded like a little hiccup that surprised you as much as it surprised me.",
+    "Voice 0:42",
+    "The first weeks",
+    "May 4 to June 3",
+    "Friday, May 22, 2026",
+    "Asha, you are four days old and the whole house is quiet. Your Nani made dal and nobody ate it because we were all watching you sleep.",
+    "Voice 0:42",
+    "Sunday, October 4, 2026",
     "So it rained all morning so we sat by the window and you tried to catch the drops on the glass. You were so serious about it.",
     "From Mama",
     "Hear Mama",
     "0:42",
     "Spoken, with small fixes. Recording kept on this phone.",
     "Exactly as said",
+    "Change words",
     "Make private",
-    "Delete"
+    "Change the date",
+    "Delete",
+    "Back",
+    "Aa"
   ]
 }

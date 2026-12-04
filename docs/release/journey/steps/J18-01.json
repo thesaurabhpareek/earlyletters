@@ -5,7 +5,76 @@
   "title": "Appearance: Dark",
   "note": "Theme is per phone: Match this phone, Light or Dark. Choosing Dark re-themes every screen at once, and the reading-size sample under it, the person's own newest words, takes the dark page too.",
   "from": "J16-03",
-  "shot": "screens/J18-01.png",
+  "a11y": {
+    "tree": [
+      {
+        "role": "button",
+        "name": "Home, back",
+        "order": 0
+      },
+      {
+        "role": "heading",
+        "name": "Theme",
+        "order": 1
+      },
+      {
+        "role": "radiogroup",
+        "name": "Theme",
+        "order": 2
+      },
+      {
+        "role": "radio",
+        "name": "Match this phone",
+        "order": 3
+      },
+      {
+        "role": "radio",
+        "name": "Light",
+        "order": 4
+      },
+      {
+        "role": "radio",
+        "name": "Dark",
+        "order": 5
+      },
+      {
+        "role": "img",
+        "name": "",
+        "order": 6
+      },
+      {
+        "role": "heading",
+        "name": "Reading size",
+        "order": 7
+      },
+      {
+        "role": "radiogroup",
+        "name": "Reading size",
+        "order": 8
+      },
+      {
+        "role": "radio",
+        "name": "Standard",
+        "order": 9
+      },
+      {
+        "role": "img",
+        "name": "",
+        "order": 10
+      },
+      {
+        "role": "radio",
+        "name": "Large",
+        "order": 11
+      },
+      {
+        "role": "radio",
+        "name": "Large print",
+        "order": 12
+      }
+    ],
+    "unnamed": []
+  },
   "route": "/settings/appearance",
   "viewport": {
     "width": 402,

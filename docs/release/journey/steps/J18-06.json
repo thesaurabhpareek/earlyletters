@@ -5,7 +5,56 @@
   "title": "Listening, dark",
   "note": "The listening screen at night. (Fake microphone tone on web.)",
   "from": "J18-05",
-  "shot": "screens/J18-06.png",
+  "a11y": {
+    "tree": [
+      {
+        "role": "button",
+        "name": "Close",
+        "order": 0
+      },
+      {
+        "role": "heading",
+        "name": "To Asha",
+        "order": 1
+      },
+      {
+        "role": "img",
+        "name": "",
+        "order": 2
+      },
+      {
+        "role": "img",
+        "name": "",
+        "order": 3
+      },
+      {
+        "role": "img",
+        "name": "",
+        "order": 4
+      },
+      {
+        "role": "button",
+        "name": "Type instead",
+        "order": 5
+      },
+      {
+        "role": "button",
+        "name": "Pause or keep talking",
+        "order": 6
+      },
+      {
+        "role": "button",
+        "name": "Finish",
+        "order": 7
+      },
+      {
+        "role": "button",
+        "name": "Let it go",
+        "order": 8
+      }
+    ],
+    "unnamed": []
+  },
   "route": "/listen",
   "viewport": {
     "width": 402,
@@ -22,12 +71,12 @@
     }
   },
   "scrolls": false,
-  "text": "To Asha Only you, until you add it to the book. What was cooking in your kitchen today? 0:02 Listening. Say it however it comes. Pause Finish Let it go",
+  "text": "To Asha Only you, until you add it to the book. What is Asha's favorite thing in the house this week? 0:01 Listening. Say it however it comes. Pause Finish Let it go",
   "lines": [
     "To Asha",
     "Only you, until you add it to the book.",
-    "What was cooking in your kitchen today?",
-    "0:02",
+    "What is Asha's favorite thing in the house this week?",
+    "0:01",
     "Listening.",
     "Say it however it comes.",
     "Pause",

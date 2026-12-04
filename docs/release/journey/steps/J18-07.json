@@ -1,0 +1,339 @@
+{
+  "id": "J18-07",
+  "journey": "dark-mode",
+  "kind": "happy",
+  "title": "Settings, dark",
+  "note": "Settings, the Me tab, at night: the header card, the Plan row under it, the groups of rows with their icons, About and the sign-off, on the dark page above the dark tab bar.",
+  "from": "J18-05",
+  "a11y": {
+    "tree": [
+      {
+        "role": "heading",
+        "name": "Me",
+        "order": 0
+      },
+      {
+        "role": "button",
+        "name": "Plan, Plus is not part of this test. Every letter is free while you test.",
+        "order": 1
+      },
+      {
+        "role": "img",
+        "name": "",
+        "order": 2
+      },
+      {
+        "role": "heading",
+        "name": "Children",
+        "order": 3
+      },
+      {
+        "role": "button",
+        "name": "Asha",
+        "order": 4
+      },
+      {
+        "role": "img",
+        "name": "",
+        "order": 5
+      },
+      {
+        "role": "button",
+        "name": "Add a child",
+        "order": 6
+      },
+      {
+        "role": "img",
+        "name": "",
+        "order": 7
+      },
+      {
+        "role": "heading",
+        "name": "Writing",
+        "order": 8
+      },
+      {
+        "role": "button",
+        "name": "Spoken language, The language you speak your letters in.",
+        "order": 9
+      },
+      {
+        "role": "img",
+        "name": "",
+        "order": 10
+      },
+      {
+        "role": "button",
+        "name": "Your words",
+        "order": 11
+      },
+      {
+        "role": "img",
+        "name": "",
+        "order": 12
+      },
+      {
+        "role": "button",
+        "name": "Reminders, Off",
+        "order": 13
+      },
+      {
+        "role": "img",
+        "name": "",
+        "order": 14
+      },
+      {
+        "role": "button",
+        "name": "Appearance, Dark",
+        "order": 15
+      },
+      {
+        "role": "img",
+        "name": "",
+        "order": 16
+      },
+      {
+        "role": "heading",
+        "name": "Your letters",
+        "order": 17
+      },
+      {
+        "role": "button",
+        "name": "Where your letters live",
+        "order": 18
+      },
+      {
+        "role": "img",
+        "name": "",
+        "order": 19
+      },
+      {
+        "role": "button",
+        "name": "Export your book, Every letter and recording, free, any time.",
+        "order": 20
+      },
+      {
+        "role": "img",
+        "name": "",
+        "order": 21
+      },
+      {
+        "role": "button",
+        "name": "Recently deleted, Letters you delete wait here for 30 days.",
+        "order": 22
+      },
+      {
+        "role": "img",
+        "name": "",
+        "order": 23
+      },
+      {
+        "role": "button",
+        "name": "Storage, Languages and space on this phone.",
+        "order": 24
+      },
+      {
+        "role": "img",
+        "name": "",
+        "order": 25
+      },
+      {
+        "role": "button",
+        "name": "Erase everything on this phone",
+        "order": 26
+      },
+      {
+        "role": "heading",
+        "name": "Privacy and security",
+        "order": 27
+      },
+      {
+        "role": "button",
+        "name": "App lock, Off",
+        "order": 28
+      },
+      {
+        "role": "img",
+        "name": "",
+        "order": 29
+      },
+      {
+        "role": "button",
+        "name": "Privacy",
+        "order": 30
+      },
+      {
+        "role": "img",
+        "name": "",
+        "order": 31
+      },
+      {
+        "role": "heading",
+        "name": "Help and legal",
+        "order": 32
+      },
+      {
+        "role": "button",
+        "name": "Help, Write to us",
+        "order": 33
+      },
+      {
+        "role": "img",
+        "name": "",
+        "order": 34
+      },
+      {
+        "role": "button",
+        "name": "If you are struggling",
+        "order": 35
+      },
+      {
+        "role": "img",
+        "name": "",
+        "order": 36
+      },
+      {
+        "role": "button",
+        "name": "Legal",
+        "order": 37
+      },
+      {
+        "role": "img",
+        "name": "",
+        "order": 38
+      },
+      {
+        "role": "heading",
+        "name": "About",
+        "order": 39
+      },
+      {
+        "role": "tablist",
+        "name": "",
+        "order": 40
+      },
+      {
+        "role": "tab",
+        "name": "Home",
+        "order": 41
+      },
+      {
+        "role": "img",
+        "name": "",
+        "order": 42
+      },
+      {
+        "role": "img",
+        "name": "",
+        "order": 43
+      },
+      {
+        "role": "tab",
+        "name": "Book",
+        "order": 44
+      },
+      {
+        "role": "img",
+        "name": "",
+        "order": 45
+      },
+      {
+        "role": "img",
+        "name": "",
+        "order": 46
+      },
+      {
+        "role": "tab",
+        "name": "Me",
+        "order": 47
+      },
+      {
+        "role": "img",
+        "name": "",
+        "order": 48
+      },
+      {
+        "role": "img",
+        "name": "",
+        "order": 49
+      }
+    ],
+    "unnamed": []
+  },
+  "route": "/you",
+  "viewport": {
+    "width": 402,
+    "height": 874
+  },
+  "safeArea": {
+    "appliedOnWeb": {
+      "top": 0,
+      "bottom": 0
+    },
+    "iphone17ProNominal": {
+      "top": 62,
+      "bottom": 34
+    }
+  },
+  "scrolls": true,
+  "text": "Sunday, October 4, 2026 So it rained all morning so we sat by the window and you tried to catch the drops on the glass. You were so serious about it. Voice 0:42 3 months August 4 to September 3 Saturday, August 22, 2026 You smell like warm milk and the lavender soap Papa insists on. I could sit here all night. 2 months July 4 to August 3 Tuesday, July 7, 2026 You laughed today. A real one. It sounded like a little hiccup that surprised you as much as it surprised me. Voice 0:42 The first weeks May 4 to June 3 Friday, May 22, 2026 Asha, you are four days old and the whole house is quiet. Your Nani made dal and nobody ate it because we were all watching you sleep. Voice 0:42 Me Mama On this phone Plan Plus is not part of this test. Every letter is free while you test. Children Asha Add a child Writing Spoken language The language you speak your letters in. Your words Reminders Off Appearance Dark Your letters Where your letters live Export your book Letters you delete wait here for 30 days. Storage Languages and space on this phone. Erase everything on this phone Privacy and security App lock Off Privacy Help and legal Help Write to us If you are struggling Legal About Version 1.0.0 Early Letters is an early version, and it can make mistakes. Some things may change. Export a copy of your letters now and then. Made with care in California Home Book Me",
+  "lines": [
+    "Sunday, October 4, 2026",
+    "So it rained all morning so we sat by the window and you tried to catch the drops on the glass. You were so serious about it.",
+    "Voice 0:42",
+    "3 months",
+    "August 4 to September 3",
+    "Saturday, August 22, 2026",
+    "You smell like warm milk and the lavender soap Papa insists on. I could sit here all night.",
+    "2 months",
+    "July 4 to August 3",
+    "Tuesday, July 7, 2026",
+    "You laughed today. A real one. It sounded like a little hiccup that surprised you as much as it surprised me.",
+    "Voice 0:42",
+    "The first weeks",
+    "May 4 to June 3",
+    "Friday, May 22, 2026",
+    "Asha, you are four days old and the whole house is quiet. Your Nani made dal and nobody ate it because we were all watching you sleep.",
+    "Voice 0:42",
+    "Me",
+    "Mama",
+    "On this phone",
+    "Plan",
+    "Plus is not part of this test. Every letter is free while you test.",
+    "Children",
+    "Asha",
+    "Add a child",
+    "Writing",
+    "Spoken language",
+    "The language you speak your letters in.",
+    "Your words",
+    "Reminders",
+    "Off",
+    "Appearance",
+    "Dark",
+    "Your letters",
+    "Where your letters live",
+    "Export your book",
+    "Letters you delete wait here for 30 days.",
+    "Storage",
+    "Languages and space on this phone.",
+    "Erase everything on this phone",
+    "Privacy and security",
+    "App lock",
+    "Off",
+    "Privacy",
+    "Help and legal",
+    "Help",
+    "Write to us",
+    "If you are struggling",
+    "Legal",
+    "About",
+    "Version",
+    "1.0.0",
+    "Early Letters is an early version, and it can make mistakes. Some things may change. Export a copy of your letters now and then.",
+    "Made with care in California",
+    "Home",
+    "Book",
+    "Me"
+  ]
+}

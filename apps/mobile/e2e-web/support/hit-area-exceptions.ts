@@ -32,9 +32,9 @@ export const HIT_AREA_EXCEPTIONS: readonly HitAreaException[] = [
   ...at('src/app/onboarding.tsx:518', 'button', 'Remove Nila', ['J03-01']), // 32 by 32
   // The outer back on a Settings stack's first screen: the navigation library's HeaderBackButton, 30 by 30 on the web.
   ...at('src/app/settings/_layout.tsx:71', 'button', 'Home, back', ['J03-31', 'J03-32', 'J03-33', 'J03-34', 'J16-01', 'J16-20', 'J16-30', 'J16-35', 'J18-01']), // 30 by 30
-  ...at('src/app/settings/_layout.tsx:71', 'button', 'Me, back', ['J03-07', 'J03-08', 'J03-09', 'J03-20', 'J03-21', 'J03-22', 'J03-23', 'J03-24', 'J03-25', 'J03-26', 'J03-27', 'J03-30', 'J10-12', 'J10-13', 'J10-15', 'J15-03', 'J17-02']), // 30 by 30
+  ...at('src/app/settings/_layout.tsx:71', 'button', 'Me, back', ['J03-07', 'J03-08', 'J03-09', 'J03-20', 'J03-21', 'J03-22', 'J03-23', 'J03-24', 'J03-25', 'J03-26', 'J03-27', 'J03-30', 'J10-12', 'J10-13', 'J10-15', 'J15-03', 'J17-02', 'J18-08']), // 30 by 30
   // The Settings stack's own native back (screenOptions, no headerLeft): the library's back link, 30 by 30 on the web.
   ...at('src/app/settings/_layout.tsx:28', 'link', 'If you are struggling, back', ['J16-06']), // 30 by 30
   ...at('src/app/settings/_layout.tsx:28', 'link', 'Legal, back', ['J16-07']), // 30 by 30
-  ...at('src/app/settings/_layout.tsx:28', 'link', 'Settings, back', ['J03-40', 'J03-41', 'J12-01', 'J12-02', 'J13-01', 'J13-02', 'J13-03', 'J14-01', 'J14-02', 'J15-01', 'J15-02', 'J16-02', 'J16-03', 'J16-04', 'J16-05', 'J16-31', 'J16-32', 'J16-33', 'J16-34']), // 30 by 30
+  ...at('src/app/settings/_layout.tsx:28', 'link', 'Settings, back', ['J03-40', 'J03-41', 'J12-01', 'J12-02', 'J13-01', 'J13-02', 'J13-03', 'J14-01', 'J14-02', 'J15-01', 'J15-02', 'J16-02', 'J16-03', 'J16-04', 'J16-05', 'J16-31', 'J16-32', 'J16-33', 'J16-34', 'J18-09']), // 30 by 30
 ];
