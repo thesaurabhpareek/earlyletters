@@ -18,7 +18,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { en, leftBookCopy } from '@scribe/content';
 import { restoreRefusedLine } from '../src/components/book/restore-refused.logic';
-import { children, entries } from '../src/lib/db/repos';
+import { children, entries, wipe } from '../src/lib/db/repos';
 import { applyPullPage } from '../src/lib/sync/merge';
 import type { PullResponse, PulledRow } from '../src/lib/sync/types';
 import { fixture } from './helpers/store-fixture';
@@ -113,6 +113,18 @@ describe('[BL-2330] a removed member is not told they left', () => {
     const f = phone();
     children.markLeftHere(f.ctx, ASHA);
     expect(f.db.get<{ value: string }>('SELECT value FROM settings WHERE key = ?', children.leftHereKey(ASHA))?.value).toBe('1');
+    f.db.transaction(() => wipe.removeBook(f.ctx, ASHA));
+    expect(f.db.get('SELECT 1 AS n FROM settings WHERE key = ?', children.leftHereKey(ASHA))).toBeNull();
+    f.close();
+  });
+
+  it('a pull already in flight when the leave was answered keeps the record (only a rejoin of a left book clears it)', () => {
+    const f = phone();
+    children.markLeftHere(f.ctx, ASHA);
+    f.db.transaction(() => applyPullPage(f.db, bookPage([]), NOW)); // the book is still 'synced' here, not 'left'
+    expect(f.db.get('SELECT 1 AS n FROM settings WHERE key = ?', children.leftHereKey(ASHA))).not.toBeNull();
+    gone(f);
+    expect(children.restoreRefusal(f.ctx, MINE)).toBe('leftHere');
     f.close();
   });
 });
