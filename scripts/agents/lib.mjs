@@ -309,14 +309,18 @@ const CODE_SPAN = /`[^`]*`/g;
 // such a line no span is exempt and the whole line is checked.
 const SPANS_UNCLEAR = /\\`|``|<[a-z/!?][^<>`]*`/i;
 // The HTML block tags of CommonMark (start conditions 1 and 6) and <br>: each starts a new line
-// or block, or hides text, when rendered.
+// or block, or hides text, when rendered. Besides these, outside code spans a line may use "<"
+// only before a space, "=" or a digit ("<= 1.2 s") or as a bare placeholder such as "<name>":
+// a closing tag, a tag with attributes, "<!", "<?" or an autolink can hide text or carry a
+// backtick that pairs differently. Links of any kind ("](", "][", a "[x]:" definition) can hide
+// their target or be empty. develop's backlog has none of these outside code spans.
 const BLOCK_TAGS =
   "address|article|aside|base|basefont|blockquote|body|br|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|" +
   "fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|" +
   "menuitem|nav|noframes|ol|optgroup|option|p|param|pre|script|search|section|style|summary|table|tbody|td|textarea|" +
   "tfoot|th|thead|title|tr|track|ul";
 const RENDERS_DIFFERENTLY = new RegExp(
-  `&#\\d|&#x[0-9a-f]|&[a-z][a-z0-9]{0,31};|&(?:nbsp|amp|lt|gt|quot|shy|copy|reg)(?![a-z0-9])|<!--|<\\/?(?:${BLOCK_TAGS})(?![a-z0-9])`,
+  `&#\\d|&#x[0-9a-f]|&[a-z][a-z0-9]{0,31};|&(?:nbsp|amp|lt|gt|quot|shy|copy|reg)(?![a-z0-9])|<!--|<\\/?(?:${BLOCK_TAGS})(?![a-z0-9])|<(?![\\s=\\d]|[a-z][a-z0-9._-]*>)|\\][(\\[]|^\\s*\\[[^\\]]*\\]:`,
   "i",
 );
 /**

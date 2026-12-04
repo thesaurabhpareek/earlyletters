@@ -1407,7 +1407,12 @@ test("BL-2371: a line a reader takes for a Status or Mode line but the parser ig
     "- Notes: see \\`<br>- Mode: human `", "- Notes: see ```x<br>- Mode: human `", "<a title=\"`\"><br>- Mode: human <a title=\"`\">",
     "- Note: x.<span title='`'></span><br><span title='`'></span>Status: blocked (needs founder).", "- Notes: `` x `<br>``Status: blocked ``",
     // Other HTML block tags.
-    "- Note: x<figure>Status: blocked (needs founder).</figure>", "- Note: x<figcaption>Mode: human</figcaption>", "- Note: <style>x</style>", "- Note: <script>x</script>"].entries()) {
+    "- Note: x<figure>Status: blocked (needs founder).</figure>", "- Note: x<figcaption>Mode: human</figcaption>", "- Note: <style>x</style>", "- Note: <script>x</script>",
+    // A tag, link or definition whose source holds a backtick, a bracket or a ">" a reader never sees.
+    "- Note: see <a t=\">\" u=\"`\"><br>Status: blocked (founder). ` end.", "- Note: [spec](x \"`\")<br>Status: blocked `x`",
+    "- Note: [a](<`>) <br>Mode: human `x`", "- Note: <? > `?><br>Status: blocked `x`", "- Note: <![CDATA[ > ` ]]><br>Status: blocked `x`",
+    "- [](a(b))Status: blocked (BL-999).", "- [](x (t))Status: blocked", "- [][a]Status: blocked", "[a]: #x",
+    "- <span title=\"a>b\"></span>Status: blocked", "- <span title=\"<\"></span>Mode: human", "- ![](a(b))Status: blocked", "- <http://x>Status"].entries()) {
     const id = `BL-${380 + i}`;
     const text = ["## M1", `#### ${id} A row`, real, other, ""].join("\n");
     const m = new Map(parseBacklog(text).map((t) => [t.id, t]));
@@ -1415,7 +1420,7 @@ test("BL-2371: a line a reader takes for a Status or Mode line but the parser ig
     assert.equal(statusErrors(checkWithBacklog(text)).length, 1, other);
   }
   // Code spans stay exempt where backticks pair plainly, as on develop.
-  const spans = ["## M1", "#### BL-393 A row", real, "- Notes: `<br>`, `&nbsp;`, `<!-- founder -->` and `<name>` in code", ""].join("\n");
+  const spans = ["## M1", "#### BL-393 A row", real, "- Notes: `<br>`, `&nbsp;`, `<!-- founder -->` and `<name>` in code; From <name>, <x.y.z>, p50 <= 1.2 s, a < b", ""].join("\n");
   const sm = new Map(parseBacklog(spans).map((t) => [t.id, t]));
   assert.deepEqual(eligibility(sm.get("BL-393"), sm), { ok: true });
   assert.deepEqual(statusErrors(checkWithBacklog(spans)), []);
@@ -1478,8 +1483,8 @@ test("BL-2371: a Mode on a line of its own that is not agent holds a row, and ch
   assert.match(eligibility(byId.get("BL-414"), byId).reason, /mode agent see the notes/);
   assert.deepEqual(eligibility(byId.get("BL-415"), byId), { ok: true });
   const res = checkWithBacklog(backlog);
-  // Rows whose Mode line is not plain text (an entity, a dash outside ASCII) also fail the check.
-  assert.deepEqual(statusErrors(res).map((e) => e.split(" ")[1]).sort(), ["BL-406", "BL-410", "BL-411"]);
+  // Rows whose Mode line is not plain text (a tag, an entity, a link, a dash outside ASCII) also fail the check.
+  assert.deepEqual(statusErrors(res).map((e) => e.split(" ")[1]).sort(), ["BL-405", "BL-406", "BL-409", "BL-410", "BL-411", "BL-412"]);
   const w = statusWarnings(res);
   assert.ok(w.some((x) => /^backlog BL-400 .*"mode: human" outside the Mode field holds this row back/.test(x)), w.join("\n"));
   assert.ok(w.some((x) => /^backlog BL-401 .*"mode: pair"/.test(x)), w.join("\n"));
