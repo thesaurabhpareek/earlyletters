@@ -163,7 +163,7 @@ const radius = {
   sm: 8, // inputs, small chips, photo thumbnails
   md: 18, // list cards, letter cards (was 14)
   lg: 24, // feature cards, month chapter covers (was 20)
-  xl: 34, // custom sheets (top corners), capture surface (was 28)
+  xl: 34, // custom sheets (top corners), capture surface, a button whose label wraps past two lines (BL-490) (was 28)
   pill: 9999, // buttons, segmented controls, tags
 } as const;
 
@@ -512,6 +512,41 @@ const listRowMinFor = (fontScale: number): number => (isAccessibilityScale(fontS
 const stroke = { hairline: 0.5, control: 1, selected: 1.5, focus: 2, editMark: 1.5 } as const;
 
 /**
+ * Progress lines (DSR-026, BL-1752): heights in pt and the colour roles they draw with.
+ * - `hairline`: Read together's place in the book, kept a line rather than a counter (no counting gaps).
+ * - `sweep`: the indeterminate line while a join is on its way (join-ask).
+ * - `bar`: measured progress, the export copy.
+ * - `thin`: a measured line inside a card: Review's words line and the speech download line.
+ * `fill` is the accent at full strength. The line is the only sighted cue of where you are, so it needs 3:1 against
+ * the page it sits on (WCAG 1.4.11); the old 40 percent accent was under that (CDO-B-048), and test/tokens.test.ts
+ * keeps it failing so it does not come back. `track` is the decorative line colour, where a bar has a track.
+ * The export bar's `track` under Increase Contrast (fill on track 1.41:1 light, 1.32:1 dark) waits on a design ruling,
+ * so it stays as it is here.
+ * A thin line's track depends on the card under it, because 1.4.11 asks the fill for 3:1 against what it touches:
+ * `thinTrack` on a raised card or the page, `thinTrackOnTint` in a card tinted `accentSoft`. Both hold 3:1 against the
+ * fill in light, dark and both Increase Contrast palettes; the old `controlBorder` track was 1.52:1 at best.
+ */
+const progress = {
+  hairline: 2,
+  sweep: 3,
+  bar: 8,
+  thin: 4,
+  fill: 'accent',
+  track: 'line',
+  thinTrack: 'accentSoft',
+  thinTrackOnTint: 'bg',
+} as const satisfies {
+  hairline: number;
+  sweep: number;
+  bar: number;
+  thin: number;
+  fill: keyof typeof light;
+  track: keyof typeof light;
+  thinTrack: keyof typeof light;
+  thinTrackOnTint: keyof typeof light;
+};
+
+/**
  * Picture sizes in pt (NS-01-R3, R39, R42; A-S06, B-S04). A picture is fitted and never cropped, so these are maximum
  * boxes: the frame takes the picture's own proportions inside them. Draw the frame with `mediaFrame` and `stroke.control`.
  * Set by design: thumbMaxPt (Ready), thumbAxMaxPt (88 pt from AX3), lensThumbPt (72 pt on the long side).
@@ -631,6 +666,7 @@ export const tokens = {
   actionsStack,
   listRowMinFor,
   stroke,
+  progress,
   picture,
   focusRing,
 } as const;
