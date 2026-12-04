@@ -21,7 +21,7 @@
  * No lamp and no loop: a voice plays here (useUnlitRoom fades the Book's light while the page is up). Haptics: `tap`
  * for private / book, `warning` for Delete. Nothing on open or scroll.
  */
-import { Redirect, router, Stack, useFocusEffect, useLocalSearchParams, useNavigation } from 'expo-router';
+import { Redirect, router, Stack, useFocusEffect, useLocalSearchParams, useNavigation, useNavigationContainerRef } from 'expo-router';
 import { BookOpenIcon } from 'phosphor-react-native/src/icons/BookOpen';
 import { CalendarBlankIcon } from 'phosphor-react-native/src/icons/CalendarBlank';
 import { LockSimpleIcon } from 'phosphor-react-native/src/icons/LockSimple';
@@ -50,6 +50,9 @@ import { StateScreen } from '@/components/ui/state-screen';
 import { Text } from '@/components/ui/text';
 import { TextField } from '@/components/ui/text-field';
 import { useToast } from '@/components/ui/toast';
+import { leaveWithLanding } from '@/lib/undo-landing';
+import { undoPorts } from '@/lib/undo-ports';
+import { offerUndo } from '@/lib/undo-window';
 import { announce, useFontScale, useTheme } from '@/lib/a11y';
 import { track } from '@/lib/analytics/track';
 import { useSaidOnChange } from '@/lib/said-on-change';
@@ -293,6 +296,7 @@ function Page({ entry, child, size, onSize, showOriginal, onToggleOriginal, open
   const insets = useSafeAreaInsets();
   const toast = useToast();
   const navigation = useNavigation();
+  const root = useNavigationContainerRef();
   const leave = useLeave();
   const reduced = useReducedMotion();
   const screen = useWindowDimensions();
@@ -443,7 +447,8 @@ function Page({ entry, child, size, onSize, showOriginal, onToggleOriginal, open
 
   // Delete (S35, S36): committed at once (the tombstone; with sync on, the outbox op), then back to the Book, where
   // the card goes back into its row, leaves it, and "Letter deleted." waits with Undo. Opened from elsewhere (Tonight's
-  // "A month ago"), the same toast shows over that screen instead.
+  // "A month ago", a deep link), the same Undo shows over the screen the page goes back to, and that screen owns it
+  // (BL-2342, MA-44): the toast outlives this page, so the window closes when the parent moves on from where it landed.
   const remove = () => {
     setConfirmOpen(false);
     const gone = entry;
@@ -458,16 +463,20 @@ function Page({ entry, child, size, onSize, showOriginal, onToggleOriginal, open
     haptic('warning');
     if (belowIsBook(navigation.getState() as NavState)) bookHandoff.deleted(gone);
     else
-      toast.show({
-        message: copy.settings.delete.entryToast,
-        action: {
+      leaveWithLanding(
+        // The app's routes are untyped (no RootParamList), so the focused route comes back as `never`; it is a route.
+        { current: () => (root.getCurrentRoute() as { key?: string } | undefined)?.key, onChange: (changed) => root.addListener('state', changed) },
+        // No stated seconds, as on the Book (B G-13): it closes on Undo, Close, a newer toast, or leaving the landing.
+        offerUndo(undoPorts, toast, {
+          message: copy.settings.delete.entryToast,
           label: copy.common.undoButton,
-          onPress: () => {
+          seconds: null,
+          onUndo: () => {
             // BL-1959: a left book refuses the restore, and the toast says so. No analytics event (CR-225).
             if (!undeleteEntry(gone.id)) return toast.show({ message: copy.settings.delete.restoreRefusedToast });
           },
-        },
-      });
+        }),
+      );
     back();
   };
 
