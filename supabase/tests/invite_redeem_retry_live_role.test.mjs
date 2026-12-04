@@ -166,4 +166,75 @@ const iInvite = innerBody.search(/from child_invites\s+where code_hash = p_code_
 check('[BL-1923] (read from the function body) the inner accept locks the book row before the invite row',
   iBook > 0 && iInvite > 0 && iBook < iInvite);
 
+// 7. A half-done join (BL-1923 part 2). accept_child_invite_by_code writes three times: INSERT
+// child_members (first), UPDATE child_invites (second), INSERT audit_events. If the second write fails
+// after the first is done, the whole call must undo: no member row without an accepted invite, no
+// audit row, and the code still open for the same person's next try. Failure mode guarded: a person who
+// is a member while the invite still reads open could be joined again by a later claim, and the join
+// would have no audit row. The fault is a trigger on this one invite row that refuses the second write
+// with 55P03 (lock_not_available, as a lock timeout would). Atomicity is a property of one call in one
+// transaction, so the single embedded connection shows it; no second connection is needed.
+const BK4 = await newChild(A, 'Asha', '2025-04-12');
+await invite(BK4, 'ASHA6666');
+const good4 = await hashOf('ASHA6666');
+const inv4 = (await sys(`select id from child_invites where child_id = $1`, [BK4])).rows[0].id;
+await sys(`create function pg_temp.bl1923_fault() returns trigger language plpgsql as $f$
+  begin
+    if old.id = '${inv4}'::uuid and new.accepted_by is not null and old.accepted_by is null then
+      raise exception 'injected: the second write of the join fails' using errcode = '55P03';
+    end if;
+    return new;
+  end $f$`);
+await sys(`create trigger bl1923_fault before update on child_invites for each row execute function pg_temp.bl1923_fault()`);
+const joinState = async () => (await sys(`select
+    (select count(*)::int from child_members where child_id = $1 and profile_id = $2) members,
+    (select count(*)::int from child_invites where id = $3 and accepted_at is null and accepted_by is null) open,
+    (select count(*)::int from audit_events where child_id = $1) audits`, [BK4, V, inv4])).rows[0];
+const errOf = async (fn) => { try { await fn(); return 'ok'; } catch (e) { return e.code ?? e.message; } };
+const s0 = await joinState();
+check('setup: before the claim the person is not a member and the invite is open', s0.members === 0 && s0.open === 1);
+const aBefore = await auditMax();
+const innerErr = await errOf(() => inner(V, good4));
+const afterInner = await joinState();
+check('[BL-1923] the inner accept with its second write failing raises that failure (55P03), it does not answer the book',
+  innerErr === '55P03');
+check('[BL-1923] the failed second write undoes the first: no member row, the invite still open, no audit row',
+  afterInner.members === 0 && afterInner.open === 1 && afterInner.audits === s0.audits && (await auditAfter(aBefore)).length === 0);
+const tBefore = await total();
+const outerErr = await errOf(() => redeem(V, 'accept', good4));
+const afterOuter = await joinState();
+check('[BL-1923] through invite_redeem_by_code the same fault is an error (55P03), not "accepted" and not "unusable"',
+  outerErr === '55P03');
+check('[BL-1923] through invite_redeem_by_code nothing of the half-done join stays: no member row, invite open, no audit row, no failure counted',
+  afterOuter.members === 0 && afterOuter.open === 1 && (await auditAfter(aBefore)).length === 0 && (await total()) === tBefore);
+
+// Mutant A: a function that lets the second write fail on its own (its error caught inside, the first
+// write kept) leaves exactly the half-done join the checks above refuse: a member row with the invite
+// still open. The function is put back as it was right after.
+const origDef = (await sys(`select pg_get_functiondef('public.accept_child_invite_by_code(uuid,bytea)'::regprocedure) d`)).rows[0].d;
+const secondWrite = 'update child_invites set accepted_by = p_user, accepted_at = now() where id = v_inv.id;';
+const mutDef = origDef.replace(secondWrite, `begin ${secondWrite} exception when others then null; end;`);
+check('setup: the mutant changes the second write and nothing else', mutDef !== origDef && mutDef.split(secondWrite).length === 2);
+await sys(mutDef);
+const mutRet = await errOf(() => inner(V, good4));
+const afterMut = await joinState();
+await sys(origDef);
+check('[BL-1923] mutant: with the second write\'s failure caught alone, the call succeeds and leaves a member row with the invite open, so the checks above can fail',
+  mutRet === 'ok' && afterMut.members === 1 && afterMut.open === 1);
+check('setup: the original function is back', (await sys(`select pg_get_functiondef('public.accept_child_invite_by_code(uuid,bytea)'::regprocedure) d`)).rows[0].d === origDef);
+await sys(`delete from child_members where child_id = $1 and profile_id = $2`, [BK4, V]);
+
+// Mutant B: take the fault away, so the second write succeeds, and the same attempt joins in full. This
+// shows the checks above failed for the fault and not for some other reason.
+await sys(`drop trigger bl1923_fault on child_invites`);
+const aFix = await auditMax();
+check('[BL-1923] mutant: with the second write let succeed, the same attempt returns the book',
+  (await inner(V, good4)) === BK4);
+const afterFix = await joinState();
+const fixAudit = await auditAfter(aFix);
+check('[BL-1923] mutant: and it joins in full: one member row, the invite accepted by this person, one member_joined audit row, so the checks above can fail',
+  afterFix.members === 1 && afterFix.open === 0
+  && (await sys(`select accepted_by from child_invites where id = $1`, [inv4])).rows[0].accepted_by === V
+  && fixAudit.length === 1 && fixAudit[0].action === 'member_joined' && fixAudit[0].child_id === BK4);
+
 await done();
