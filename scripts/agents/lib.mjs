@@ -111,7 +111,14 @@ export function parseBacklog(text) {
       // A line a reader takes for a field the parser does not read (BL-2371).
       const seen = readerLabel(line);
       if (seen.word === "status" || seen.word === "lookalike") cur.statusLookalikes = (cur.statusLookalikes ?? 0) + 1;
-      else if (seen.word === "mode") (cur.modeLines ??= []).push(seen.value);
+      else if (seen.word === "mode") {
+        (cur.modeLines ??= []).push(seen.value);
+        // A Mode line that runs onto the next line, or has a line nested under it, reads as one
+        // field ("Mode: agent" then "(human only)") whose value the parser cuts at the line end.
+        // develop's Mode lines are each followed by a bullet.
+        const next = lines[i + 1] ?? "";
+        if (continues(next) || /^[ \t]{2,}\S/.test(next)) cur.rowUnplain = (cur.rowUnplain ?? 0) + 1;
+      }
     }
   }
   flush(lines.length);
@@ -383,15 +390,16 @@ export function plainRowLine(line, whole = false) {
   if (!/^[\t\x20-\x7e]*$/.test(text)) return false;
   if ((text.match(/`/g)?.length ?? 0) % 2) return false;
   if (opensBlock(text)) return false;
+  // A quote line: the quoted paragraph runs on through the next ">" lines and through lazy lines
+  // with no ">", so markup can pair across lines the parser reads apart. develop has no quote lines.
+  if (inQuote(text)) return false;
   if (MATH_OPEN.test(text)) return false;
   const marked = whole || SPANS_UNCLEAR.test(text) ? text : text.replace(CODE_SPAN, "\0");
   if (/\$[\0`]|[\0`]\$/.test(marked)) return false;
   const checked = marked.replace(/\0/g, "");
-  // A "$" in a code span and one outside it may pair around the span. In a quote the next quoted
-  // line continues the paragraph, so math can pair across them; develop has no quote lines.
-  if (checked.includes("$")) {
-    if (marked !== text && (text.match(CODE_SPAN) ?? []).some((span) => span.includes("$"))) return false;
-    if (inQuote(text)) return false;
+  // A "$" in a code span and one outside it may pair around the span.
+  if (checked.includes("$") && marked !== text && (text.match(CODE_SPAN) ?? []).some((span) => span.includes("$"))) {
+    return false;
   }
   // GFM strikes text between tildes, and pairs them across the lines of a paragraph, so a "~"
   // outside code spans is refused. develop has none.
@@ -411,7 +419,7 @@ const SHORTCODE = /:(?=[a-z0-9_+-]*[a-z])[a-z0-9_+-]*:/i;
 // Refused: a "$" before a backslash (blanks between allowed) and "$$" (display math, which can
 // span lines) anywhere on the line; outside code spans a "$" on a line whose code spans hold one
 // too; a "$" next to a code span (math written "$`...`$"), or next to a backtick
-// where spans are unclear; a "$" on a quote line; and a closed pair "$x...y$" outside code spans.
+// where spans are unclear; and a closed pair "$x...y$" outside code spans.
 // parseBacklog also holds a "$" line that the next line continues. develop's "$" outside code spans are only "$4.99" and
 // "$app_version", and inside them a "$" before a closing backtick ("`Button$`") is not math.
 const MATH_OPEN = /\$\s*\\|\$\$/;

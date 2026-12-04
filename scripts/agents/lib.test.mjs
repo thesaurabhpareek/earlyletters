@@ -1518,9 +1518,14 @@ test("BL-2371: a line a reader takes for a Status or Mode line but the parser ig
     if (lines.length > 1) assert.equal(statusErrors(checkWithBacklog(text)).filter((x) => x.startsWith(`backlog ${id} `)).length, 1);
   }
   // A new item, an item numbered 1, a heading, a quote or a blank line does not continue it.
-  const after = ["## M1", "#### BL-349 A row", real, "* Note: x", "1. Step", "> quoted", "### Notes", "", "  more text", ""].join("\n");
+  const after = ["## M1", "#### BL-349 A row", real, "* Note: x", "1. Step", "### Notes", "", "  more text", ""].join("\n");
   const afm = new Map(parseBacklog(after).map((t) => [t.id, t]));
   assert.deepEqual(eligibility(afm.get("BL-349"), afm), { ok: true });
+  // A quote does not continue the Status line, but a quote line is never plain: its paragraph
+  // runs on through later ">" lines and lazy lines, so it holds the row on its own.
+  const quoted = ["## M1", "#### BL-348 A row", real, "> quoted", ""].join("\n");
+  const qm = new Map(parseBacklog(quoted).map((t) => [t.id, t]));
+  assert.match(eligibility(qm.get("BL-348"), qm).reason, /not plain text/);
   // Text between "<" and ">" or between tildes may still show (GFM strikes only some tilde runs,
   // and "< human >" is plain text), so a line is also read with only the markers dropped.
   for (const [i, [other, why]] of [
@@ -1588,6 +1593,14 @@ test("BL-2371: a line a reader takes for a Status or Mode line but the parser ig
     ["", ">${\\text{Status: blocked (BL-200)}", ">}$"],
     ["", "> - ${\\text{Mode: human}", "> }$"],
     ["- note", "  > > ${\\text{Mode: human}", "  > > }$"],
+    // Lazy lines with no ">" stay in the quoted paragraph.
+    ["", "> Owner: qa.  ", "${\\text{Mode: human}", "> \\quad", "}$"],
+    ["", "> - Owner: qa.", "${\\text{Mode: human}", ">   x", "}$"],
+    // A Mode line that runs onto the next line reads as one field.
+    ["- Mode: agent", "  (human only)"],
+    ["- Mode: agent", "human only"],
+    ["- Mode: agent", "  - human only"],
+    ["- Mode: agent", "\thuman"],
   ].entries()) {
     const id = `BL-${300 + i}`;
     const text = ["## M1", `#### ${id} A row`, real, ...lines, ""].join("\n");
