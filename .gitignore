@@ -114,3 +114,6 @@ __pycache__/
 
 # content map check scratch dirs (scripts/content/export-content-map.test.mjs); left behind only if a run is killed
 .map-check-*/
+
+# BL-2008: the compiled age gate screen test/age-gate-way-back.test.ts writes and removes; a killed run can leave it.
+apps/mobile/test/.compiled-*/

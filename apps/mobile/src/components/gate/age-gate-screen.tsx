@@ -116,6 +116,10 @@ export function AgeGateScreen({ decision, refresh }: Props) {
     });
   };
 
+  // The window has passed while this screen was open (or on a relaunch): only then is a way back offered. Declared before
+  // answeredByMistake, which reads it: the React Compiler keyed that handler on `refresh` alone while this line came after
+  // it, so a screen opened inside the 24 hours kept a handler that saw the window as still shut (BL-2008).
+  const windowPassed = decision === 'ask';
   const answeredByMistake = () => {
     if (!windowPassed) return;
     haptic('tap');
@@ -127,8 +131,6 @@ export function AgeGateScreen({ decision, refresh }: Props) {
     refresh();
   };
 
-  // The window has passed while this screen was open (or on a relaunch): only then is a way back offered.
-  const windowPassed = decision === 'ask';
   const wayBack = useSharedValue(windowPassed ? 1 : 0);
   useEffect(() => {
     wayBack.value = motion.fade(windowPassed ? 1 : 0);
