@@ -23,7 +23,7 @@
 import type { RepoContext } from './context';
 import type { SqlDb, SqlParam } from '../sql';
 import { forgetDraftFromName } from './drafts';
-import { SIGN_AS_DRAFT_SETTING } from '../../capture/sign-as-other.logic';
+import { draftNameOwner, SIGN_AS_DRAFT_SETTING } from '../../capture/sign-as-other.logic';
 import { dropSearchIndex, reconcileSearch, SEARCH_TABLE } from '../../find/lifecycle';
 
 export const BOOK_DELETED_PREFIX = 'book.deletedAt.';
@@ -303,21 +303,16 @@ function keysNaming(db: SqlDb, ids: ReadonlySet<SqlParam>): string[] {
 /**
  * Whether `signAs.draft` (BL-980: one fixed key holding a draft id and the From name typed for it, someone else's name,
  * L3) stays through an erase with a scope; null when there is no slot. The key is the same whichever draft it is for,
- * so the erase judges it by the id its value holds, read as repos/drafts.ts forgetDraftFromName reads it, not by the key
- * (Karma ruling 7224337325 on #2102, point 2). It stays only while that id is a draft or letter row still on the phone
+ * so the erase judges it by the id its value holds, read by draftNameOwner as Review's Keep and repos/drafts.ts
+ * forgetDraftFromName read it (BL-2329), not by the key (Karma ruling 7224337325 on #2102, point 2). It stays only while that id is a draft or letter row still on the phone
  * and not an erased one (Karma ruling 7225035534, point 2): a value naming no row, an erased row, or nothing readable
  * has no work to be kept for, so it goes, on the first try as on a retry.
  */
 function fromNameStays(db: SqlDb, erased: ReadonlySet<SqlParam>): boolean | null {
   const raw = db.get<{ value: string }>('SELECT value FROM settings WHERE key = ?', SIGN_AS_DRAFT_SETTING)?.value;
   if (raw === undefined) return null;
-  let id: unknown;
-  try {
-    id = (JSON.parse(raw) as { draftId?: unknown } | null)?.draftId;
-  } catch {
-    return false; // unreadable: it names no row
-  }
-  if (typeof id !== 'string' || erased.has(id)) return false;
+  const id = draftNameOwner(raw); // null: unreadable or naming no draft, so it names no row (BL-2329)
+  if (id === null || erased.has(id)) return false;
   return db.get('SELECT 1 AS x FROM drafts WHERE id = ? UNION ALL SELECT 1 AS x FROM entries WHERE id = ?', id, id) !== null;
 }
 
