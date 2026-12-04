@@ -243,6 +243,8 @@ const only = env.ONLY_AGENT ? new Set(env.ONLY_AGENT.split(",").map((s) => s.tri
 for (const agent of roster.agents) {
   const h = agent.handle;
   const mine = openPRs.filter((pr) => agentOfPR(pr) === h);
+  // queueFor applies lib.mjs eligibility(), which holds a row whose Status line can be read two
+  // ways (unreadable): the dispatcher reads the base branch's backlog and does not rely on check.mjs.
   const queue = queueFor(h, tasks, owners, taken, claimedTasks, rankRows);
   const row = { agent, open: mine.length, queue: queue.length, inbox: inbox(h).length, now: "" };
   rows.push(row);
