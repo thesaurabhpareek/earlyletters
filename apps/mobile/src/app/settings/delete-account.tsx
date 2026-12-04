@@ -205,6 +205,22 @@ function DeleteAccountPage({ onRetry }: { onRetry: () => void }) {
           editable={!d.busy}
         />
         {tried ? failure : null}
+        {/* BL-362: the server asked for a fresh sign-in, and nothing was requested. Sign in runs it in place and then sends
+            the request once more (useAccountDeletion signInAgain); an email account goes to Settings > Account, as the
+            backup screen's "Sign in again" row does. Nothing is sent again without this press. */}
+        {tried && d.error === 'sign_in' ? (
+          <Button
+            variant="outline"
+            size="lg"
+            className="self-start"
+            label={c.signedOut.button}
+            testID="deleteAccount.confirm.signIn"
+            onPress={async () => {
+              if (!d.signInHere) return router.push('/settings/account');
+              if (await d.signInAgain()) keep();
+            }}
+          />
+        ) : null}
         <View className="gap-2">
           {/* Filled in the destructive colour only when it will act; until then, and while the request is on its way, the
               outline of a filled button that waits, with the spinner inside it. */}

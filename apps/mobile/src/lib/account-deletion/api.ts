@@ -9,10 +9,11 @@
  *    PostHog deletes those persons now; the server never stores the ids (TDD 05 X-02).
  * Kept free of React Native so it is tested with a fake client.
  */
+import { signInAgainFor } from '../backup/contract';
 import { parseStatus, type ServerStatus, type SyncBook } from './logic';
 
 /** `status` is the HTTP status supabase-js puts beside `error` (401 for a token PostgREST refused). */
-type Result = { data: unknown; error: { code?: string; message?: string } | null; status?: number };
+type Result = { data: unknown; error: { code?: string; message?: string; details?: string } | null; status?: number };
 
 /** The slice of the Supabase client this module needs (structurally matches supabase-js). */
 export interface DeletionClient {
@@ -32,10 +33,23 @@ export interface DeletionClient {
    * fakes in tests that never reach it need not draw it; the app's client always has it. Without it, the refusal stands.
    * Only the session's user id is read from the answer, to check it is still the person who pressed.
    */
-  auth?: { refreshSession(): PromiseLike<{ data: { session: { user?: { id?: unknown } | null } | null } | null; error: unknown }> };
+  auth?: {
+    refreshSession(): PromiseLike<{ data: { session: { user?: { id?: unknown } | null } | null } | null; error: unknown }>;
+    /** supabase-js `auth.getSession()`: who the session belongs to after a fresh sign-in (BL-362). Optional as above. */
+    getSession?(): PromiseLike<{ data: { session: { user?: { id?: unknown } | null } | null } | null; error: unknown }>;
+  };
 }
 
 export type ApiOutcome<T> = { ok: true; value: T } | { ok: false; reason: 'offline' | 'failed' };
+
+/**
+ * A Delete account press that did not request, by what the phone can tell. `sign_in`: the server asks for a sign-in in
+ * the last 10 minutes (SQLSTATE SCSTP, detail step_up_required, BL-362) or found no signed-in person (28000), the rule
+ * "Delete the backup" uses (backup/contract.ts signInAgainFor). Nothing was requested: the server refuses before
+ * any read or change. The page asks the person to sign in, and sends the request once more only after they have.
+ */
+export type RequestFailure = 'offline' | 'failed' | 'sign_in';
+export type RequestOutcome = { ok: true; value: { requestId: string; scheduledFor: string } } | { ok: false; reason: RequestFailure };
 
 /**
  * A Cancel deletion press that did not cancel, by what the phone can tell (CDesO-58, CDesO-59):
@@ -46,6 +60,8 @@ export type ApiOutcome<T> = { ok: true; value: T } | { ok: false; reason: 'offli
  *  - `offline`, `failed`: anything else, where the outcome may be unknown or a retry may work.
  */
 export type CancelFailure = 'offline' | 'failed' | 'limited' | 'auth';
+/** What the Delete account page's error can hold: a Cancel deletion's failure, or a request's `sign_in` (BL-362). */
+export type DeletionFailure = CancelFailure | 'sign_in';
 export type CancelOutcome =
   | { ok: true; value: true }
   | { ok: false; reason: CancelFailure }
@@ -71,7 +87,7 @@ const TIMED_OUT = Symbol('timed out');
  * answer to read) and the HTTP status. Kept so Cancel deletion can tell the daily limit and an auth refusal from the rest
  * (CDesO-58, CDesO-59); every other caller reads only `reason`, through `call`.
  */
-type Attempt<T> = { ok: true; value: T } | { ok: false; reason: 'offline' | 'failed'; code: string | null; status?: number };
+type Attempt<T> = { ok: true; value: T } | { ok: false; reason: 'offline' | 'failed'; code: string | null; detail?: string | null; status?: number };
 
 async function attempt<T>(fn: () => PromiseLike<Result>, read: (data: unknown) => T, timeoutMs?: number): Promise<Attempt<T>> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -84,7 +100,8 @@ async function attempt<T>(fn: () => PromiseLike<Result>, read: (data: unknown) =
     const { data, error, status } = got;
     if (error) {
       const code = typeof error.code === 'string' && error.code ? error.code : null;
-      return { ok: false, reason: offline(error) ? 'offline' : 'failed', code, ...(typeof status === 'number' ? { status } : {}) };
+      const detail = typeof error.details === 'string' && error.details ? error.details : null;
+      return { ok: false, reason: offline(error) ? 'offline' : 'failed', code, detail, ...(typeof status === 'number' ? { status } : {}) };
     }
     return { ok: true, value: read(data) };
   } catch (e) {
@@ -162,9 +179,14 @@ export function loadBooks(client: DeletionClient): Promise<ApiOutcome<SyncBook[]
  * (cancelDeletion): the screen must never say that nothing has changed while a request is open. If the check finds the
  * request, this is a success. If it finds none, the failure stands, and it is true. If the check cannot be made either,
  * the failure stands as it was.
+ *
+ * BL-362: a refusal that asks for a fresh sign-in (signInAgainFor: SCSTP, or 28000) answers `sign_in`, once the check
+ * has found no open request. It is never resent from here: only the person's own sign-in may lead to one more request
+ * (`afterSignIn`, sent by the page's Sign in). If the server still asks for a sign-in right after one, the answer is
+ * `failed`, so the page says that nothing has changed instead of asking again: one sign-in per press, never a loop.
  */
-export async function requestDeletion(client: DeletionClient, hadActiveSubscription: boolean | null): Promise<ApiOutcome<{ requestId: string; scheduledFor: string }>> {
-  const r = await call(
+export async function requestDeletion(client: DeletionClient, hadActiveSubscription: boolean | null, afterSignIn = false): Promise<RequestOutcome> {
+  const r = await attempt(
     () => client.rpc('request_account_deletion', { p_source: 'ios', p_had_active_subscription: hadActiveSubscription }),
     (d) => {
       const row = (Array.isArray(d) ? d[0] : d) as { request_id?: unknown; scheduled_for?: unknown } | null;
@@ -177,7 +199,23 @@ export async function requestDeletion(client: DeletionClient, hadActiveSubscript
   if (s.ok && (s.value.state === 'scheduled' || s.value.state === 'held')) {
     return { ok: true, value: { requestId: s.value.requestId, scheduledFor: s.value.scheduledFor } };
   }
-  return r;
+  if (signInAgainFor(r.code, r.detail ?? null)) return { ok: false, reason: afterSignIn ? 'failed' : 'sign_in' };
+  return { ok: false, reason: r.reason };
+}
+
+/**
+ * Whether the session supabase-js holds now is `userId`'s (BL-362). Read after a fresh sign-in and before the one
+ * request it allows: a sign-in that ended in another account (another Apple ID on the sheet) must never send a
+ * deletion request for that account. False when it cannot be read, so nothing is sent.
+ */
+export async function sessionUserIs(client: DeletionClient, userId: string | null): Promise<boolean> {
+  if (!client.auth?.getSession || !userId) return false;
+  try {
+    const { data, error } = await client.auth.getSession();
+    return !error && !!data?.session && data.session.user?.id === userId;
+  } catch {
+    return false;
+  }
 }
 
 /**

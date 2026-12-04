@@ -70,9 +70,17 @@ export const BACKUP_ERRORS = {
  * `reauth_required` or `unauthorized`, or either detail. Nothing is retried silently.
  */
 export function needsSignIn(e: unknown): boolean {
-  if (!(e instanceof BackupServerError)) return false;
+  return e instanceof BackupServerError && signInAgainFor(e.code, e.detail);
+}
+
+/**
+ * The same rule on a bare code and detail, for a caller whose refusals are not BackupServerErrors: Delete account,
+ * whose request_account_deletion answers `SCSTP` (detail `step_up_required`) when the sign-in is older than 10
+ * minutes (BL-362). One copy of the rule, so the two places cannot drift.
+ */
+export function signInAgainFor(code: string | null, detail: string | null): boolean {
   const again = ESCROW_DETAILS.signInAgain as readonly string[];
-  return e.code === BACKUP_ERRORS.stepUp || e.code === BACKUP_ERRORS.signedOut || again.includes(e.code) || (e.detail !== null && again.includes(e.detail));
+  return code === BACKUP_ERRORS.stepUp || code === BACKUP_ERRORS.signedOut || (code !== null && again.includes(code)) || (detail !== null && again.includes(detail));
 }
 
 export function isKeyExists(e: unknown): boolean {
