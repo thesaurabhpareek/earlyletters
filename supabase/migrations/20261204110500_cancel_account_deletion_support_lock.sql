@@ -1,5 +1,5 @@
 -- BL-551 (CR-176, CCO and CPrivO default; counsel has not read it): a person may not cancel an account deletion that
--- support opened for under_13, under_18_closure or safety_removal. Without this the person can undo the deletion
+-- support opened for under_13 or under_18_closure (safety_removal is deliberately not on the list for 1.0: its runbook is a draft and counsel Q50 is open, and support cannot open one with that reason). Without this the person can undo the deletion
 -- during the 30 days (cancel_account_deletion never looked at who opened the request), which would defeat a closure
 -- the person did not choose. A deletion support opened for verified_request (the person asked for it) can still be
 -- cancelled; so can every in-app request.
@@ -32,7 +32,7 @@ begin
   if v_source = 'support' and exists (
        select 1 from ops.audit_log l
         where l.target_profile = v_uid and l.detail ->> 'request_id' = v_id::text and not (l.detail ? 'repeat')
-          and l.reason_code in ('under_13', 'under_18_closure', 'safety_removal')) then
+          and l.reason_code in ('under_13', 'under_18_closure')) then
     raise exception 'this deletion cannot be cancelled here' using errcode = '42501';
   end if;
   if (select count(*) from deletion_requests d

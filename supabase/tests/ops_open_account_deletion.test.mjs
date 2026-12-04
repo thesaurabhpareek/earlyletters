@@ -108,15 +108,15 @@ check('[BL-551] audit_events has support_access and account_deletion_requested, 
 const text = JSON.stringify([au, ev]);
 check('[BL-551] the audit rows hold no entry text, no child name, no ticket words', !/Asha|hummed|window/.test(text));
 
-// 7b. CR-176: the person cannot cancel what support opened for under_13, under_18_closure or safety_removal;
+// 7b. CR-176: the person cannot cancel what support opened for under_13 or under_18_closure;
 // they can cancel verified_request (they asked for it) and their own in-app request.
 const mk = async (id) => { await sys(`insert into auth.users values ('${id}')`); await consent(id); return id; };
-const X = { safety: await mk('99999999-9999-9999-9999-999999999a01'), asked: await mk('99999999-9999-9999-9999-999999999a02'),
+const X = { asked: await mk('99999999-9999-9999-9999-999999999a02'),
   u13: await mk('99999999-9999-9999-9999-999999999a03'), u18: await mk('99999999-9999-9999-9999-999999999a04') };
 const open = (u, reason, t) => sys(call(u, reason, t)).then((x) => x.rows[0]);
-const xs = { safety: await open(X.safety, 'safety_removal', 'SUP-10'), asked: await open(X.asked, 'verified_request', 'SUP-11'),
+const xs = { asked: await open(X.asked, 'verified_request', 'SUP-11'),
   u13: await open(X.u13, 'under_13', 'SUP-12'), u18: await open(X.u18, 'under_18_closure', 'SUP-13') };
-for (const [k, why] of [['safety', 'safety_removal'], ['u13', 'under_13'], ['u18', 'under_18_closure']]) {
+for (const [k, why] of [['u13', 'under_13'], ['u18', 'under_18_closure']]) {
   const st0 = JSON.stringify(await rows(`select status, cancelled_at from deletion_requests where id = $1`, [xs[k].request_id]));
   const steps0 = await stepsOf(xs[k].request_id);
   let msg = '';
@@ -133,9 +133,16 @@ check('[CR-176] a verified_request deletion can still be cancelled by the person
 check('[CR-176] an in-app request is still cancellable (no behaviour change)', (await one(S, `select public.cancel_account_deletion() ok`)).ok === true);
 check('[CR-176] a person with nothing open still gets false, not an error', (await one(C, `select public.cancel_account_deletion() ok`)).ok === false);
 // A repeat call with a different reason does not change the lock: the creating row decides.
-await sys(call(X.safety, 'verified_request', 'SUP-14'));
-check('[CR-176] a later repeat with another reason does not unlock a safety_removal deletion', (await codeOf(() => as(X.safety, `select public.cancel_account_deletion()`))) === '42501');
-check('[CR-176] the person cannot read the audit table that holds the reason', (await codeOf(() => as(X.safety, `select * from ops.audit_log`))) !== null);
+await sys(call(X.u13, 'verified_request', 'SUP-14'));
+check('[CR-176] a later repeat with another reason does not unlock an under_13 deletion', (await codeOf(() => as(X.u13, `select public.cancel_account_deletion()`))) === '42501');
+check('[CR-176] the person cannot read the audit table that holds the reason', (await codeOf(() => as(X.u13, `select * from ops.audit_log`))) !== null);
+
+// safety_removal is deliberately not accepted for 1.0 (runbook is a draft, counsel Q50 open): fail closed, nothing written.
+const sf = await mk('99999999-9999-9999-9999-999999999a05');
+check('[BL-551] safety_removal is refused as an out-of-range reason (22023) and opens nothing',
+  (await codeOf(() => sys(call(sf, 'safety_removal', 'SUP-10')))) === '22023'
+  && (await rows(`select 1 from deletion_requests where profile_id = $1`, [sf])).length === 0
+  && (await rows(`select 1 from ops.audit_log where target_profile = $1`, [sf])).length === 0);
 
 // 8. Same purge path: the worker takes the support request at day 30 and finishes it; the person cannot come back.
 check('[BL-551] the request soft-deleted the author\'s letter', (await rows(`select 1 from entries where author_id = $1 and deleted_reason = 'account_deletion'`, [A])).length === 1);
