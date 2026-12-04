@@ -70,10 +70,10 @@ export function parseBacklog(text) {
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     if (/^## /.test(line)) {
-      // A section heading a reader cannot see ("## ", "## <!-- -->", "## #") leaves the lines
-      // after it under the row above to a reader, though they belong to no row, so that row is
-      // held (BL-2371).
-      if (cur && !/[\p{L}\p{N}]/u.test(rendered(line.slice(3)))) cur.rowUnplain = (cur.rowUnplain ?? 0) + 1;
+      // A section heading a reader may not see ("## ", "## <!-- -->", "## #", an image) leaves the
+      // lines after it under the row above to a reader, though they belong to no row, so that row
+      // is held unless the heading is plain text with a letter or digit (BL-2371).
+      if (cur && (!plainRowLine(line) || !/[\p{L}\p{N}]/u.test(rendered(line.slice(3))))) cur.rowUnplain = (cur.rowUnplain ?? 0) + 1;
       flush(i);
       section = line.replace(/^## /, "").trim();
       continue;
@@ -373,8 +373,13 @@ export function plainRowLine(line, whole = false) {
   if ((text.match(/`/g)?.length ?? 0) % 2) return false;
   if (opensBlock(text)) return false;
   const checked = whole || SPANS_UNCLEAR.test(text) ? text : text.replace(CODE_SPAN, "");
-  return !RENDERS_DIFFERENTLY.test(checked) && !ESCAPED_PUNCT.test(checked);
+  return !RENDERS_DIFFERENTLY.test(checked) && !ESCAPED_PUNCT.test(checked) && !SHORTCODE.test(checked);
 }
+
+// An emoji shortcode (":warning:", ":m:", ":o2:") shows on GitHub as a picture, some of them a
+// letter, so "- :m:ode: human" or "- St:a:tus:" can read as a label. develop has none outside code
+// spans, so a word between colons is refused rather than guessed at.
+const SHORTCODE = /:[a-z0-9_+-]*[a-z][a-z0-9_+-]*:/i;
 
 // A backslash before punctuation is an escape a reader never sees ("Mode\\: human", "BL\\-200").
 // develop's backlog has none outside code spans.
@@ -440,17 +445,12 @@ function rendered(line, keep = false) {
 function readerLabel(line) {
   // Read with markup dropped and with only its markers dropped; either reading can hold the row.
   // The two differ only where the line has "<", ">", "~", a link, or an entity that decodes to one.
-  // An emoji shortcode shows on GitHub as a picture, not its name, so it reads as a blank, but
-  // ":m:" shows a letter M ("- :m:ode: human").
-  const text = line.replace(/:m:/gi, "M").replace(SHORTCODE, " ");
-  const a = labelIn(rendered(text));
-  const b = /[<>~\]&]/.test(text) ? labelIn(rendered(text, true)) : a;
+  const a = labelIn(rendered(line));
+  const b = /[<>~\]&]/.test(line) ? labelIn(rendered(line, true)) : a;
   for (const w of ["status", "lookalike"]) if (a.word === w || b.word === w) return { word: w };
   const modes = [a, b].filter((x) => x.word === "mode");
   return modes.find((x) => x.value !== "agent") ?? modes[0] ?? {};
 }
-
-const SHORTCODE = /:[a-z0-9_+-]{1,40}:/gi;
 
 function labelIn(seen) {
   const rest = seen.slice(firstWordAt(seen));

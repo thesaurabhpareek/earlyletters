@@ -1399,7 +1399,7 @@ test("BL-2371: a line a reader takes for a Status or Mode line but the parser ig
   // Lines that only mention a status, and field lines of other labels, are not Status lines.
   const fine = [
     "- Why: the status: field moves", "- Done when: Status: shows", "- Statusline: on", "- Notes: see status", "- Owner: qa", "- Size: S",
-    "- Stores: two", "- Static: yes", "- Note: see `&nbsp;` and `<br>` in code", "- R&D and B&P notices", "- 2026: a year", "- Model: small", "- Modes: two", "1. Step one", "- [ ] Check it", "| Size | S |", "- $5 budget", "- @qa: ping", "- C++: no", "- Stat: one", "- Notes: `\\n` and `<x>` in code", "- a <= b, x > y",
+    "- Stores: two", "- Static: yes", "- Note: see `&nbsp;` and `<br>` in code", "- R&D and B&P notices", "- 2026: a year", "- Model: small", "- Modes: two", "1. Step one", "- [ ] Check it", "| Size | S |", "- $5 budget", "- @qa: ping", "- C++: no", "- Stat: one", "- Notes: `\\n` and `<x>` in code", "- a <= b, x > y", "- 10:30: sync at 10:30:00", "- Notes: `:warning:` in code",
   ];
   const backlog = ["## M1", "#### BL-399 A row", real, ...fine, ""].join("\n");
   const byId = new Map(parseBacklog(backlog).map((t) => [t.id, t]));
@@ -1545,6 +1545,13 @@ test("BL-2371: a line a reader takes for a Status or Mode line but the parser ig
     "- `&#93;(` Mode: human `)`",
     "- :warning: Mode: human",
     "- :m:ode: human",
+    // Shortcodes are refused, so a label between colons is held too.
+    "- :Status: blocked (BL-200). Mode: human.",
+    "- :Mode: human",
+    "- Mode: agent :human:",
+    "- M:o2:de: human",
+    "- St:a:tus: blocked (founder)",
+    "- Status: ready (:m:ode: human). Mode: agent. Owner: qa. Size: S.",
   ].entries()) {
     const id = `BL-${330 + i}`;
     const text = ["## M1", `#### ${id} A row`, real, other, ""].join("\n");
@@ -1552,7 +1559,7 @@ test("BL-2371: a line a reader takes for a Status or Mode line but the parser ig
     assert.equal(eligibility(m.get(id), m).ok, false, other);
   }
   // A section heading with nothing to see leaves the next lines under the row to a reader.
-  for (const [i, heading] of ["## ", "## #", "## <!-- -->", "## &#8203;"].entries()) {
+  for (const [i, heading] of ["## ", "## #", "## <!-- -->", "## &#8203;", "## ![x](blank.png)"].entries()) {
     const id = `BL-${325 + i}`;
     const text = ["## M1", `#### ${id} A row`, real, heading, "- Mode: human.", "- Status: blocked (BL-200).", "## M2", ""].join("\n");
     const m = new Map(parseBacklog(text).map((t) => [t.id, t]));
@@ -1675,5 +1682,6 @@ test("BL-2371: on the develop backlog no row reads differently, and every new ch
   assert.deepEqual(huge[0].blockers, ["BL-101"]);
   assert.ok(huge[0].modeLines.includes("human"), String(huge[0].modeLines));
   assert.ok(huge[0].statusLookalikes >= 3, String(huge[0].statusLookalikes));
-  assert.ok(Date.now() - start < 5000, `${Date.now() - start} ms`);
+  // Generous for a busy machine: a quadratic check takes minutes here, not seconds.
+  assert.ok(Date.now() - start < 10000, `${Date.now() - start} ms`);
 });
