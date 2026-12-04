@@ -805,7 +805,7 @@ item("M-C52", "C-S19", "Erasing", N("Erase confirmed", "The sheet leaves; the C8
 item("M-C53", "C-S19", "Erase done: the age question", N("The erase ends", "m.fade to the age question; the lamp (if kept) returns over 280 ms, never a 1.2 s dawn", "m.fade 200 ms; lamp 280 ms (H1)", "one 200 ms fade; lamp at level", "none"), async (c) => {
   setScreen('<div class="page"><div class="state"><div class="drw">' + PAGEART + '</div><div class="t2">Erasing</div></div></div>'); await c.w(1400);
   const old = $(".page", screenEl); const tmp = document.createElement("div"); tmp.innerHTML = PG.agegate(); const l = tmp.querySelector(".lamp"); const n = tmp.querySelector(".page");
-  screenEl.insertBefore(l, old); screenEl.appendChild(n); await c.k(handOff(old, n)); await lamp(0.6, M.lamp.returnMs, "returns (not arrives)"); announce("Everything on this phone is erased.");
+  screenEl.insertBefore(l, old); screenEl.appendChild(n); await c.k(handOff(old, n)); await lamp(0.6, M.lamp.returnMs, "returns (not arrives)"); announce("Your books, letters, recordings and settings are erased from this phone.");
 });
 item("M-C54", "C-S19", "Erase did not finish", N("The erase failed", "The page returns at its top with the failure line first; no shake", "m.fade 200 ms", "same", "none"), async (c) => {
   setScreen('<div class="page"><div class="state"><div class="drw">' + PAGEART + '</div><div class="t2">Erasing</div></div></div>'); await c.w(1000);

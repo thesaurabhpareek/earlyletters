@@ -184,7 +184,7 @@ Happy path (a phone that never signed in, or signed out):
 2. `C-S19.default`: heading "What is erased", the body, the notes (on this phone only; exports and iPhone backups not changed; your free letters start again; Plus not cancelled when it will renew; spoken language stays), the "Save a copy first?" card with "Save a copy", and the destructive outline "Erase everything".
 3. `C-S19.confirm`: ConfirmSheet "Erase everything on this phone?" / "This cannot be undone." with "Keep everything" (default, first) and "Erase". After "Erase" the system owner check runs (Face ID or passcode, FR-SEC-06): `C-S19.ownerCheck`; cancelling it returns to the confirm unchanged (`C-S19.ownerCheckCancelled`, no message). A phone with no passcode skips the check (open question OQ-6).
 4. `C-S19.erasing`: StateScreen loading "Erasing", no way out until it ends.
-5. The app returns to the start (E-S02); VoiceOver hears "Everything on this phone is erased."
+5. The app returns to the start (E-S02); VoiceOver hears "Your books, letters, recordings and settings are erased from this phone."
 
 Unhappy paths:
 - U1 A file would not go: `C-S19.error-failed` (built `failed`): try again now, or the next launch finishes it.
@@ -538,7 +538,7 @@ Integration: NS-09-R6, R15, R17; errata E28 (BL-977 scope gains NS-09-R6); `disc
 
 ### C-S19 Erase everything on this phone
 
-As built: heading, body, notes, "Save a copy first?" card, destructive outline button, ConfirmSheet, Erasing StateScreen. Changes: the export button label becomes "Save a copy" (G4); `.signedoutSynced` body variant (G2); a line naming pictures once photos are on (FR-LEG-02); available when signed out after a sign-in (E1); the body says "every book on this phone" and names none (K-E04, SEC-04: no screen names another account's book or says one exists). v2 states: `.ownerCheck` (after the confirm, the system asks for Face ID or the passcode, FR-SEC-06) and `.ownerCheckCancelled` (back on the confirm, unchanged, no message). The days store is in "everything": no new body line (FR-CUL-16). VoiceOver hears "Everything on this phone is erased." at the end (FR-PRV-34). No rating request, What's New or promotion follows (FR-MKT-23). The case "letters belong to another sign-in" (FR-LCY-10) is not drawn as a screen: see section 15, contradiction X2.
+As built: heading, body, notes, "Save a copy first?" card, destructive outline button, ConfirmSheet, Erasing StateScreen. Changes: the export button label becomes "Save a copy" (G4); `.signedoutSynced` body variant (G2); a line naming pictures once photos are on (FR-LEG-02); available when signed out after a sign-in (E1); the body says "every book on this phone" and names none (K-E04, SEC-04: no screen names another account's book or says one exists). v2 states: `.ownerCheck` (after the confirm, the system asks for Face ID or the passcode, FR-SEC-06) and `.ownerCheckCancelled` (back on the confirm, unchanged, no message). The days store is in "everything": no new body line (FR-CUL-16). VoiceOver hears "Your books, letters, recordings and settings are erased from this phone." at the end (FR-PRV-34). No rating request, What's New or promotion follows (FR-MKT-23). The case "letters belong to another sign-in" (FR-LCY-10) is not drawn as a screen: see section 15, contradiction X2.
 
 ### C-S20 Delete account
 
