@@ -138,6 +138,11 @@ export function publishAuth(next: AuthState): void {
     // CISO-2: an invite token this account had read must not reach the next account.
     // Loaded on demand so the store stays free of the Keychain module for code that only reads auth state.
     void import('@/lib/family/pending-invite').then((m) => m.clearReadPendingInvite()).catch(() => {});
+    // FU-13g (BL-528): the phone's consent copy ends with the account too. Every sign-out path deletes it already
+    // (sign-out-leftovers.ts), but a sign-out Supabase makes itself deletes it before this publish, and an export whose
+    // server read ended in between could have written it back (export/consent-copy.logic.ts copyStoreFor). After this
+    // publish no export writes it, so this delete is the last word.
+    void import('@/lib/export/consent-copy').then((m) => m.clearConsentCopy()).catch(() => {});
   }
   // Cross-account audit F3: the typed address and a sign-in link hash end with the session or the account that held
   // them. A sign-in in progress (nobody signed in yet, `was` null) keeps them.

@@ -97,9 +97,9 @@ export function copyStoreFor(
   authUserId: string | null | undefined,
   now: () => number,
   store: ConsentCopyStore | null,
-  session?: () => string | null,
+  session: () => string | null,
 ): ConsentCopyStore | null {
-  const closed = () => deletionRequestOpen(note(), authUserId, now()) || (session !== undefined && session() !== authUserId);
+  const closed = () => deletionRequestOpen(note(), authUserId, now()) || session() !== authUserId;
   if (!store) return null;
   try {
     if (closed()) return null;

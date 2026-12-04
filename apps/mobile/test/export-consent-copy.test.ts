@@ -49,6 +49,7 @@ const memoryStore = () => {
   const s = { value: null as string | null, writes: 0, read: () => s.value, write: (v: string) => void ((s.writes += 1), (s.value = v)) };
   return s;
 };
+const signedIn = () => ASHA_MAMA;
 const opts = (over: Partial<ReadOptions> = {}): ReadOptions =>
   ({ authUserId: ASHA_MAMA, ownerId: ASHA_MAMA, reader: online(), timeoutMs: 200, now: () => new Date(READ_AT), ...over });
 
@@ -113,15 +114,15 @@ describe('[BL-528][LEGAL-REQ-034] no copy, or a copy that is not this account\'s
     const open: OpenRequest = { state: 'scheduled', requestId: 'req-1', scheduledFor: '2099-01-01T00:00:00.000Z', userId: ASHA_MAMA };
     const now = Date.parse('2027-03-15T10:00:00.000Z');
     const at = () => now;
-    expect(copyStoreFor(() => open, ASHA_MAMA, at, store)).toBeNull();
-    const offlineExport = await readServerRecordsWithCopy(opts({ reader: offline }), copyStoreFor(() => open, ASHA_MAMA, at, store));
+    expect(copyStoreFor(() => open, ASHA_MAMA, at, store, signedIn)).toBeNull();
+    const offlineExport = await readServerRecordsWithCopy(opts({ reader: offline }), copyStoreFor(() => open, ASHA_MAMA, at, store, signedIn));
     expect(offlineExport.consent.status).toBe('unavailable');
-    const onlineExport = await readServerRecordsWithCopy(opts(), copyStoreFor(() => open, ASHA_MAMA, at, store));
+    const onlineExport = await readServerRecordsWithCopy(opts(), copyStoreFor(() => open, ASHA_MAMA, at, store, signedIn));
     expect(onlineExport.consent.status).toBe('included');
     expect([store.writes, store.value]).toEqual([writes, saved]);
     // No note, or a note for another account: the copy is used as usual, through the store.
     for (const note of [null, { ...open, userId: ASHA_PAPA }]) {
-      const through = copyStoreFor(() => note, ASHA_MAMA, at, store);
+      const through = copyStoreFor(() => note, ASHA_MAMA, at, store, signedIn);
       expect(through?.read()).toBe(saved);
       await readServerRecordsWithCopy(opts(), through);
     }
@@ -132,13 +133,13 @@ describe('[BL-528][LEGAL-REQ-034] no copy, or a copy that is not this account\'s
     const store = memoryStore();
     await readServerRecordsWithCopy(opts(), store);
     let fail = false;
-    const copy = copyStoreFor(() => { if (fail) throw new Error('database locked'); return null; }, ASHA_MAMA, Date.now, store);
+    const copy = copyStoreFor(() => { if (fail) throw new Error('database locked'); return null; }, ASHA_MAMA, Date.now, store, signedIn);
     fail = true;
     expect((await readServerRecordsWithCopy(opts({ reader: offline }), copy)).consent.status).toBe('unavailable');
     expect((await readServerRecordsWithCopy(opts(), copy)).consent.status).toBe('included');
     expect(store.writes).toBe(1);
     // Nor one that cannot be read when the export starts: no store at all, and the export does not throw.
-    expect(copyStoreFor(() => { throw new Error('database locked'); }, ASHA_MAMA, Date.now, store)).toBeNull();
+    expect(copyStoreFor(() => { throw new Error('database locked'); }, ASHA_MAMA, Date.now, store, signedIn)).toBeNull();
   });
 });
 
@@ -162,7 +163,7 @@ describe('[FU-13a][DATA-REQ-053] a request made while the export reads the serve
     await readServerRecordsWithCopy(opts(), store);
     const notes = { value: null as OpenRequest | null };
     const { reader, release } = paused(online());
-    const exporting = readServerRecordsWithCopy(opts({ reader }), copyStoreFor(() => notes.value, ASHA_MAMA, Date.now, store));
+    const exporting = readServerRecordsWithCopy(opts({ reader }), copyStoreFor(() => notes.value, ASHA_MAMA, Date.now, store, signedIn));
     await Promise.resolve();
     requestOnThisPhone(store, notes);
     release();
@@ -177,7 +178,7 @@ describe('[FU-13a][DATA-REQ-053] a request made while the export reads the serve
     const saved = store.value;
     const notes = { value: null as OpenRequest | null };
     const { reader, release } = paused(offline);
-    const exporting = readServerRecordsWithCopy(opts({ reader }), copyStoreFor(() => notes.value, ASHA_MAMA, Date.now, store));
+    const exporting = readServerRecordsWithCopy(opts({ reader }), copyStoreFor(() => notes.value, ASHA_MAMA, Date.now, store, signedIn));
     await Promise.resolve();
     // Another phone's request reaches this one as a note only; its copy is still there and must not be used.
     notes.value = open;

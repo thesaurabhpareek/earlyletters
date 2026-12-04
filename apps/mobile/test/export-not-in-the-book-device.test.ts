@@ -11,7 +11,7 @@ import { createDisk, iosContainer, put, recorderDir, type Disk } from './helpers
 import { nodeDb } from './helpers/node-db';
 import type { SqlDb, SqlParam } from '../src/lib/db/sql';
 
-const h = vi.hoisted(() => ({ disk: null as unknown as Disk, session: null as string | null, ownerReadsLeft: null as number | null, orphanListUnreadable: false }));
+const h = vi.hoisted(() => ({ disk: null as unknown as Disk, session: null as string | null, ownerReadsLeft: null as number | null, orphanListUnreadable: false, serverAsks: 0, copyReads: 0 }));
 vi.mock('expo-file-system', async () => (await import('./helpers/expo-fs-standin')).expoFileSystem(() => h.disk));
 vi.mock('expo-crypto', () => ({ CryptoDigestAlgorithm: { SHA256: 'SHA-256' }, digest: async () => new ArrayBuffer(32), getRandomBytes: (n: number) => new Uint8Array(n).fill(7) }));
 vi.mock('expo-constants', () => ({ default: { expoConfig: { version: '1.0.0' } } }));
@@ -23,7 +23,7 @@ vi.mock('../src/lib/auth/auth-store', () => ({
   getAuthSnapshot: () => (h.session ? { status: 'ready', userId: h.session } : { status: 'signedOut' }),
 }));
 vi.mock('../src/lib/billing', () => ({ hasPlus: () => false }));
-vi.mock('../src/lib/supabase/client', () => ({ getSupabaseOrNull: () => null }));
+vi.mock('../src/lib/supabase/client', () => ({ getSupabaseOrNull: () => { h.serverAsks += 1; return null; } }));
 vi.mock('../src/lib/db/repos/open-native', () => ({ openNativeDb: () => { throw new Error('native open must not be used in tests'); } }));
 
 const store = await import('../src/lib/store');
@@ -45,6 +45,7 @@ describe('[BL-388] LEGAL-REQ-034: device.ts, which recordings and for whom', () 
     const db: SqlDb = {
       ...n.db,
       get: <T>(sql: string, ...params: SqlParam[]) => {
+        if (sql.includes('FROM settings') && params.includes('export.consentCopy')) h.copyReads += 1;
         if (h.ownerReadsLeft !== null && sql.includes('FROM settings') && params.includes('sync.ownerId')) {
           if (h.ownerReadsLeft === 0) throw new Error('disk I/O error');
           h.ownerReadsLeft -= 1;
@@ -124,7 +125,10 @@ describe('[BL-388] LEGAL-REQ-034: device.ts, which recordings and for whom', () 
     const snap = exportSnapshot();
     h.ownerReadsLeft = 0;
     h.session = 'acct-asha';
+    h.serverAsks = 0;
+    h.copyReads = 0;
     const signedIn = await withServerRecords(snap);
+    expect([h.serverAsks, h.copyReads]).toEqual([0, 0]); // neither the server nor the phone's copy is asked
     expect([signedIn.consentHistory.status, signedIn.profile.status]).toEqual(['unavailable', 'unavailable']);
     h.session = null;
     const signedOut = await withServerRecords(snap);
