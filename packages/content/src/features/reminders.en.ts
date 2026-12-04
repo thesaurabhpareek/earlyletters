@@ -30,12 +30,19 @@ export const reminderCopy = {
     monthOpen: { title: NEUTRAL_TITLE, body: LOCK_BODY_NEUTRAL },
     birthday: { title: NEUTRAL_TITLE, body: LOCK_BODY_NEUTRAL },
     birthdays: { title: NEUTRAL_TITLE, body: LOCK_BODY_NEUTRAL },
+    // PROPOSED words, behind the G3 words gate (NS-18-R3; WORDS.md D-S10.typedDay). A day the parent typed: this title
+    // always, and this body unless the day-names switch is on (then the body is their words, unchanged).
+    typedDay: { title: 'A day you wanted to remember', body: 'Tap to see the words you added for today.' },
+    // PROPOSED words, behind the G3 words gate (WORDS.md D-S10 section 18.4: `days.lock.title.neutral` and
+    // `days.lock.body.neutral`). A ticked library day: one fixed title and body, whatever the day and however many days
+    // share the date; never its name, id or tradition (NS-46-R4, R8, R39).
+    libraryDay: { title: NEUTRAL_TITLE, body: LOCK_BODY_NEUTRAL },
     // PROPOSED, needs word approval (BL-873; NX-39-R17, NX-39-R25, NX-39-R26). A local reminder on a day the parent
     // typed on the occasions screen (R25). Fixed keys, picked when scheduled, carrying nothing from the library (R26):
     // no occasion name, place, photo, count or {child}, and none of "waiting", "missed", "still", "forgot", "don't"
     // (R17). The same lines whatever the day is, so the lock screen never hints at what the parent typed. Nothing reads
     // these until BL-842 wires the occasions planner; test/typed-day-reminders.test.ts holds them to the rules.
-    typedDay: [
+    typedDayLines: [
       { title: 'A day you added', body: "Anything you'd like to say about it?" },
       { title: "How's the day going?", body: 'Talk or type a line about it.' },
       { title: 'Anything for the book?', body: 'One thing about the day is enough.' },

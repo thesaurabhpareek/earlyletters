@@ -5,10 +5,10 @@ import { describe, expect, it } from 'vitest';
 import { features } from '../src';
 import { NOTIFICATION_PATH } from './support/notification-scope';
 
-const LINES = features.reminders.neutral.typedDay;
+const LINES = features.reminders.neutral.typedDayLines;
 const TEXTS = LINES.flatMap((l, i) => [
-  { path: `features.reminders.neutral.typedDay[${i}].title`, text: l.title },
-  { path: `features.reminders.neutral.typedDay[${i}].body`, text: l.body },
+  { path: `features.reminders.neutral.typedDayLines[${i}].title`, text: l.title },
+  { path: `features.reminders.neutral.typedDayLines[${i}].body`, text: l.body },
 ]);
 
 // NX-39-R17: no "waiting", "missed", "still", "forgot", "don't", "you have not", "only". The other forms of the same

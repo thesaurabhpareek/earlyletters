@@ -55,6 +55,7 @@ import { familyCopy } from '@/lib/family/copy';
 import { FINAL_INVITE_ERRORS, inviteErrorKind, trackedInviteReason, type InviteErrorKind } from '@/lib/family/invite-errors.logic';
 import type { InvitePreview } from '@/lib/family/invite-preview.logic';
 import { acceptInvite, bookName, peekInvite } from '@/lib/family/invites';
+import { accountJoined } from '@/lib/first-run/new-phone.logic';
 import { joinedView, joinPlan } from '@/lib/family/join-flow.logic';
 import { track } from '@/lib/analytics/track';
 import { clearPendingInvite, readPendingInvite, savePendingInvite } from '@/lib/family/pending-invite';
@@ -168,11 +169,17 @@ function JoinBook() {
     // through, so a Close while joining, or a name that cannot be read, still leaves it.
     const leavesWait = landing() === 'welcome';
     setBusy('accept');
+    // S17 follow-up from #2195: an account question still out now may come back counting the joined book; the route holds
+    // such an answer until the accept is over (`settled` below), so it never reads the joined book as the account's own.
+    accountJoined.joining();
     try {
       const childId = await acceptInvite(auth.client, t);
       const here = getChild(childId);
       if (leavesWait && !here) joinWait.start(childId, null);
       await clearPendingInvite(t);
+      // BL-2159: a signed-in first run under this sheet asked the account before the join and holds "no book"; it asks again,
+      // so Close before the book arrives waits for it rather than offering "Start a book" (a second, empty book).
+      if (!here) accountJoined.joined();
       const name = here?.name ?? (await bookName(auth.client, childId).catch(() => null));
       joinWait.named(childId, name);
       haptic('success');
@@ -180,6 +187,7 @@ function JoinBook() {
     } catch (e) {
       await fail(e, 'accept', t);
     } finally {
+      accountJoined.settled();
       setBusy(null);
     }
   };
