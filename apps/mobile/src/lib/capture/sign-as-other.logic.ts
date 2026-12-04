@@ -28,7 +28,8 @@ export const parseSignAsOtherFlag = (raw: string | undefined | null): boolean =>
  * The remote pause (`killSwitches.signAsOther`, packages/api kill-switches.ts; GAP-LOG G-18). Only the boolean `true`
  * pauses: an absent config, a config signed before the key existed and any other value read as not paused. A pause
  * hides the From card for a draft with no typed name and never turns it on; the build flag alone does that. A draft
- * that already carries a typed name keeps it at Keep, shown and not editable (`signatureForKeep`, `paused`).
+ * that already carries a typed name keeps it at Keep, shown and not editable (`signatureForKeep`, `paused`); a typed
+ * name over 30 is refused there and the draft waits, saved, until the pause lifts (CR-268, BL-2350).
  */
 export const signAsOtherPaused = (config: { killSwitches?: Readonly<Record<string, unknown>> | null } | null | undefined): boolean =>
   config?.killSwitches?.signAsOther === true;

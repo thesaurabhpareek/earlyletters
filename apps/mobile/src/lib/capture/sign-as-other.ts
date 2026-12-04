@@ -52,7 +52,7 @@ export function setSignAsOtherRemoteForTest(load: RemoteConfigLoad | null): void
   loadOverride = load;
 }
 
-/** `killSwitches.signAsOther` is on. A config that cannot be read is not paused: a pause only hides (fail-open). */
+/** `killSwitches.signAsOther` is on. A config that cannot be read is not paused (fail-open); a pause never turns the control on. */
 export function signAsOtherPausedNow(load: RemoteConfigLoad = loadOverride ?? loadRemote): boolean {
   try {
     return signAsOtherPaused(load().getRemoteConfig());
