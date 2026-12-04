@@ -25,9 +25,26 @@ A green `ax5` job is a floor, not accessibility evidence for the store or for co
 
 - A browser accessibility tree is not VoiceOver. It has no rotor, no focus order as iOS reads it, no traits and no grouping, so the device run stays BL-279 (BL-1619, BL-1626).
 - Web text scaling at 3.571 is not iOS Dynamic Type. Clipping and truncation on a phone at AX5 are not seen here.
-- It checks that a name exists, not that it is right: state and value, label-in-name, duplicate labels, decorative icons, clipped letter text and 44 pt targets are not checked. The same gaps hold for rules C1 and C2 in `apps/mobile/test/a11y-controls.test.ts`; BL-1624 carries the list.
+- It checks that a name exists, not that it is right: state and value, label-in-name, duplicate labels, decorative icons, clipped letter text and 44 pt targets are not checked. The same gaps hold for rules C1 and C2 in `apps/mobile/test/a11y-controls.test.ts`; the next section lists them (BL-1624).
 - It covers three screens (Review, a letter, Settings), not the app. The Plus gate at AX5 is not here: the seam build is an alpha build with no gate, so it is device evidence only (CR-240, DEVICE_TEST_PLAN V-06).
 - It is not required, so a red run does not block a merge; someone has to read it.
+
+## Rules C1 and C2 are a floor (BL-1624)
+
+C1 and C2 in `apps/mobile/test/a11y-controls.test.ts` check that a control has a name. They read source text with a regex and say nothing about whether the name is right or what VoiceOver reads. Gaps named by Review A and Review B on PR #1539, one per line, with the backlog row that owns each where one does:
+
+- Any `<Text>` or `<AppText>` in the body counts as the name, even an icon glyph, an empty Text or a word that does not say what the control does. No row.
+- `{...` anywhere in the opening tag counts as a prop spread, so `style={[{...a}]}` passes. No row.
+- The body ends at the first closing tag of the same name. A control that holds another control is named by the inner control's text, and its own text after the inner close is missed (a false pass when the outer control is icon-only, a false fail when its text comes after the inner control). The inner control is judged on its own body. No row.
+- Call sites of wrapper components (`IconButton`, `Chip`, `BackButton`, `PhotoStartButton`) are not scanned; their names rely on each wrapper's own `label` prop. No row.
+- `NAMED` matches `accessibilityLabel` and `aria-label` as substrings, so a control named only by `accessibilityLabelledBy` or `aria-labelledby` passes (a false pass: React Native supports `accessibilityLabelledBy` on Android only, so VoiceOver gets no name). An empty or undefined label also passes (`accessibilityLabel=""`, `accessibilityLabel={undefined}`, and `label={undefined}` on an icon Button for C2). No row.
+- Value and state (a switch on or off, checked, expanded, busy, disabled) are not checked. No row.
+- Label in name (WCAG 2.5.3): a label that does not contain the visible words is not caught. BL-984 (Voice Control names match visible labels).
+- Duplicate labels: a label that repeats the visible text beside it, so it is read twice, is not caught. No row.
+- Decorative icons left visible to VoiceOver are not caught. No row.
+- Clipped letter text: C1 and C2 do not look at text size. The source scan in `apps/mobile/test/a11y-ax5.test.ts` covers four routes (D-027); BL-268 still owes a syntax-aware `numberOfLines` rule on letter text. A rendered no-clip check on the J25 letter step has no row.
+- 44 pt targets: not checked here. BL-400.
+- What VoiceOver says on a phone (rotor, focus order, traits, grouping): BL-279, with BL-1619 and BL-1626.
 
 ## Where 3.571 comes from
 

@@ -7,6 +7,12 @@
  *   `aria-label`, a prop spread, visible text inside it, or `accessible={false}` (a clear layer that is not a control).
  * Rule C2: a `<Button>` with an `icon` and no `label` needs an `accessibilityLabel`.
  * C1 and C2 are a floor: they check a name exists, and nothing about state, label-in-name, clipped text or 44 pt targets.
+ *   They also pass or miss: any Text in the body as a name (even a glyph or empty Text); `{...` anywhere in the tag as a
+ *   spread; a control that holds another control (its body ends at the inner control's close, so the inner control's
+ *   text names it); call sites of wrappers such as IconButton and Chip (not scanned); `accessibilityLabelledBy` or
+ *   `aria-labelledby` alone, and an empty or undefined label, which NAMED accepts (false passes). Not checked either:
+ *   duplicate labels, decorative icons left visible. The full list, with the row that owns each gap:
+ *   docs/ops/proposed/ax5-evidence.md (BL-1624).
  * The rendered names (roles, order) are exported by the journey run: e2e-web/support/a11y-tree.ts.
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
