@@ -394,7 +394,13 @@ export function enqueueEntryDelete(db: SqlDb, id: string, ctx: EnqueueContext): 
   setEntryState(db, id, 'pending');
 }
 
-/** Restore from Recently deleted. */
+/**
+ * Restore from Recently deleted. A letter of a book that no longer takes uploads (bookTakesUploads: a book waiting in
+ * Recently deleted, BL-2307, or one left or closed) is restored on this phone only: no entry.restore and no words go up,
+ * as no edit in such a book queues anything. Failure mode it stops: the server brings back a letter of a book the person
+ * deleted here. An unsent delete is still dropped (that sends nothing). A 'local' book restored later is claimed whole
+ * (ownership.ts claimRestoredBook), this letter with it.
+ */
 export function enqueueEntryRestore(db: SqlDb, id: string, ctx: EnqueueContext): void {
   const owner = syncOwner(db);
   if (!owner) return;
@@ -413,6 +419,7 @@ export function enqueueEntryRestore(db: SqlDb, id: string, ctx: EnqueueContext):
     for (const o of unsentDeletes) db.run('DELETE FROM sync_outbox WHERE seq = ?', o.seq);
     return refreshEntryState(db, id);
   }
+  if (!bookTakesUploads(db, r.child_id)) return; // BL-2307: nothing goes up for a book in Recently deleted (or left, or closed)
   const everSent = ops.some((o) => !untouched(o));
   if (!r.server_version && !everSent) return enqueueEntryUpsert(db, id, ALL_GROUPS, ctx);
   appendOp(db, { type: 'entry.restore', id, data: {} }, ctx, { bookId: r.child_id });
