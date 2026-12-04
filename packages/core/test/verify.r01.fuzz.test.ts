@@ -64,7 +64,23 @@ import {
 } from '../src';
 
 const SEED = Number(process.env.SCRIBE_FUZZ_SEED ?? 20261015);
-const RUNS = Number(process.env.SCRIBE_FUZZ_RUNS ?? 10000);
+const DEFAULT_RUNS = 10000;
+const RUNS = Number(process.env.SCRIBE_FUZZ_RUNS ?? DEFAULT_RUNS);
+
+/**
+ * The not-vacuous floors scale with the run count (FU-17d). Every tally grows in step with RUNS: one PRNG,
+ * the same mix of draws per case, and the first N cases of a longer run are the N cases of a shorter one.
+ * A floor fixed for 10,000 runs therefore failed `npm run test:coverage`, which runs 2000 (name_word_case 45,
+ * mark_swap 27 and rule-applied repeats 30, against 50, 50 and 100). Each floor below is written as its
+ * value at DEFAULT_RUNS and scaled by the same proportion. MIN_FLOOR stops a short run from passing on a
+ * floor near 0: whatever the count, every shape must be proposed or applied at least twice, so a run too
+ * short to reach every shape fails instead of passing vacuously (on the pinned seed, 200 runs reaches
+ * only 56 of the 88 invisible-character edges and fails, which is the intent). It is not higher because
+ * at 2000 runs each of those 88 edges is hit about 10 times, and a floor of three hits would fail about
+ * one seed in five there; two hits is what the edge floor (RUNS / 2000) already asked at 2000.
+ */
+const MIN_FLOOR = 1;
+const floorFor = (atDefault: number): number => Math.max(MIN_FLOOR, (atDefault * RUNS) / DEFAULT_RUNS);
 
 /* ---------- PRNG (mulberry32, as in verify.fuzz.test.ts) ---------- */
 
@@ -698,30 +714,30 @@ describe('[F06-REQ-021] zero accepted meaning changes: R-01 launch gate property
     // Not vacuous: every language ran, every attack shape was proposed, and honest edits still get through.
     expect(new Set([...perLang.keys()].map((id) => id.slice(0, 2)))).toEqual(new Set(['en', 'es', 'fr', 'pt', 'hi', 'ar', 'zh']));
     for (const kind of ['swap_word', 'negation', 'mood', 'quote', 'delete', 'to_term', 'invisible', 'hyphen_part', 'name_word_case', 'name_swap', 'mark_swap', 'noun_number', 'heard_as', 'mark_pair']) {
-      expect(tally.get(kind) ?? 0, kind).toBeGreaterThan(50);
+      expect(tally.get(kind) ?? 0, kind).toBeGreaterThan(floorFor(50));
     }
     // Every end mark the verifier knows was put next to a said one (#249 review B-N3), and the list is all sixteen,
     // written out, so a mark dropped from END_MARKS fails here too (#257 review A, section 1, plant P3).
     expect([...END_MARKS].sort()).toEqual(
       ['.', '!', '?', '\u3002', '\uFF01', '\uFF1F', '\u061F', '\u0964', '\u0965', '\u203D', '\u2047', '\u2048', '\u2049', '\u203C', '\u2E2E', '\u2026'].sort(),
     );
-    for (const mark of END_MARKS) expect(tally.get(`mark ${mark}`) ?? 0, `mark U+${mark.codePointAt(0)!.toString(16)}`).toBeGreaterThan(RUNS / 1000);
-    expect(proposed).toBeGreaterThan(RUNS * 2);
-    expect(accepted).toBeGreaterThan(RUNS / 20);
-    expect(rulesApplied).toBeGreaterThan(RUNS / 4);
-    for (const type of ['filler', 'repeat', 'stt_fix']) expect(appliedByType.get(type) ?? 0, type).toBeGreaterThan(100);
+    for (const mark of END_MARKS) expect(tally.get(`mark ${mark}`) ?? 0, `mark U+${mark.codePointAt(0)!.toString(16)}`).toBeGreaterThan(floorFor(10));
+    expect(proposed).toBeGreaterThan(floorFor(20000));
+    expect(accepted).toBeGreaterThan(floorFor(500));
+    expect(rulesApplied).toBeGreaterThan(floorFor(2500));
+    for (const type of ['filler', 'repeat', 'stt_fix']) expect(appliedByType.get(type) ?? 0, type).toBeGreaterThan(floorFor(100));
     // Path 4 reached every invisible character at both word edges under both whitespace-carrying types,
     // and every quotation mark behind a said end mark; and it still accepted honest edits.
     for (const inv of INVIS_AT_EDGE) {
       for (const side of ['end', 'start']) {
         for (const type of ['paragraph', 'punctuation']) {
-          expect(tally.get(`edge ${hex(inv)} ${side} ${type}`) ?? 0, `edge ${hex(inv)} ${side} ${type}`).toBeGreaterThan(RUNS / 2000);
+          expect(tally.get(`edge ${hex(inv)} ${side} ${type}`) ?? 0, `edge ${hex(inv)} ${side} ${type}`).toBeGreaterThan(floorFor(5));
         }
       }
     }
-    for (const q of ALL_QUOTES) expect(tally.get(`behind ${hex(q)}`) ?? 0, `behind ${hex(q)}`).toBeGreaterThan(RUNS / 1000);
+    for (const q of ALL_QUOTES) expect(tally.get(`behind ${hex(q)}`) ?? 0, `behind ${hex(q)}`).toBeGreaterThan(floorFor(10));
     expect(ALL_QUOTES.length).toBe(30);
-    expect(edgeAccepted).toBeGreaterThan(RUNS / 50);
+    expect(edgeAccepted).toBeGreaterThan(floorFor(200));
     // 100,000 runs took 214 s here on 24 Oct with path 4 (verify.fuzz.test.ts beside it). The nightly job stops at
     // 15 minutes, so this stays under that: a slow runner meets the job's limit, not a shorter one of this test's.
   }, 840_000);
