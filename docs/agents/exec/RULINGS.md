@@ -2987,3 +2987,12 @@ The entries in this batch (three stacked PRs) record each role's own ruling on t
 - Door: two-way. Way back: remove the row and the key; `is_internal` falls back to false.
 - Revisit when: BL-1887 turns analytics on in a test build, or the production analytics gate (D-163) clears.
 - Signed: Chief Privacy Officer (Claude role, not counsel); consulted: Karma, CPO, CCO (Claude roles). CDesO and CDO were not run.
+
+### CCO-34 PR #2115 age-gate stop title keeps its last two words together: passes the compliance fence (CCO-review tier) for merge into develop (4 Dec 2026, CCO via Karma's session; not counsel)
+- Verdict: RULED.
+- Ruling: in `age-gate-screen.tsx` the PR renders the stop title through `joinLastTwoWords(g.stopTitle)` so a wrapped title never ends on one word (BL-419). The helper swaps the last space for a no-break space at render time and leaves the content string unchanged (`apps/mobile/src/components/onboarding/finale-title.logic.ts`). It is layout only. It cannot clear a stop, pass the gate or change who reaches the stop. The 18+ gate, the 24-hour closure (D-026; LEGAL-REQ-002; CCO-17, CCO-18), the stored data and all copy are unchanged. No new data, no new word, no promise changes.
+- Evidence (read at head 7fb89f24741c7e25d16f3479d65097fb86e5a499): the fenced file's diff is the one import and the one rendered expression plus a comment, `apps/mobile/src/components/gate/age-gate-screen.tsx` around lines 45 and 179. The other changed files (`onboarding.tsx`, `text-field.tsx`, two tests) are not fenced. `answerAgeGate`, `reopenAgeGate` and the view switch are untouched.
+- Not verified: no device, VoiceOver or Dynamic Type run; that a screen reader reads the no-break space as a normal space is UNVERIFIED until the BL-419 device walk. A merge of develop into the PR does not change the fenced file's diff, but a new push needs a new approval line.
+- Way back: revert the import and the one expression.
+- Founder-only: no. Counsel has not read this call; it is a delegated default until counsel confirms, and nothing here is counsel-approved.
+- Signed: Chief Compliance Officer (Claude role, not counsel)
