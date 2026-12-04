@@ -151,11 +151,17 @@ describe('[NS-46-R36] no day id or day name in an identifier, data or category',
   });
 
   it('no day id, name key, typed word or weekday name is in any identifier, data or category', () => {
+    // Thousands of notes times about a hundred banned strings: the hits are collected and asserted once, so the check
+    // stays the same but does not make one expect call per pair (that ran past the 5 s limit on a loaded CI runner).
+    const banned = [...DAY_IDS, ...DAY_NAMES, 'days.', 'tradition'];
+    const hits: string[] = [];
     for (const n of all) {
       const c = reminderContent(n);
       const carried = JSON.stringify([n.id, c.data, c.categoryIdentifier]);
-      for (const banned of [...DAY_IDS, ...DAY_NAMES, 'days.', 'tradition']) expect(carried, `${n.id} ${banned}`).not.toContain(banned);
+      for (const b of banned) if (carried.includes(b)) hits.push(`${n.id} ${b}`);
     }
+    expect(all.length).toBeGreaterThan(0);
+    expect(hits).toEqual([]);
   });
 
   it('payload.ts builds data from source and kind only, with the one category constant and no thread id (source)', () => {
