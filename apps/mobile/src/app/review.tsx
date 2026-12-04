@@ -40,15 +40,16 @@
  * language is still downloading, the voice can be kept now and its words
  * follow when the phone is ready (ADR 0015).
  */
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { CaretDownIcon } from 'phosphor-react-native/src/icons/CaretDown';
 import { CaretRightIcon } from 'phosphor-react-native/src/icons/CaretRight';
 import { CheckIcon } from 'phosphor-react-native/src/icons/Check';
 import { PauseIcon } from 'phosphor-react-native/src/icons/Pause';
 import { PlayIcon } from 'phosphor-react-native/src/icons/Play';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { WarningCircleIcon } from 'phosphor-react-native/src/icons/WarningCircle';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { File } from 'expo-file-system';
-import { Alert, AppState, KeyboardAvoidingView, Platform, Pressable, ScrollView, View } from 'react-native';
+import { Alert, AppState, BackHandler, KeyboardAvoidingView, Platform, Pressable, ScrollView, View } from 'react-native';
 import Animated, { FadeIn, FadeOut, ReduceMotion } from 'react-native-reanimated';
 import {
   ENGINE_VERSION,
@@ -282,6 +283,8 @@ export default function Review() {
   // How many fixes the machine proposed for this letter (the view control and the zero wordings read it).
   const [proposed, setProposed] = useState(0);
   const [editing, setEditing] = useState(false);
+  // Close found words on screen that could not be written to the draft (BL-377): Review stays, and says so.
+  const [notSaved, setNotSaved] = useState(false);
   const [userText, setUserText] = useState<string | null>(mounted.userText);
   const [wordsArrived, setWordsArrived] = useState(false);
   const [savedTo, setSavedTo] = useState<'book' | 'private' | null>(null);
@@ -353,10 +356,31 @@ export default function Review() {
     lastWords.current = userText;
     writer.text(userText);
   }, [userText, writer]);
-  // Done writes the words at once.
+  // Done writes the words at once. Once they are on the draft, a "Not saved yet" from an earlier Close goes.
   useEffect(() => {
-    if (!editing) writer.flush();
+    if (!editing && writer.flush()) setNotSaved(false);
   }, [editing, writer]);
+  // Close (and Android's back, which is Close) writes the person's words first and leaves only once nothing waits. Words
+  // that could not be written keep Review open and "Not saved yet" says so, as on Write (BL-377): the next Close, Done
+  // or change writes them again. Every edit is on the draft within 300 ms, so in every other case Close just leaves.
+  // Held (true) when the words on screen are still not on the draft after writing them now.
+  const holdUnsaved = useCallback(() => {
+    if (writer.flush()) return false;
+    setNotSaved(true);
+    announce(copy.write.notSaved);
+    return true;
+  }, [writer]);
+  const close = () => {
+    if (!holdUnsaved()) router.back();
+  };
+  useFocusEffect(
+    useCallback(() => {
+      if (Platform.OS !== 'android') return;
+      // Only words that could not be written hold Review: otherwise the stack's own back runs as before.
+      const sub = BackHandler.addEventListener('hardwareBackPress', holdUnsaved);
+      return () => sub.remove();
+    }, [holdUnsaved]),
+  );
 
   // Ask the queue for words (idempotent: a reopened Review joins the same job).
   useEffect(() => {
@@ -1033,10 +1057,7 @@ export default function Review() {
   return (
     <SafeAreaView className="flex-1 bg-background">
       <ModalHeader
-        onClose={() => {
-          writer.flush();
-          router.back();
-        }}
+        onClose={close}
         // The person's own changes (Change words, a fix put back, the other view) are written to the draft as they
         // happen (SR-C-06), but the hint still steps aside while any is there (P4 critics' pass S1): whether Close
         // should now say "Saved on this phone" over them is a design and copy call, handed off (W6b PR).
@@ -1053,6 +1074,15 @@ export default function Review() {
           ) : null
         }
       />
+      {/* Close found the person's words not yet on this phone (BL-377): Review stayed, and says so in Write's words. */}
+      {notSaved ? (
+        <View className="flex-row items-center gap-1.5 px-5 pb-1" accessibilityLiveRegion="polite" testID="review.notSaved">
+          <WarningCircleIcon size={14} color={c.textMuted} weight="bold" />
+          <Text variant="footnote" tone="default" className="shrink">
+            {copy.write.notSaved}
+          </Text>
+        </View>
+      ) : null}
       {hasSound && !editing && player.duration > 0 ? <ReviewScrub position={player.position} duration={player.duration} onSeek={player.seek} /> : null}
 
       {/* While words are changed the footer's Done rides above the keyboard (S18), and the letter scrolls clear of it. */}

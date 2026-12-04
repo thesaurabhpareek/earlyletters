@@ -155,8 +155,12 @@ export interface ReviewWriter {
   view(view: ReviewView): void;
   /** The person's words changed: written within TYPED_WRITE_DEBOUNCE_MS, however long the editing goes on. */
   text(text: string | null): void;
-  /** Writes typed words still waiting, now, and leaves no timer (leaving the foreground, Done, Close, unmount, Keep). */
-  flush(): void;
+  /**
+   * Writes typed words still waiting, now, and leaves no timer (leaving the foreground, Done, Close, unmount, Keep).
+   * True when no words wait afterwards (written, refused, or none were waiting); false when the write threw and the
+   * words on screen are not on the draft. Close reads it: words that could not be written keep Review open (BL-377).
+   */
+  flush(): boolean;
   /** Drops typed words still waiting and the timer. review.tsx does not call it today: Keep flushes first, and the letter takes its words from state. */
   cancel(): void;
 }
@@ -212,6 +216,7 @@ export function reviewWriter(
   const flush = () => {
     disarm();
     send();
+    return waiting === null;
   };
   return {
     putBack: (list) => safe({ putBack: list }),
