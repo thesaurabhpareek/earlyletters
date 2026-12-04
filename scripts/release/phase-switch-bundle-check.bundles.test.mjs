@@ -2,7 +2,7 @@
 // The row's done-when, on real bundles: every case copies this checkout (tracked and untracked files git does not
 // ignore, node_modules linked) to a scratch folder, changes the copy the way one route past PR #2124's static scan
 // would, and runs the check, which makes real `expo export:embed` bundles of the real app. Nothing here writes a
-// bundle by hand. About 43 exports (35 to 40 s each on 4 cores) and one `expo prebuild`, which downloads Expo's
+// bundle by hand. About 44 exports (35 to 40 s each on 4 cores) and one `expo prebuild`, which downloads Expo's
 // template from npm, so it is opt in: without BL2272_BUNDLES=1 every case is skipped and says why.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -224,6 +224,43 @@ test('[BL-2393] a warm Metro cache in the runner\'s TMPDIR, with CI set, ships a
   assert.equal(code, 0, lines.join('\n'));
   assert.match(lines.join('\n'), /BL-2272 production: every phase switch is off\. 8 switch sites/);
   assert.equal(files(), warmFiles, 'no export of the check wrote to the warm cache');
+});
+
+test('[BL-2393] a Metro config that adds a persistent second cache store only for production builds fails the check, before Metro writes to it', { skip: SKIP, timeout: LONG }, async () => {
+  // Review B's reproduction on #2431 at bfe7b4c5: a config passed through EXPO_OVERRIDE_METRO_CONFIG that loads the
+  // app's metro.config.js and adds a second FileStore only when NODE_ENV is production. A probe run before the export,
+  // with NODE_ENV unset, saw one store; the export used two, and a later export read a stale P3 from the second.
+  const eas = JSON.parse(readFileSync(join(REPO, 'apps/mobile/eas.json'), 'utf8'));
+  const dir = mkdtempSync(join(tmpdir(), 'bl2393-second-'));
+  scratch.push(dir);
+  const second = join(dir, 'second-store');
+  const override = join(dir, 'metro.config.js');
+  writeFileSync(override, `const { FileStore } = require(require.resolve('metro-cache', { paths: [${JSON.stringify(join(REPO, 'apps/mobile'))}] }));
+const config = require(${JSON.stringify(join(REPO, 'apps/mobile/metro.config.js'))});
+module.exports = process.env.NODE_ENV === 'production' ? { ...config, cacheStores: [...config.cacheStores, new FileStore({ root: ${JSON.stringify(second)} })] } : config;
+`);
+  const count = () => Number(spawnSync('sh', ['-c', `find "${second}" -type f 2>/dev/null | wc -l`], { encoding: 'utf8' }).stdout.trim());
+  // The config is real: a plain production export with it fills the second store.
+  const warm = mkdtempSync(join(tmpdir(), 'bl2393-plain-'));
+  scratch.push(warm);
+  const plain = spawnSync(
+    'npx',
+    ['expo', 'export:embed', '--platform', 'ios', '--dev', 'false', '--minify', 'false', '--reset-cache', '--entry-file', join(REPO, 'node_modules/expo-router/entry.js'), '--bundle-output', join(dir, 'plain.jsbundle'), '--assets-dest', join(dir, 'plain-assets')],
+    { cwd: join(REPO, 'apps/mobile'), env: { ...buildEnv(process.env, eas, 'production', {}, { EXPO_PUBLIC_VIDEO: 'on' }), TMPDIR: warm, EXPO_OVERRIDE_METRO_CONFIG: override }, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
+  );
+  assert.equal(plain.status, 0, plain.stderr);
+  const filled = count();
+  assert.ok(filled > 1000, `the second store holds ${filled} entries after a plain export`);
+  // The check's export, with the same override from the runner: the check inside the export sees both stores and
+  // aborts it before Metro reads or writes either.
+  const r = exportEmbed(REPO, { ...buildEnv(process.env, eas, 'production'), EXPO_OVERRIDE_METRO_CONFIG: override }, join(dir, 'checked'));
+  assert.equal(r.status, 'failed');
+  assert.match(r.reason, /could not prove a fresh Metro cache: the app's Metro config, checked inside the export \(NODE_ENV=production, the app's env files loaded\): it has 2 cache stores \(FileStore, FileStore\), not one/);
+  assert.equal(count(), filled, 'the check\'s export wrote nothing to the second store');
+  const lines = [];
+  const code = await main(['--profile', 'production'], { root: REPO, log: (s) => lines.push(s), base: { ...process.env, EXPO_OVERRIDE_METRO_CONFIG: override } });
+  assert.equal(code, 1);
+  assert.match(lines[0], /^::error::BL-2272 production: the canary export could not prove a fresh Metro cache: .*2 cache stores/);
 });
 
 test('[BL-2272] exportEmbed gives each export an empty Metro cache, so two exports with different values differ', { skip: SKIP, timeout: LONG }, () => {

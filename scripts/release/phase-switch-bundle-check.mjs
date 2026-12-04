@@ -21,12 +21,21 @@
 // while writing this check (4 Dec 2026, Expo SDK 57 here): with `CI` set, `expo export:embed` ignores
 // `--reset-cache` (@expo/cli 57.0.27 exportEmbedAsync), and Metro's transform cache does not key on EXPO_PUBLIC_*
 // values, so a warm cache inlines the value of an earlier build. So the exports this script makes do not trust the
-// flag (BL-2393). Each one gets a new, empty TMPDIR, where Expo's default config puts Metro's only cache store
-// (os.tmpdir()/metro-cache), and fails unless (a) the app's Metro config, loaded as Expo's CLI loads it in that
-// export's env, has exactly one cache store, (b) the folder is still empty when the export starts and (c) Metro wrote
-// its cache entries there. Together: the only cache the export could read started empty. A config that adds or moves a
-// store (a remote HttpStore, a fixed path) fails the check rather than pass on a cache it cannot see. An export never
-// takes __EXPO_EAGER_BUNDLE_OPTIONS, with which export:embed copies an earlier bundle instead of building.
+// flag (BL-2393). Each one gets a new, empty TMPDIR (and TMP, TEMP), where Expo's default config puts Metro's only
+// cache store (os.tmpdir()/metro-cache), and a Metro config passed through EXPO_OVERRIDE_METRO_CONFIG that checks the
+// app's own config inside the export process (phase-switch-metro-cache-guard.cjs), after export:embed has set
+// NODE_ENV=production and loaded the app's env files, so it sees the stores the export really uses. A caller's own
+// EXPO_OVERRIDE_METRO_CONFIG is the config that check loads and checks, so it cannot skip the check. The export fails
+// unless (a) that config has exactly one cache store, and that store reads only under <TMPDIR>/metro-cache, (b) the
+// folder is still empty once the config has loaded and (c) Metro wrote its cache entries there, with no symlink
+// anywhere in the TMPDIR; the check inside the export also aborts it on (a) or (b), and a missing or malformed verdict
+// from it fails the export. Together: the only cache the export could read started empty. Only (a) catches a second
+// store: (c) alone cannot, because Metro writes each result back into every store ahead of the one that hit
+// (metro-cache Cache.set), so the fresh folder fills even when every read came from a second store placed after it.
+// A config that adds a store (a remote HttpStore, a store only for production builds or only when an env file sets a
+// value) or moves it (a fixed path) fails the check rather than pass on a cache it cannot see; a config written to
+// defeat the check on purpose is beyond it (phase-switch-metro-cache-guard.cjs says how). An export never takes
+// __EXPO_EAGER_BUNDLE_OPTIONS, with which export:embed copies an earlier bundle instead of building.
 //
 // What one profile's check does:
 //   1. Exports, each `expo export:embed --platform ios --dev false --minify false` (the command and flags the Xcode
@@ -61,7 +70,8 @@
 // No secrets. Run `npm ci` at the repository root first. Exit 0 clean, 1 a switch is on or the check could not prove
 // the bundle, 2 usage.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -397,55 +407,62 @@ export function entryFile(root) {
   return createRequire(appPkg).resolve(main.startsWith('.') ? join(root, 'apps/mobile', main) : main);
 }
 
-/**
- * Run with node in an export's cwd and env, before the export: loads the app's Metro config the way Expo's CLI does
- * for export:embed (@expo/metro-config loadUserConfig, the same server root and EXPO_OVERRIDE_METRO_CONFIG) and prints
- * its cache stores as JSON. Loading the config creates no cache folder (the store prepares its folder on first write).
- */
-export const CACHE_PROBE = `const { createRequire } = require('node:module');
-const path = require('node:path');
-const req = createRequire(path.join(process.cwd(), 'package.json'));
-const { getMetroServerRoot } = req('@expo/config/paths');
-const { loadUserConfig } = req('@expo/metro-config');
-const projectRoot = process.cwd();
-loadUserConfig({ projectRoot, serverRoot: getMetroServerRoot(projectRoot), overrideConfigPath: process.env.EXPO_OVERRIDE_METRO_CONFIG || undefined })
-  .then((c) => console.log(JSON.stringify({ stores: Array.isArray(c.cacheStores) ? c.cacheStores.map((s) => (s && s.constructor && s.constructor.name) || typeof s) : null })))
-  .catch((e) => { console.error(String((e && e.stack) || e)); process.exit(1); });`;
+/** The Metro cache check that runs inside each export (BL-2393): phase-switch-metro-cache-guard.cjs. */
+export const CACHE_GUARD = fileURLToPath(new URL('./phase-switch-metro-cache-guard.cjs', import.meta.url));
+const { tree } = createRequire(import.meta.url)(CACHE_GUARD);
 
-/** Regular files under `dir`, at any depth (0 when it does not exist). */
-function fileCount(dir) {
-  if (!existsSync(dir)) return 0;
-  return readdirSync(dir).reduce((n, name) => {
-    const p = join(dir, name);
-    return n + (statSync(p).isDirectory() ? fileCount(p) : 1);
-  }, 0);
+/**
+ * The verdict the check inside an export wrote to `path`: { ok: true, loads } when the file holds one or more lines,
+ * each JSON with this export's `token` and ok true; otherwise { ok: false, reason }. A missing, empty or malformed
+ * file fails: the check did not run, or not as written.
+ */
+export function readVerdict(path, token) {
+  if (!existsSync(path)) return { ok: false, reason: `the export did not run the Metro cache check inside it (no verdict at ${path}), so the cache stores it used are unknown` };
+  const lines = readFileSync(path, 'utf8').split('\n').filter(Boolean);
+  if (!lines.length) return { ok: false, reason: `the Metro cache check inside the export wrote an empty verdict (${path})` };
+  for (const line of lines) {
+    let v;
+    try {
+      v = JSON.parse(line);
+    } catch {
+      return { ok: false, reason: `the Metro cache check inside the export wrote a verdict line that is not JSON (${path})` };
+    }
+    if (!v || typeof v !== 'object' || v.token !== token) return { ok: false, reason: `a verdict line in ${path} is not from this export's Metro cache check` };
+    if (v.ok !== true || !Array.isArray(v.stores) || v.stores.length !== 1 || !Array.isArray(v.problems) || v.problems.length) {
+      const problems = Array.isArray(v.problems) && v.problems.length ? v.problems.join('; ') : 'it did not say ok';
+      return { ok: false, reason: `the app's Metro config, checked inside the export (NODE_ENV=${v.nodeEnv ?? 'unset'}, the app's env files loaded): ${problems}, so this export could read a cache it did not start empty` };
+    }
+  }
+  return { ok: true, loads: lines.length };
 }
 
 /**
  * One `expo export:embed`, as the Xcode bundle phase runs it for a Hermes Release build (react-native-xcode.sh passes
  * --minify false when Hermes compiles the bundle), into `out`, on a Metro cache this export proves it started empty
- * (BL-2393; the header says why `--reset-cache` cannot be trusted): TMPDIR, TMP and TEMP are a new empty folder; the
- * app's Metro config must resolve exactly one cache store (CACHE_PROBE); the folder must still be empty when the
- * export starts; and Metro must have written its cache entries to <folder>/metro-cache. Any of the three failing is
- * a failed export. Returns { status: 'ok', text, cacheEntries } or { status: 'failed', exit, output, reason }.
+ * (BL-2393; the header says why `--reset-cache` cannot be trusted and what (a), (b) and (c) are): TMPDIR, TMP and
+ * TEMP are a new empty folder; EXPO_OVERRIDE_METRO_CONFIG is a one-line config in a second new folder that runs
+ * CACHE_GUARD on the config the export would otherwise load (the caller's EXPO_OVERRIDE_METRO_CONFIG, or the app's),
+ * which checks (a) and (b) inside the export and writes its verdict there; after the export, the verdict must pass
+ * and (c) must hold. Any of them failing is a failed export. Never passes __EXPO_EAGER_BUNDLE_OPTIONS on, whoever calls
+ * it. Returns { status: 'ok', text, cacheEntries } or { status: 'failed', exit, output, reason }.
  */
 export function exportEmbed(root, env, out, run = spawnSync) {
   mkdirSync(out, { recursive: true });
   const fresh = mkdtempSync(join(tmpdir(), 'bl2272-metro-'));
+  const guard = mkdtempSync(join(tmpdir(), 'bl2393-guard-'));
   const cwd = join(root, 'apps/mobile');
-  const runEnv = { ...env, TMPDIR: fresh, TMP: fresh, TEMP: fresh };
+  const cacheRoot = join(fresh, 'metro-cache');
+  const verdict = join(guard, 'verdict.jsonl');
+  const token = randomBytes(8).toString('hex');
+  // The CLI reads EXPO_OVERRIDE_METRO_CONFIG trimmed, and resolves a relative path from the export's cwd; so does the
+  // guard, which runs there.
+  const inner = (env.EXPO_OVERRIDE_METRO_CONFIG ?? '').trim() || undefined;
+  const config = join(guard, 'metro.config.cjs');
+  writeFileSync(config, `module.exports = require(${JSON.stringify(CACHE_GUARD)}).guardedConfig(${JSON.stringify({ projectRoot: cwd, inner, cacheRoot, verdict, token })});\n`);
+  const { __EXPO_EAGER_BUNDLE_OPTIONS: _eager, ...kept } = env;
+  const runEnv = { ...kept, TMPDIR: fresh, TMP: fresh, TEMP: fresh, EXPO_OVERRIDE_METRO_CONFIG: config };
   const cacheFailure = (reason, output = '', exit = null) => ({ status: 'failed', exit, output, reason: `could not prove a fresh Metro cache: ${reason}` });
   try {
-    const probe = run(process.execPath, ['-e', CACHE_PROBE], { cwd, env: runEnv, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
-    let stores = null;
-    try {
-      stores = JSON.parse((probe.stdout ?? '').trim().split('\n').at(-1)).stores;
-    } catch {
-      stores = null;
-    }
-    if (probe.status !== 0 || !Array.isArray(stores)) return cacheFailure("the app's Metro config did not load, so its cache stores are unknown", `${probe.stdout ?? ''}\n${probe.stderr ?? ''}`, probe.status);
-    if (stores.length !== 1) return cacheFailure(`the app's Metro config has ${stores.length} cache stores (${stores.join(', ') || 'none'}), not Expo's one store in TMPDIR, so this export could read a cache it did not start empty`);
-    if (readdirSync(fresh).length) return cacheFailure(`its new TMPDIR (${fresh}) was not empty when the export started`);
     const bundle = join(out, 'main.jsbundle');
     const r = run(
       'npx',
@@ -454,12 +471,18 @@ export function exportEmbed(root, env, out, run = spawnSync) {
       { cwd, env: runEnv, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
     );
     const output = `${r.stdout ?? ''}\n${r.stderr ?? ''}`;
+    // The verdict first: an export the guard aborted fails with the guard's reason, not only its exit code.
+    const v = readVerdict(verdict, token);
+    if (!v.ok) return cacheFailure(v.reason, output, r.status);
     if (r.status !== 0 || !existsSync(bundle)) return { status: 'failed', exit: r.status, output };
-    const cacheEntries = fileCount(join(fresh, 'metro-cache'));
-    if (!cacheEntries) return cacheFailure(`Metro wrote no cache entry under this export's new TMPDIR (${join(fresh, 'metro-cache')}), so its cache store is somewhere else and may hold an earlier build's EXPO_PUBLIC_* values`, output, r.status);
+    const t = tree(fresh);
+    if (t.links.length) return cacheFailure(`${t.links[0]} in this export's new TMPDIR is a symlink, so its cache entries may be somewhere else`, output, r.status);
+    const cacheEntries = tree(cacheRoot).files;
+    if (!cacheEntries) return cacheFailure(`Metro wrote no cache entry under this export's new TMPDIR (${cacheRoot}), so its cache store is somewhere else and may hold an earlier build's EXPO_PUBLIC_* values`, output, r.status);
     return { status: 'ok', text: readFileSync(bundle, 'utf8'), cacheEntries };
   } finally {
     rmSync(fresh, { recursive: true, force: true });
+    rmSync(guard, { recursive: true, force: true });
   }
 }
 
