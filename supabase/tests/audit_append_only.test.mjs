@@ -49,7 +49,7 @@ for (const t of ['audit_events', 'policy_acceptances', 'ops.audit_log']) {
 check('subscription_consents still refuses it too (the pattern followed)', (await tryIt('truncate subscription_consents')) === 'SCIMM');
 
 // ── The documented paths still work ──────────────────────────────────────
-const req = (await one(A, `select * from public.request_account_deletion('ios', false)`)).request_id;
+const req = (await one(A, `select * from public.request_account_deletion('ios', false)`, [], { fresh: true })).request_id;
 await sys(`select public.purge_due(now() + interval '31 days')`);
 await sys(`select public.prepare_account_purge($1)`, [req]);
 await sys(`delete from auth.users where id = $1`, [A]);

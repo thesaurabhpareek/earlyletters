@@ -235,7 +235,7 @@ check('[TDD 02 C10] a new letter into a deleted book is refused with SCDEL', (aw
 check('editing a letter in a deleted book is refused', (await codeOf(() => as(S, `update entries set final_text='x' where id=$1`, [sLetter]))) === 'SCDEL');
 check('deleting a letter in a deleted book still works', (await codeOf(() => as(S, `update entries set deleted_at=now() where id=$1`, [sLetter]))) === 'ok');
 check('request_book_deletion refuses a client claiming source support', (await codeOf(() => as(A, `select public.request_book_deletion($1, 'support')`, [CHILD]))) === '22023');
-check('[TDD 05 X-11] request_account_deletion refuses source support', (await codeOf(() => as(C, `select * from public.request_account_deletion('support')`))) === '22023');
+check('[TDD 05 X-11] request_account_deletion refuses source support', (await codeOf(() => as(C, `select * from public.request_account_deletion('support')`, [], { fresh: true }))) === '22023');
 
 // ── Policy notice window (TDD 05 X-01) ───────────────────────────────────
 await sys(`insert into policy_versions (document, version, change_class, requires_reconsent, published_at, new_users_from, effective_at, content_sha256, url, summary)

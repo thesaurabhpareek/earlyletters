@@ -22,7 +22,7 @@ const actsOf = async (uid) => (await sys(`select count(*)::int n from policy_acc
 const aActs = await actsOf(A);
 
 // ── Before completion: the lookup follows profile_id ──────────────────────
-const req = (await one(A, `select * from public.request_account_deletion('ios', false)`)).request_id;
+const req = (await one(A, `select * from public.request_account_deletion('ios', false)`, [], { fresh: true })).request_id;
 const early = await lookup(req);
 check('given a scheduled request, the lookup returns the person\'s consent rows by account, not yet pseudonymised',
   early.pseudonymised === false && early.policy_acceptances.length === aActs && early.subscription_consents.length === 1);

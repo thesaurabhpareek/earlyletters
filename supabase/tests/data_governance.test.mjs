@@ -174,14 +174,14 @@ check('leaving is audited', (await sys(`select count(*)::int n from audit_events
 
 // ── TC-07, TC-11 Creator account deletion keeps the shared book ───────────
 await as(B, `update entries set final_text='She walked to me.' where id='${bBook}'`);
-const req = await one(A, `select * from public.request_account_deletion('ios', false)`);
+const req = await one(A, `select * from public.request_account_deletion('ios', false)`, [], { fresh: true });
 check('account deletion is scheduled 30 days out', (await sys(`select scheduled_for > now() + interval '29 days' as ok from deletion_requests where id='${req.request_id}'`)).rows[0].ok);
-check('request is idempotent', (await one(A, `select request_id from public.request_account_deletion('ios', false)`)).request_id === req.request_id);
+check('request is idempotent', (await one(A, `select request_id from public.request_account_deletion('ios', false)`, [], { fresh: true })).request_id === req.request_id);
 check('own letters leave the co-parent view during grace', (await as(B, `select 1 from book_entries where id='${aBook}'`)).rows.length === 0);
 check('the shared book is not scheduled for deletion', (await sys(`select deleted_at is null as live from children where id='${CHILD}'`)).rows[0].live);
 check('cancel restores', (await one(A, `select public.cancel_account_deletion() as ok`)).ok === true
   && (await as(B, `select 1 from book_entries where id='${aBook}'`)).rows.length === 1);
-await as(A, `select * from public.request_account_deletion('ios', true)`);
+await as(A, `select * from public.request_account_deletion('ios', true)`, [], { fresh: true });
 const r2 = (await sys(`select id from deletion_requests where kind='account' and status='scheduled' and profile_id='${A}'`)).rows[0].id;
 await sys(`select public.purge_due(now() + interval '31 days')`);
 check('due request moves to executing', (await sys(`select status from deletion_requests where id='${r2}'`)).rows[0].status === 'executing');
@@ -203,7 +203,7 @@ const pa = (await sys(`select profile_id, subject_hash is not null as hashed, ps
 check('policy acceptances are pseudonymised, not deleted', pa.profile_id === null && pa.hashed && pa.dated);
 
 // ── Another member's account deletion (contributor) ───────────────────────
-const nReq = (await one(N, `select * from public.request_account_deletion('ios', false)`)).request_id;
+const nReq = (await one(N, `select * from public.request_account_deletion('ios', false)`, [], { fresh: true })).request_id;
 await sys(`select public.purge_due(now() + interval '31 days')`);
 await sys(`select public.prepare_account_purge('${nReq}')`);
 await sys(`delete from auth.users where id='${N}'`);

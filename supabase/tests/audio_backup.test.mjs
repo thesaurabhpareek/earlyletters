@@ -323,7 +323,7 @@ await sys(`update storage_purge_queue set done_at = now() where bucket_id = 'ent
 check('after "Delete the backup" and turning it on again, the same recordings back up again', (await begin(A, L4, { bytes: 500 })).created === true);
 
 // ── An account being deleted stops uploads ────────────────────────────────
-await as(B, `select * from public.request_account_deletion('ios')`);
+await as(B, `select * from public.request_account_deletion('ios')`, [], { fresh: true });
 const delCode = await (async () => { try { await begin(B, BL); } catch (e) { return `${e.code} ${e.detail}`; } })();
 check('[F17 8.4] once account deletion is requested, uploads stop (SCDEL deletion_pending)', delCode === 'SCDEL deletion_pending');
 check('once account deletion is requested, no new device registers', await codeOf(() => reg(B, uuid7(), hex('b1', 32))) === 'SCDEL');

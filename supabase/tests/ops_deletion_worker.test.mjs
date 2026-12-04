@@ -95,7 +95,7 @@ check('ops schema health: no table without RLS, nothing visible to clients, noth
 check('the ops-ledger bucket exists and is private', (await sys(`select public from storage.buckets where id='ops-ledger'`)).rows[0]?.public === false);
 
 // ── Deletion work list and receipts ───────────────────────────────────────
-const reqS = (await as(S, `select request_id from public.request_account_deletion('ios', true)`)).rows[0].request_id;
+const reqS = (await as(S, `select request_id from public.request_account_deletion('ios', true)`, [], { fresh: true })).rows[0].request_id;
 let work = await j(`select public.ops_deletion_work(10) v`);
 check('a new account request asks for its "request received" email', work.request_emails.some((w) => w.id === reqS && w.profile_id === S));
 check('a sole-parent book with a family member queues a "save a copy" notice', work.notices.some((n) => n.request_id === reqS && n.kind === 'account'));
@@ -107,7 +107,7 @@ check('receipt parts must be objects', (await codeOf(() => sys(`select public.op
 check('the receipt column still caps size at 2 KB', (await codeOf(() => sys(`select public.ops_merge_deletion_receipt($1, jsonb_build_object('x', repeat('a', 3000)))`, [reqS]))) === '23514');
 check('the requester can read their own receipt flags', (await as(S, `select receipt from deletion_requests where id=$1`, [reqS])).rows[0].receipt.request_email === 'sent');
 
-const reqA = (await as(A, `select request_id from public.request_account_deletion('ios')`)).rows[0].request_id;
+const reqA = (await as(A, `select request_id from public.request_account_deletion('ios')`, [], { fresh: true })).rows[0].request_id;
 await as(A, `select public.cancel_account_deletion()`);
 work = await j(`select public.ops_deletion_work(10) v`);
 check('a cancelled request asks for its cancellation email', work.cancel_emails.some((w) => w.id === reqA && w.cancelled_at));

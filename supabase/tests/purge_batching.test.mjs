@@ -49,7 +49,7 @@ await sys(`select public.enqueue_storage_purge('entry-photos', $1, false, 'orpha
 check('[TDD 02 C9] enqueueing a path whose row is done re-arms it', (await sys(`select done_at is null d, attempts from storage_purge_queue where id=$1`, [q])).rows[0].d);
 
 // Deletion steps backoff.
-const req = (await one(B, `select request_id from public.request_account_deletion('ios')`)).request_id;
+const req = (await one(B, `select request_id from public.request_account_deletion('ios')`, [], { fresh: true })).request_id;
 await sys(`select public.record_deletion_step($1, 'email_provider', 'pending', '429')`, [req]);
 const st = (await sys(`select status, attempts, last_error_code e, next_attempt_at > now() + interval '50 seconds' later from deletion_request_steps where request_id=$1 and step='email_provider'`, [req])).rows[0];
 check('[TDD 02 C11] a retryable step failure waits before the next attempt', st.status === 'pending' && st.attempts === 1 && st.e === '429' && st.later);

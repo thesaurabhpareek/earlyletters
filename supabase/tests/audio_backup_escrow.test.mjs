@@ -272,7 +272,7 @@ const B_NEW = uuid7();
 await reg(B, B_NEW, hex('c2', 32));
 await as(B, `select public.backup_store_key($1, 1, 1, $2::jsonb)`, [CHILD, boxOf('ca')]);
 const b1 = await open(B, B_NEW, [approvalFor(B_DEV, hex('31', 32))]);
-await as(B, `select * from public.request_account_deletion('ios')`);
+await as(B, `select * from public.request_account_deletion('ios')`, [], { fresh: true });
 check('[F17 8.4] an account deletion request cancels every open restore request at once (cancel_source deletion)',
   (await sys(`select state, cancel_source s from restore_requests where id = $1`, [b1.request_id])).rows[0].s === 'deletion');
 check('while the deletion is pending, no restore can open', await errOf(() => open(B, B_NEW, [approvalFor(B_DEV, hex('32', 32))])) === 'SCDEL deletion_pending');

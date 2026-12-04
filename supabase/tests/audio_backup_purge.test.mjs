@@ -161,7 +161,7 @@ await db.exec('reset role');
 await sys(`insert into escrow_unwraps (profile_id, device_id, child_id, key_version, escrow_key_version, reason, outcome, restore_request_id)
   values ($1, $2, $3, 1, 1, 'restore', 'opened', $4)`, [A, DEV_NEW, SHARED, req.request_id]);
 
-const dreq = (await as(A, `select request_id from public.request_account_deletion('ios')`)).rows[0].request_id;
+const dreq = (await as(A, `select request_id from public.request_account_deletion('ios')`, [], { fresh: true })).rows[0].request_id;
 check('[F17 8.4] at request: the open restore request is cancelled (cancel_source deletion)',
   (await sys(`select state, cancel_source s from restore_requests where id = $1`, [req.request_id])).rows[0].s === 'deletion');
 check('[F17 8.4] during the grace period, the backup is kept so a cancel restores everything', await blobs('author_id = $1', [A]) >= 1);
