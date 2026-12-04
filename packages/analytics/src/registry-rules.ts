@@ -242,15 +242,17 @@ function stripComments(text: string): string {
  * Reads every `track` in a file, comments removed, by hand rather than by one pattern, so a long run of spaces or tabs
  * costs linear time. The first argument is read from a bare `track(`, a member call `<expr>.track(`, `<expr>?.track(`,
  * `<expr>!.track(` and a bracket call `<expr>['track'](`, whatever the receiver (`analytics`, `a`, `this.analytics`,
- * `get().track(`), each also as `track!(`, an optional call `track?.(` and with type arguments `track<'x'>(`. A type
+ * `get().track(`), each also as `track!(`, an optional call `track?.(`, a spread `...track(` and with type arguments
+ * `track<'x'>(`. A type
  * parameter list (`<E extends ...>`) and `function track` are declarations, not calls. `track.bind(`, `track.call(`,
- * `track.apply(`, `import { track as x }` and `const { track: x } =` hand the callable on; they are returned as escapes.
+ * `track.apply(` (each also after `?.`), `import { track as x }` and `const { track: x } =` hand the callable on; they are returned as escapes.
  * The one way out is a receiver named in `otherReceivers` (an object whose own `track` method is not analytics, such as
  * `finalizing` in recorder.ts), so nothing is skipped by default.
  *
  * What it still cannot see: a plain alias (`const t = a.track`), a destructured parameter (`({ track: t }) =>`), a
- * comment opener inside a string, a type argument list over 200 characters, a name argument holding a comma or a closing
- * parenthesis before the name ends, and a name built outside the call. A method signature with type parameters but no
+ * call through a comma or a cast (`(0, a.track)(`, `(a.track as F)(`), a comment opener inside a string or a regex
+ * literal, a call whose type arguments hold `extends` (a conditional type), a type argument list over 200 characters,
+ * a name argument holding a comma or a closing parenthesis before the name ends, and a name built outside the call. A method signature with type parameters but no
  * `extends` (`track<T>(name: T)`) reads as a call. It is the standard's backstop; the typed `track` and the runtime
  * checks V11 to V13 stand in front of it.
  */
@@ -283,10 +285,11 @@ export function scanTrackCalls(text: string, otherReceivers: readonly string[] =
     else {
       const dot = back(at - 1);
       if (code[dot] === '.') {
-        if (code[dot - 1] === '.') continue; // a spread, `...track`
-        member = true;
-        receiver = memberReceiver(code[dot - 1] === '?' ? dot - 2 : dot - 1);
-        if (receiver === undefined) continue;
+        if (code[dot - 1] !== '.') {
+          member = true;
+          receiver = memberReceiver(code[dot - 1] === '?' ? dot - 2 : dot - 1);
+          if (receiver === undefined) continue;
+        } // else a spread, `...track(`: read as a bare call
       } else if (wordBefore(dot) === 'function') continue;
     }
     if (receiver && otherReceivers.includes(receiver)) continue;
@@ -301,12 +304,18 @@ export function scanTrackCalls(text: string, otherReceivers: readonly string[] =
       continue;
     }
     if (code[p] === '!' && code[p + 1] !== '=') p = fwd(p + 1);
-    if (code[p] === '.') {
-      const verb = /^(bind|call|apply)\b/.exec(code.slice(fwd(p + 1), fwd(p + 1) + 6));
-      if (verb && code[fwd(fwd(p + 1) + verb[1]!.length)] === '(') {
-        escapes.push({ check: verb[1] === 'bind' ? 'V3.bind' : 'V3.indirect_call', form: `track.${verb[1]}(` });
+    const dotLen = code[p] === '.' ? 1 : code[p] === '?' && code[p + 1] === '.' ? 2 : 0;
+    if (dotLen) {
+      // `track.bind(`, `track?.call(`, `track.apply?.(`; any other member of `track` is not a call of it
+      const v = fwd(p + dotLen);
+      const verb = /^(bind|call|apply)\b/.exec(code.slice(v, v + 6));
+      if (verb) {
+        let c = fwd(v + verb[1]!.length);
+        if (code[c] === '?' && code[c + 1] === '.') c = fwd(c + 2);
+        if (code[c] === '(') escapes.push({ check: verb[1] === 'bind' ? 'V3.bind' : 'V3.indirect_call', form: `track.${verb[1]}(` });
+        continue;
       }
-      continue;
+      if (dotLen === 1) continue;
     }
     if (code[p] === '?' && code[p + 1] === '.') p = fwd(p + 2);
     if (code[p] === '<') {
@@ -391,8 +400,9 @@ export function ruleV3(input: RegistryInput): RuleFailure[] {
     if (lit) {
       const name = lit[2]!;
       if (!known.has(name)) return ['V3.call_site', `"${name}" is not a registered or held event`];
-      const side = own(input.registry, name) ? sideOf(input.registry[name]!) : 'phone';
-      return side === 'phone' ? null : ['V3.side', `"${name}" is a ${side} row: never sent from the app`];
+      const r = own(input.registry, name) ? input.registry[name]! : undefined;
+      const side = r ? sideOf(r) : 'phone';
+      return side === 'phone' || r?.status === 'deprecated' ? null : ['V3.side', `"${name}" is a ${side} row: never sent from the app`];
     }
     if (arg.includes('`')) return ['V3.call_site', 'a template string builds the name'];
     if (arg.includes('+')) return ['V3.call_site', 'a concatenation builds the name'];

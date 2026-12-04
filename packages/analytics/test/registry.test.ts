@@ -317,6 +317,10 @@ describe('V3: a name reaches track( only as a constant or a literal of a known e
       ['const send = track.bind(null);', 'V3.bind'],
       ["track.call(a, 'capture:letter_save', {});", 'V3.indirect_call'],
       ["a.track.apply(a, ['capture:letter_save', {}]);", 'V3.indirect_call'],
+      ['const send = a.track?.bind(a);', 'V3.bind'],
+      ["a?.track?.call(a, 'capture:letter_save', {});", 'V3.indirect_call'],
+      ["track?.apply?.(a, ['capture:letter_save', {}]);", 'V3.indirect_call'],
+      ['const all = [...track(`capture:${kind}_save`, {})];', 'V3.call_site'],
       ["import { flush, track as send } from '@scribe/analytics';", 'V3.alias'],
       ['const { track: send } = analytics;', 'V3.alias'],
       ['let { flush, track: send } = getAnalytics();', 'V3.alias'],
@@ -360,6 +364,11 @@ describe('V3: a name reaches track( only as a constant or a literal of a known e
     };
     expect(planted('V3', deprecated)).toEqual([]);
     expect(RULES.V10(deprecated).filter((f) => f.subject === 'apps/mobile/src/asha.tsx').map((f) => f.check)).toEqual(['V10.deprecated_emitted']);
+    const deprecatedServer = withRow('capture.letter.counted', row({ side: 'server', consent_gate: 'none_server_aggregate', status: 'deprecated' }), {
+      sources: { 'apps/mobile/src/asha.tsx': "track('capture.letter.counted', {});" },
+    });
+    expect(planted('V3', deprecatedServer)).toEqual([]);
+    expect(RULES.V10(deprecatedServer).filter((f) => f.subject === 'apps/mobile/src/asha.tsx').map((f) => f.check)).toEqual(['V10.deprecated_emitted']);
   });
 
   it('fails on a pattern key with no registry row (its generated names would not be in the registry)', () => {
