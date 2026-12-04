@@ -169,15 +169,17 @@ function orphanRecordings(): SnapshotOrphan[] {
   } catch {
     return [];
   }
-  const byName = new Map<string, string>();
+  // listRecordingFiles gives the whole listing or throws (capture/recordings.ts), so a listing is never half read.
+  let files: { uri: string }[];
   try {
-    for (const f of listRecordingFiles()) byName.set(fileNameOf(f.uri), f.uri);
+    files = listRecordingFiles();
   } catch {
-    byName.clear(); // half a listing could name the wrong folder's file: none
+    files = [];
   }
+  const byName = new Map<string, string>();
+  for (const f of files) byName.set(fileNameOf(f.uri), f.uri);
   return rows.map((o) => {
-    const at = byName.get(o.fileName);
-    const uri = at !== undefined && fileNameOf(at) === o.fileName ? at : null;
+    const uri = byName.get(o.fileName) ?? null; // keyed by fileNameOf, so a uri is only ever the one whose last segment is this name
     return { fileName: o.fileName, bytes: o.bytes, foundAt: o.foundAt, uri, onPhone: uri !== null };
   });
 }
@@ -257,19 +259,28 @@ function supabaseReader(): ServerRecordsReader | null {
  * Adds the server's consent record and the person's profile to a snapshot (never throws; Stop ends the read at once;
  * see server-records.logic.ts). When the server cannot be read, the phone's copy of the last full consent read (BL-528,
  * consent-copy.logic.ts), which is neither read nor written while this phone holds a note that a deletion request is
- * open (copyStoreFor, which reads the note again at each read and write). On the phone that made the request, the
- * request also deleted it.
+ * open, or once the account that started the export has signed out (copyStoreFor, which reads the note and the
+ * session again at each read and write). On the phone that made the request, the request also deleted it.
  */
 export async function withServerRecords(snapshot: ExportSnapshot, signal?: { aborted: boolean }): Promise<ExportSnapshot> {
   const authUserId = currentAuthUserId();
+  let ownerId: string | null;
+  try {
+    ownerId = currentUserId();
+  } catch {
+    // An owner that cannot be read may be another account's (FU-13g): nothing is read from the server or the copy, and
+    // the export goes on without the record rather than failing.
+    const status = authUserId ? 'unavailable' : 'not_signed_in';
+    return { ...snapshot, consentHistory: noConsentHistory(status), profile: noProfile(status) };
+  }
   const server = await readServerRecordsWithCopy({
     authUserId,
-    ownerId: currentUserId(),
+    ownerId,
     reader: supabaseReader(),
     timeoutMs: ENDPOINT_CLASSES.read_rpc.timeoutMs,
     now: () => new Date(),
     cancelled: () => signal?.aborted === true,
-  }, copyStoreFor(() => readOpenRequest({ get: getSetting }), authUserId, Date.now, deviceConsentCopy));
+  }, copyStoreFor(() => readOpenRequest({ get: getSetting }), authUserId, Date.now, deviceConsentCopy, currentAuthUserId));
   return { ...snapshot, consentHistory: server.consent, profile: server.profile };
 }
 
