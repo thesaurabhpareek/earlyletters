@@ -249,6 +249,93 @@ function readTracked(file: string): Buffer | null {
   return statSync(path).size > MAX_BYTES ? null : readFileSync(path);
 }
 
+/**
+ * [FR-AIS-35] The engine's golden and regression corpora (docs/qa/ENGINE_REGRESSION.md): the golden cases and their
+ * recorded outputs, and the hand-written regression corpus with its snapshots and per-language files. They are the
+ * engine's own record of what it was given, so they hold the fictional family only. The whole-repository scan below
+ * already reads them; this is the corpus check on its own, so a corpus folder that moves or empties fails here.
+ */
+export const CORPUS_DIRS = ['packages/core/test/golden/', 'packages/core/test/regression/'] as const;
+export const CORPUS_FILES = ['packages/core/test/golden.test.ts'] as const;
+export const isCorpusFile = (f: string): boolean => CORPUS_DIRS.some((d) => f.startsWith(d)) || (CORPUS_FILES as readonly string[]).includes(f);
+
+/**
+ * Findings in the corpus files of `files`, as "<hashed path>: <kind>". No allowance applies (D-118 covers only the
+ * website copy). Throws when the list holds no corpus file or a corpus file cannot be read in full.
+ */
+export function corpusScan(files: string[], read: (file: string) => Buffer | null, names = NAME_HASHES, dates = DATE_HASHES): string[] {
+  const corpus = files.filter(isCorpusFile);
+  if (!corpus.length) throw new Error('No golden or regression corpus file in the list: the corpus check would prove nothing.');
+  const bad: string[] = [];
+  for (const f of corpus) {
+    const bytes = read(f);
+    if (!bytes) throw new Error(`A corpus file is over ${MAX_BYTES} bytes and was not read: ${shown(f)}.`);
+    const hits = [...findings(f, names, dates).map((kind) => `${kind} in the path`), ...contentFindings(f, bytes, names, dates)];
+    if (hits.length) bad.push(`${shown(f)}: ${hits.join(', ')}`);
+  }
+  return bad;
+}
+
+describe('[FR-AIS-35] the golden and regression corpora are fictional', () => {
+  // Invented for these tests and hashed the way a real name is; not anyone's name or birthday.
+  const PLANT = new Set([sha('Plantedname'.toLowerCase().normalize('NFC'))]);
+  const PLANT_DATE = new Set([sha('1999-09-09')]);
+  const tree = (files: Record<string, string>) => (f: string) => {
+    if (!(f in files)) throw new Error(`ENOENT: ${f}`);
+    return Buffer.from(files[f]);
+  };
+
+  it('[FR-AIS-35] the corpus check reads every golden and regression file and finds no string on the real-family hash list', () => {
+    const tracked = trackedFiles();
+    const corpus = tracked.filter(isCorpusFile);
+    for (const f of ['packages/core/test/golden/cases.ts', 'packages/core/test/regression/engine-corpus.ts', 'packages/core/test/regression/snapshots/engine-v8.json']) {
+      expect(corpus, f).toContain(f);
+    }
+    expect(corpus.length).toBeGreaterThanOrEqual(15);
+    // Fictional and hand-typed: the corpus is written about the Asha family.
+    for (const f of ['packages/core/test/golden/cases.ts', 'packages/core/test/regression/engine-corpus.ts']) {
+      expect(readFileSync(join(ROOT, f), 'utf8'), f).toMatch(/\bAsha\b/);
+    }
+    expect(corpusScan(tracked, readTracked), 'Replace with the fictional family "Asha" (CLAUDE.md); paths are hashed, see the header to find them').toEqual([]);
+  });
+
+  it('[FR-AIS-35] a planted real-family string in a golden or regression file fails the corpus check, by hashed path only', () => {
+    const files: Record<string, string> = {
+      'packages/core/test/golden/cases.ts': "export const CASES = [{ raw: 'Asha laughed at the rain.' }];\n",
+      'packages/core/test/golden/engine-v9.json': '{"items":{"a":{"text":"Plantedname laughed at the rain."}}}\n',
+      'packages/core/test/regression/engine-corpus.ts': "export const ITEMS = [{ raw: 'Asha was born on 1999-09-09.' }];\n",
+      'packages/core/test/regression/plantedname.test.ts': "it('x', () => {});\n",
+      'packages/core/test/golden.test.ts': '// Asha only\n',
+      // Outside the corpus: the whole-repository scan's business, not this check's.
+      'packages/core/test/verify.test.ts': 'Plantedname\n',
+    };
+    const out = corpusScan(Object.keys(files), tree(files), PLANT, PLANT_DATE);
+    expect(out).toEqual([
+      `${shown('packages/core/test/golden/engine-v9.json')}: real family name`,
+      `${shown('packages/core/test/regression/engine-corpus.ts')}: real birth date`,
+      `${shown('packages/core/test/regression/plantedname.test.ts')}: real family name in the path`,
+    ]);
+    expect(out.join('\n')).not.toMatch(/planted|1999/i);
+    // The same corpus with the fictional family only passes.
+    const clean: Record<string, string> = { ...files, 'packages/core/test/golden/engine-v9.json': '{}\n', 'packages/core/test/regression/engine-corpus.ts': '[]\n' };
+    delete clean['packages/core/test/regression/plantedname.test.ts'];
+    expect(corpusScan(Object.keys(clean), tree(clean), PLANT, PLANT_DATE)).toEqual([]);
+  });
+
+  it('[FR-AIS-35] the corpus check fails closed: no corpus file in the list, or one it cannot read', () => {
+    expect(() => corpusScan(['CLAUDE.md'], tree({ 'CLAUDE.md': '#\n' }), PLANT)).toThrow(/No golden or regression corpus file/);
+    expect(() => corpusScan(['packages/core/test/golden/cases.ts'], tree({}), PLANT)).toThrow(/ENOENT/);
+    expect(() => corpusScan(['packages/core/test/golden/cases.ts'], () => null, PLANT)).toThrow(/was not read/);
+  });
+
+  it('[FR-AIS-35] ENGINE_REGRESSION.md states the corpus is text only, what it cannot prove, and that expectations are hand-written', () => {
+    const doc = readFileSync(join(ROOT, 'docs', 'qa', 'ENGINE_REGRESSION.md'), 'utf8');
+    expect(doc).toMatch(/^## What the corpus cannot prove$/m);
+    expect(doc).toMatch(/It is text only\./);
+    expect(doc).toMatch(/hand-written expectation on each corpus item is not copied from engine output/);
+  });
+});
+
 describe('no real family details in tracked files', () => {
   it('the guard recognises the fictional family as safe', () => {
     expect(findings('Asha (Ashu) was born 2025-04-12, on 12 April 2025.')).toEqual([]);
