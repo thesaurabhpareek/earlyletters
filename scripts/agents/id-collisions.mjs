@@ -9,14 +9,15 @@
 //
 //   node scripts/agents/id-collisions.mjs                 -> live: develop plus open PRs (GitHub REST)
 //   node scripts/agents/id-collisions.mjs --pr N          -> author pre-push check: exit 1 if PR N is in a collision, 2 if none
-//                                                            but some of its files, its file list or the open PR list went
+//                                                            but any open PR's file, file list or the open PR list went
 //                                                            unchecked (default output unchanged)
 //   node scripts/agents/id-collisions.mjs --json          -> the same, as JSON
 //   node scripts/agents/id-collisions.mjs --ref <ref>     -> compare against <ref> instead of origin/develop
 //   node scripts/agents/id-collisions.mjs --all-bases     -> also PRs into main or other branches (noisy)
 //   node scripts/agents/id-collisions.mjs --fixture <f>   -> offline, from a JSON file (see id-collisions.fixture.json)
-// Exit code: 0 no collisions, 1 collisions found, 2 usage or fetch error (with --pr N, also: a file of PR N, its file
-// list or the open PR list went unchecked: a list may be cut at GitHub's cap or by the run's byte budget).
+// Exit code: 0 no collisions, 1 collisions found, 2 usage or fetch error, or no collision found but a file of any
+// open PR, a file list or the open PR list went unchecked (a list may be cut at GitHub's cap or by the run's byte
+// budget), with or without --pr N.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -378,7 +379,12 @@ const uncheckedListLine = (l) =>
 export function report({ added, collisions, unchecked, uncheckedLists = [], unknown = [], whole = [] }) {
   const out = [];
   const label = { D: "decision", ADR: "ADR", APPLY: "APPLY.md File", BL: "backlog", CR: "CTO ruling", S1: "device row", ...Object.fromEntries(EXEC_KINDS.map((k) => [k, "exec ruling"])) };
-  if (!collisions.length) out.push("No id collisions between open PRs or with develop.");
+  if (!collisions.length)
+    out.push(
+      unchecked.length || uncheckedLists.length
+        ? "No id collisions in what was read, but some files or lists went unchecked (below), so one may be hidden there."
+        : "No id collisions between open PRs or with develop.",
+    );
   for (const c of collisions) {
     const who = c.prs.map((n) => `#${n}`).join(", ");
     const parts = [];
@@ -395,24 +401,31 @@ export function report({ added, collisions, unchecked, uncheckedLists = [], unkn
   return out.join("\n");
 }
 
-/** The unchecked lists that bear on PR N: its own file list, and the open PR list (a PR past it may share an id). */
-export const prLists = (n, uncheckedLists = []) => uncheckedLists.filter((l) => l.pr === n || l.pr === null);
+/**
+ * Every unchecked list bears on PR N: its own file list, the open PR list, and any other PR's file list, since an
+ * id in another PR's unread files may be the one PR N adds. One large PR could otherwise spend the shared byte
+ * budget so that the PRs listed after it go unread while --pr N still passes.
+ */
+export const prLists = (n, uncheckedLists = []) => uncheckedLists.slice();
 
 /**
- * The --pr N text when PR N is in no collision: "adds no id" only when every id file of the PR was read, its file
- * list was read whole and so was the open PR list; otherwise it names what went unchecked, since an id there is not
- * known.
+ * The --pr N text when PR N is in no collision: "adds no id" only when every id file of every open PR was read and
+ * every file list and the open PR list were read whole; otherwise it names what went unchecked, since an id there
+ * is not known.
  */
 export function prReport(n, unchecked, uncheckedLists = []) {
   const mine = unchecked.filter((u) => u.pr === n);
+  const others = unchecked.filter((u) => u.pr !== n);
   const lists = prLists(n, uncheckedLists);
-  if (!mine.length && !lists.length) return `PR #${n} adds no id that develop or another open PR already has.`;
+  if (!mine.length && !others.length && !lists.length) return `PR #${n} adds no id that develop or another open PR already has.`;
   const parts = [];
-  if (mine.length) parts.push(`${mine.length} file(s)`);
-  for (const l of lists) parts.push(l.pr === null ? "the open PR list" : "its file list");
+  if (mine.length) parts.push(`${mine.length} of its file(s)`);
+  if (others.length) parts.push(`${others.length} file(s) of other open PRs`);
+  for (const l of lists) parts.push(l.pr === null ? "the open PR list" : l.pr === n ? "its file list" : `the file list of #${l.pr}`);
   return [
-    `PR #${n}: ${parts.join(" and ")} went unchecked, so it is not known whether they add an id that develop or another open PR already has. The files that were read add none.`,
+    `PR #${n}: ${parts.join(" and ")} went unchecked, so it is not known whether PR #${n} adds an id that develop or another open PR already has. The files that were read show no collision.`,
     ...mine.map(uncheckedLine),
+    ...others.map(uncheckedLine),
     ...lists.map(uncheckedListLine),
   ].join("\n");
 }
@@ -698,16 +711,28 @@ async function main(argv) {
     if (!prs.some((p) => p.number === n)) throw new Error(`PR ${n} is not an open PR into develop (or stacked on one)`);
     const mine = result.collisions.filter((c) => c.prs.includes(n));
     const unread = result.unchecked.filter((u) => u.pr === n);
+    const othersUnread = result.unchecked.filter((u) => u.pr !== n);
     const lists = prLists(n, result.uncheckedLists);
-    // `uncheckedLists` is in the JSON only when a list bearing on PR N went unchecked, so the usual answer is unchanged.
-    if (json) console.log(jsonText({ pr: n, collisions: mine, unchecked: unread.map((u) => u.file), ...(lists.length ? { uncheckedLists: lists } : {}) }));
+    // `uncheckedLists` and `uncheckedOther` are in the JSON only when something went unchecked, so the usual answer
+    // is unchanged.
+    if (json)
+      console.log(
+        jsonText({
+          pr: n,
+          collisions: mine,
+          unchecked: unread.map((u) => u.file),
+          ...(othersUnread.length ? { uncheckedOther: othersUnread } : {}),
+          ...(lists.length ? { uncheckedLists: lists } : {}),
+        }),
+      );
     else console.log(mine.length ? report({ ...result, collisions: mine, added: [] }) : prReport(n, result.unchecked, result.uncheckedLists));
     // A file that went unchecked, or a file list or PR list that may be cut, may hold a colliding id, so the pre-push
     // check does not pass: exit 2, as for a failed fetch.
-    return mine.length ? 1 : unread.length || lists.length ? 2 : 0;
+    return mine.length ? 1 : result.unchecked.length || lists.length ? 2 : 0;
   }
   console.log(json ? jsonText(result) : report(result));
-  return result.collisions.length ? 1 : 0;
+  // With no collision found, an unread file or a cut list may still hide one: exit 2 rather than a clean pass.
+  return result.collisions.length ? 1 : result.unchecked.length || result.uncheckedLists.length ? 2 : 0;
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

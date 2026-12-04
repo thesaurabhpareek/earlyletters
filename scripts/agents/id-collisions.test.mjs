@@ -723,14 +723,18 @@ test("read whole: a second definition of an id the base already has is added, an
   assert.deepEqual([...definitionCounts("CR", RULINGS, ["### CR-16 to CR-18 x", "### CR-250 / CR-251 x", "### CR-250 again"])], [[16, 1], [17, 1], [18, 1], [250, 2], [251, 1]]);
 });
 
-test("--pr N names the files of PR N that went unchecked instead of saying it adds no id, and exits 2", () => {
+test("--pr N names the files that went unchecked, its own or another open PR's, instead of saying it adds no id, and exits 2", () => {
   assert.equal(prReport(3, []), "PR #3 adds no id that develop or another open PR already has.");
-  assert.equal(prReport(3, [{ pr: 4, file: BACKLOG }]), "PR #3 adds no id that develop or another open PR already has.");
+  // Another PR's unread file may hold the id PR 3 adds, so it is named too.
+  const other = prReport(3, [{ pr: 4, file: BACKLOG }]);
+  assert.doesNotMatch(other, /adds no id/);
+  assert.match(other, /^PR #3: 1 file\(s\) of other open PRs went unchecked/);
+  assert.match(other, /\nunchecked: #4 docs\/BACKLOG\.md/);
   const text = prReport(3, [{ pr: 3, file: BACKLOG }, { pr: 4, file: "docs/DECISIONS.md" }]);
   assert.doesNotMatch(text, /adds no id/);
-  assert.match(text, /^PR #3: 1 file\(s\) went unchecked/);
+  assert.match(text, /^PR #3: 1 of its file\(s\) and 1 file\(s\) of other open PRs went unchecked/);
   assert.match(text, /\nunchecked: #3 docs\/BACKLOG\.md \(GitHub sent no patch/);
-  assert.doesNotMatch(text, /DECISIONS/);
+  assert.match(text, /\nunchecked: #4 docs\/DECISIONS\.md/);
   const dir = mkdtempSync(join(tmpdir(), "idc-pr-"));
   try {
     const fx = join(dir, "fx.json");
@@ -755,13 +759,16 @@ test("--pr N names the files of PR N that went unchecked instead of saying it ad
     const json = cli("--pr", "3", "--json");
     assert.equal(json.code, 2);
     assert.deepEqual(JSON.parse(json.out), { pr: 3, collisions: [], unchecked: [BACKLOG] });
-    // Another PR's unchecked file does not stop PR 4, whose file was read whole.
+    // Another PR's unchecked file stops PR 4 too: PR 3's unread backlog may add the id PR 4 adds.
     const four = cli("--pr", "4");
-    assert.equal(four.code, 0);
-    assert.equal(four.out, "PR #4 adds no id that develop or another open PR already has.\n");
-    // The main report is unchanged: it lists the file and exits on collisions only.
+    assert.equal(four.code, 2);
+    assert.doesNotMatch(four.out, /adds no id/);
+    assert.match(four.out, /unchecked: #3 docs\/BACKLOG\.md/);
+    assert.deepEqual(JSON.parse(cli("--pr", "4", "--json").out), { pr: 4, collisions: [], unchecked: [], uncheckedOther: [{ pr: 3, file: BACKLOG }] });
+    // The main report lists the file and, with no collision found, exits 2 rather than passing clean.
     const all = cli();
-    assert.equal(all.code, 0);
+    assert.equal(all.code, 2);
+    assert.match(all.out, /^No id collisions in what was read, but some files or lists went unchecked/);
     assert.match(all.out, /unchecked: #3 docs\/BACKLOG\.md/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -974,9 +981,10 @@ test("id-collisions --pr: a file list cut at GitHub's cap counts as unchecked, f
   assert.deepEqual(r.unchecked, []);
   const seven = prReport(7, r.unchecked, r.uncheckedLists);
   assert.doesNotMatch(seven, /adds no id/);
-  assert.match(seven, /^PR #7: its file list went unchecked/);
+  assert.match(seven, /^PR #7: its file list and the file list of #8 went unchecked/);
   assert.match(seven, /\nunchecked: #7 file list \(it filled all 10 pages of 100 read, so GitHub may list more\)/);
-  assert.equal(prReport(9, r.unchecked, r.uncheckedLists), "PR #9 adds no id that develop or another open PR already has.");
+  assert.match(prReport(9, r.unchecked, r.uncheckedLists), /^PR #9: the file list of #7 and the file list of #8 went unchecked/);
+  assert.equal(prReport(9, [], []), "PR #9 adds no id that develop or another open PR already has.");
   assert.match(report(r), /unchecked: #8 file list \(the compare API lists at most 300 files and sent 300\)/);
   // The CLI, from a fixture carrying the same cuts: --pr N exits 2 for a cut PR, 0 for another; the main report lists it.
   const dir = mkdtempSync(join(tmpdir(), "idc-cut-"));
@@ -997,17 +1005,19 @@ test("id-collisions --pr: a file list cut at GitHub's cap counts as unchecked, f
     const json = cli("--pr", "7", "--json");
     assert.equal(json.code, 2);
     assert.deepEqual(JSON.parse(json.out), { pr: 7, collisions: [], unchecked: [], uncheckedLists: [{ pr: 7, reason: "it filled all 10 pages of 100 read, so GitHub may list more" }] });
+    // PR 7's cut file list bears on PR 9 too: an id past the cut may be the one PR 9 adds.
     const nine = cli("--pr", "9");
-    assert.equal(nine.code, 0);
-    assert.deepEqual(JSON.parse(cli("--pr", "9", "--json").out), { pr: 9, collisions: [], unchecked: [] });
+    assert.equal(nine.code, 2);
+    assert.match(nine.out, /^PR #9: the file list of #7 went unchecked/);
+    assert.deepEqual(JSON.parse(cli("--pr", "9", "--json").out), { pr: 9, collisions: [], unchecked: [], uncheckedLists: [{ pr: 7, reason: "it filled all 10 pages of 100 read, so GitHub may list more" }] });
     const all = cli();
-    assert.equal(all.code, 0);
+    assert.equal(all.code, 2);
     assert.match(all.out, /unchecked: #7 file list/);
     // A cut open PR list bears on every PR: a PR past it may share an id.
     write({ openCut: "the run's byte budget ran out before it was read" });
     const cutOpen = cli("--pr", "9");
     assert.equal(cutOpen.code, 2);
-    assert.match(cutOpen.out, /^PR #9: the open PR list went unchecked/);
+    assert.match(cutOpen.out, /^PR #9: the open PR list and the file list of #7 went unchecked/);
     assert.match(cutOpen.out, /unchecked: the open PR list \(the run's byte budget ran out before it was read\), so a PR past what was read is not checked/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -1128,4 +1138,36 @@ test("--json escapes zero-width and other default-ignorable characters, and stil
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("id-collisions --pr: a large decoy PR that spends the shared budget cannot hide a later PR's collision", () => {
+  const sha = (c) => c.repeat(40);
+  const gh = fakeGitHub({
+    prs: [
+      { number: 20, title: "attacker", head: { sha: sha("a"), ref: "a" }, base: { ref: "develop" } },
+      { number: 30, title: "decoy", head: { sha: sha("b"), ref: "b" }, base: { ref: "develop" } },
+      { number: 10, title: "victim", head: { sha: sha("c"), ref: "c" }, base: { ref: "develop" } },
+    ],
+    files: {
+      20: [addTo(BACKLOG, "#### BL-9001 x")],
+      30: Array.from({ length: 50 }, (_, i) => ({ filename: `big${i}.txt`, status: "modified", patch: "+" + "x".repeat(20000) })),
+      10: [addTo(BACKLOG, "#### BL-9001 y")],
+    },
+  });
+  // A budget that the decoy's file list spends before the victim's list is read.
+  const live = liveInputs({ repo: "o/r", fetchText: gh.fetch, limits: { files: 10, bytes: 200000 } });
+  const r = findCollisions({ develop: developIds({}, []), prs: live.prs, readWhole: live.readWhole, openCut: live.openCut });
+  assert.deepEqual(r.collisions, []);
+  assert.ok(r.uncheckedLists.some((l) => l.pr === 10), JSON.stringify(r.uncheckedLists));
+  // The attacker's own list was read whole, yet --pr 20 must not pass: the victim's unread list may hold BL-9001.
+  assert.ok(!r.uncheckedLists.some((l) => l.pr === 20));
+  const text = prReport(20, r.unchecked, r.uncheckedLists);
+  assert.doesNotMatch(text, /adds no id/);
+  assert.match(text, /the file list of #10/);
+  assert.match(report(r), /^No id collisions in what was read, but some files or lists went unchecked/);
+  // With room for every list, the collision is found.
+  const roomy = liveInputs({ repo: "o/r", fetchText: gh.fetch, limits: { files: 10, bytes: 1e9 } });
+  const all = findCollisions({ develop: developIds({}, []), prs: roomy.prs, readWhole: roomy.readWhole, openCut: roomy.openCut });
+  assert.equal(all.collisions.length, 1);
+  assert.deepEqual([...all.collisions[0].prs].sort((x, y) => x - y), [10, 20]);
 });
