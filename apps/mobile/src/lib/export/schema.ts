@@ -87,7 +87,27 @@ import { brand } from '@scribe/brand';
  * earlier v1 export still validates; the 1.5.0 schema has no `waitingFile`, so read each
  * export with the schema it carries.
  */
-export const EXPORT_SCHEMA_VERSION = '1.6.0';
+/**
+ * 1.7.0 (BL-933, ADR 0028 D2 and Amendment A5, NS-01-R14, NX-39-R32; DELETION_AND_EXPORT_SPEC 4.2 as fixed by
+ * BL-868): a letter's picture goes in the export. `photos/<entry id>/<media id>.jpg` is the copy the app keeps, the
+ * JPEG stripped of Exif, XMP, IPTC and location (re-encoded only when it had to be turned upright), byte for byte (never the original the parent picked; there is no
+ * option for originals). `entries[].photo` becomes an object for a letter whose picture is in this export (the file,
+ * its size and SHA-256, its pixel size when known, and the parent's own words and place for it, as typed), and stays
+ * null otherwise. Letters in Recently deleted carry no picture. Only allowed values widen, so every earlier v1 export
+ * still validates; the 1.6.0 schema allows only `photo: null`, so it rejects a 1.7.0 entries.json that holds a
+ * picture. Read each export with the schema it carries.
+ */
+/**
+ * 1.8.0 (BL-388, LEGAL-REQ-034; the screen promises "every letter and recording"): recordings found on this phone
+ * in no letter and no draft (the launch sweep's `orphan_audio` list, Settings > Where letters live) go in
+ * `not-in-the-book/<file name>`, byte for byte, and `data/not_in_the_book.json` lists each one: its file name, its
+ * path (null when the file is no longer on this phone), size, SHA-256 (null with no file) and when the phone found it.
+ * Present only when there is at least one, and only while this phone's book may be shown (device.ts, store
+ * `bookVisibleNow`): signed out, signed in as the account that owns this phone's letters, or on a phone no account
+ * owns. A new optional file, so every earlier v1 export still validates; the 1.7.0 schema has no `notInTheBookFile`,
+ * so read each export with the schema it carries.
+ */
+export const EXPORT_SCHEMA_VERSION = '1.8.0';
 
 /** "early-letters-export", from packages/brand (the name lives only there). */
 export const EXPORT_FORMAT = `${brand.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}-export`;
@@ -107,6 +127,22 @@ export interface ExportAudio {
   integrity: AudioIntegrity;
   /** The hash taken at capture, when there was one. */
   recorded_sha256: string | null;
+}
+
+/**
+ * A letter's picture (1.7.0, ADR 0028 D2): the stored copy, with no metadata, at `file`. `text` and `place`
+ * are the parent's own words for it, exactly as typed; null when they typed none. Nothing here is read from the picture.
+ */
+export interface ExportPhoto {
+  /** `photos/<entry id>/<media id>.jpg`. */
+  file: string;
+  bytes: number;
+  sha256: string;
+  /** Pixel size, when the phone knows it. */
+  width: number | null;
+  height: number | null;
+  text: string | null;
+  place: string | null;
 }
 
 export interface ExportMachineEdit {
@@ -137,7 +173,8 @@ export interface ExportEntry {
   in_book: boolean;
   /** Plain-text copy of this letter inside the export. */
   text_file: string;
-  photo: null;
+  /** Since 1.7.0 an object when this letter's picture is in the export; null otherwise. */
+  photo: ExportPhoto | null;
   audio: ExportAudio | null;
   audio_missing: { reason: AudioMissingReason } | null;
   /** Own letters only (others' working material is never exported). */
@@ -238,12 +275,16 @@ export interface ExportPolicyAct {
 
 /**
  * The server's consent record (LEGAL-REQ-034: `my_policy_state` and the full
- * acceptance rows). It lives on the server and the phone keeps no copy, so it
- * is read while the export is made. `status` says whether it is here:
- *  - `included`: read for the signed-in account that owns this phone's letters;
+ * acceptance rows). It lives on the server and is read while the export is
+ * made; after each full read the phone keeps a copy for that account (BL-528,
+ * consent-copy.logic.ts). `status` says whether it is here:
+ *  - `included`: read for the signed-in account that owns this phone's letters,
+ *    either now or, when the server cannot be read, this phone's copy from the
+ *    last successful read; `read_at` says when it was read either way;
  *  - `not_signed_in`: no account on this phone, so there is no server record;
  *  - `different_account`: the signed-in account does not own this phone's letters;
- *  - `unavailable`: signed in, but it could not be read (offline, timeout, error).
+ *  - `unavailable`: signed in, but it could not be read (offline, timeout, error)
+ *    and this phone holds no copy for this account.
  * Only `included` carries rows. The phone's own answers are in `consent_on_this_phone`.
  */
 export interface ExportConsentHistory {
@@ -341,6 +382,25 @@ export interface WaitingFile {
   waiting: ExportWaitingLetter[];
 }
 
+/** One recording in `data/not_in_the_book.json` (1.8.0): on this phone, in no letter or draft. It has no author. */
+export interface ExportNotInTheBook {
+  /** The file's name on this phone. */
+  file_name: string;
+  /** `not-in-the-book/<file name>`, or null when the file is no longer on this phone. */
+  path: string | null;
+  /** Size of the exported file; with no file, the size the phone noted when it found it (null if unknown). */
+  bytes: number | null;
+  sha256: string | null;
+  found_at: string;
+}
+
+/** `data/not_in_the_book.json`, present only when this phone lists at least one such recording (1.8.0). */
+export interface NotInTheBookFile {
+  schema_version: string;
+  format: string;
+  recordings: ExportNotInTheBook[];
+}
+
 export interface ManifestFile {
   path: string;
   bytes: number;
@@ -355,6 +415,7 @@ export interface Manifest {
   app_version: string;
   engine_version: number;
   scope: { exporter_role: 'parent' | 'contributor'; children: number; include_recently_deleted: boolean };
+  /** `photos` (real since 1.7.0) is the number of picture files written. */
   counts: { entries: number; audio: number; audio_missing: number; audio_mismatch: number; photos: number; books: number };
   files: ManifestFile[];
 }
@@ -375,7 +436,7 @@ export const exportJsonSchema = {
   $id: `${brand.web.origin}/export-format/v1.schema.json`,
   title: `${brand.name} export, format 1`,
   description:
-    'Schema for data/entries.json, data/children.json, data/account.json, data/other-versions.json and data/waiting.json (each when present) and manifest.json in an export.',
+    'Schema for data/entries.json, data/children.json, data/account.json, data/other-versions.json, data/waiting.json and data/not_in_the_book.json (each when present) and manifest.json in an export.',
   $defs: {
     audio: {
       type: 'object',
@@ -462,6 +523,47 @@ export const exportJsonSchema = {
         },
       },
     },
+    // Since 1.8.0: data/not_in_the_book.json, recordings in no letter or draft (BL-388).
+    notInTheBookFile: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['schema_version', 'format', 'recordings'],
+      properties: {
+        ...header,
+        recordings: {
+          type: 'array',
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['file_name', 'path', 'bytes', 'sha256', 'found_at'],
+            properties: {
+              file_name: { type: 'string', minLength: 1 },
+              // No folder, no leading dot, no backslash or control character (build.logic.ts notInTheBookPath).
+              path: { type: ['string', 'null'], pattern: '^not-in-the-book/[^/.\\\\\\u0000-\\u001f\\u007f][^/\\\\\\u0000-\\u001f\\u007f]*$' },
+              bytes: { type: ['integer', 'null'], minimum: 0 },
+              sha256: { anyOf: [sha256, { type: 'null' }] },
+              found_at: { type: 'string', minLength: 10 },
+            },
+          },
+        },
+      },
+    },
+    // Since 1.7.0: a letter's picture (ADR 0028 D2). The path names the letter's folder and the picture's own id.
+    photo: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['file', 'bytes', 'sha256', 'width', 'height', 'text', 'place'],
+      properties: {
+        // No `.` or `..` folder; the file name is a stored picture's own id (photos/types.ts isStoredName).
+        file: { type: 'string', pattern: '^photos/[^/.][^/]*/[0-9A-Za-z-]{1,64}\\.jpg$' },
+        bytes: { type: 'integer', minimum: 0 },
+        sha256,
+        width: { type: ['integer', 'null'], minimum: 1 },
+        height: { type: ['integer', 'null'], minimum: 1 },
+        text: { type: ['string', 'null'] },
+        place: { type: ['string', 'null'] },
+      },
+    },
     edit: {
       type: 'object',
       additionalProperties: false,
@@ -503,7 +605,8 @@ export const exportJsonSchema = {
         final_text: { type: 'string' },
         in_book: { type: 'boolean' },
         text_file: { type: 'string', pattern: '^letters/' },
-        photo: { type: 'null' },
+        // Since 1.7.0 also a picture; null when the letter has none in this export.
+        photo: { anyOf: [{ $ref: '#/$defs/photo' }, { type: 'null' }] },
         audio: { anyOf: [{ $ref: '#/$defs/audio' }, { type: 'null' }] },
         audio_missing: {
           anyOf: [
@@ -757,6 +860,7 @@ export const exportJsonSchema = {
     { $ref: '#/$defs/childrenFile' },
     { $ref: '#/$defs/accountFile' },
     { $ref: '#/$defs/waitingFile' },
+    { $ref: '#/$defs/notInTheBookFile' },
     { $ref: '#/$defs/manifest' },
   ],
 } as const;
