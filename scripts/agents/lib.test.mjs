@@ -1397,7 +1397,7 @@ test("BL-2371: a line a reader takes for a Status or Mode line but the parser ig
   // Lines that only mention a status, and field lines of other labels, are not Status lines.
   const fine = [
     "- Why: the status: field moves", "- Done when: Status: shows", "- Statusline: on", "- Notes: see status", "- Owner: qa", "- Size: S",
-    "- Stores: two", "- Static: yes", "- Note: see `&nbsp;` and `<br>` in code", "- R&D and B&P notices", "- 2026: a year", "- Model: small", "- Modes: two", "1. Step one", "- [ ] Check it", "| Size | S |", "- $5 budget", "- @qa: ping", "- C++: no", "- Stat: one",
+    "- Stores: two", "- Static: yes", "- Note: see `&nbsp;` and `<br>` in code", "- R&D and B&P notices", "- 2026: a year", "- Model: small", "- Modes: two", "1. Step one", "- [ ] Check it", "| Size | S |", "- $5 budget", "- @qa: ping", "- C++: no", "- Stat: one", "- Notes: `\\n` and `<x>` in code", "- a <= b, x > y",
   ];
   const backlog = ["## M1", "#### BL-399 A row", real, ...fine, ""].join("\n");
   const byId = new Map(parseBacklog(backlog).map((t) => [t.id, t]));
@@ -1416,7 +1416,9 @@ test("BL-2371: a line a reader takes for a Status or Mode line but the parser ig
     "- [](a(b))Status: blocked (BL-999).", "- [](x (t))Status: blocked", "- [][a]Status: blocked", "[a]: #x",
     "- <span title=\"a>b\"></span>Status: blocked", "- <span title=\"<\"></span>Mode: human", "- ![](a(b))Status: blocked", "- <http://x>Status",
     // A bare tag that is a real element, and a backtick left open for the next line.
-    "*<ruby><rp>x*Status: blocked by BL-101", "*<rp>x*Mode: human", "- <svg>Note <b>Status: human", "<rp>", "- `"].entries()) {
+    "*<ruby><rp>x*Status: blocked by BL-101", "*<rp>x*Mode: human", "- <svg>Note <b>Status: human", "<rp>", "- `",
+    // A backslash escape, and a line that can open a raw HTML block or a fenced code block.
+    "- Notes: x. Mode\\: human", "- Notes: BL\\-200", "<placeholder>", "- <x>", "  > 1. <name> y", "~~~", "~~~ js", "````", "> ```"].entries()) {
     const id = `BL-${380 + i}`;
     const text = ["## M1", `#### ${id} A row`, real, other, ""].join("\n");
     const m = new Map(parseBacklog(text).map((t) => [t.id, t]));
@@ -1466,6 +1468,32 @@ test("BL-2371: a line a reader takes for a Status or Mode line but the parser ig
     const notes = [...statusErrors(res), ...statusWarnings(res)].filter((x) => x.startsWith(`backlog ${id} `));
     assert.equal(notes.length, 1, line);
   }
+  // Escapes, formatted ids and a blank before the colon on the Status line (BL-100 is done).
+  const done = "#### BL-100 Done\n- Status: done. Mode: agent. Owner: qa. Size: S.\n\n#### BL-200 Open\n- Status: ready. Mode: human. Owner: qa. Size: S.\n";
+  for (const [i, [line, why]] of [
+    ["- Status: ready (Mode\\: human). Mode: agent. Owner: qa. Size: S.", /mode human/],
+    ["- Status: ready. Mode: agent. Owner: qa. Size: S. Status\\: blocked (BL-200).", /hides or moves a field/],
+    ["- Status: blocked (BL-100) (BL-*200*). Mode: agent. Owner: qa. Size: S.", /BL-200/],
+    ["- Status: blocked (BL-100) (BL\\-200). Mode: agent. Owner: qa. Size: S.", /./],
+    ["- Status: ready. Mode: agent. Owner: qa. Depends  on: BL-*200*. Size: S.", /BL-200/],
+    ["- Status: ready (Mode : human). Mode: agent. Owner: qa. Size: S.", /mode human/],
+  ].entries()) {
+    const id = `BL-${360 + i}`;
+    const text = ["## M1", done, `#### ${id} A row`, line, ""].join("\n");
+    const m = new Map(parseBacklog(text).map((t) => [t.id, t]));
+    const r = eligibility(m.get(id), m);
+    assert.equal(r.ok, false, line);
+    assert.match(r.reason, why, line);
+  }
+  // A lone tag after a blank line opens a raw HTML block, where backticks are not code spans.
+  const block = ["## M1", "#### BL-358 A row", "- Satisfies: none.", "", "<placeholder>", "`<!-- >`", real, "`-->`", "`&#00000083;tatus: blocked (needs-founder). Mode: human.`", ""].join("\n");
+  const blm = new Map(parseBacklog(block).map((t) => [t.id, t]));
+  assert.equal(eligibility(blm.get("BL-358"), blm).ok, false);
+  assert.equal(statusErrors(checkWithBacklog(block)).length, 1);
+  // An entity with leading zeros reads as its letter, as a browser shows it.
+  const zeros = ["## M1", "#### BL-359 A row", real, "- &#00000083;tatus: blocked", ""].join("\n");
+  const zm = new Map(parseBacklog(zeros).map((t) => [t.id, t]));
+  assert.match(eligibility(zm.get("BL-359"), zm).reason, /reads as a Status or Mode line/);
   // A symbol in place of a letter of the label is a lookalike, as a digit is.
   for (const [i, other] of ["- $tatus: blocked (BL-999)", "- St@tus: blocked", "- M()de: human"].entries()) {
     const id = `BL-${373 + i}`;

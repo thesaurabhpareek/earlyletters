@@ -203,7 +203,7 @@ function parseStatusLine(task, line) {
   // The same scan runs on the line as rendered, so "Mo<x>de: human" or "Mo**de**: human" holds it.
   for (const text of [plain, seen]) {
     if (task.mode !== "agent") break;
-    for (const m of text.matchAll(/mode:[ \t]*([a-z]*)/gi)) {
+    for (const m of text.matchAll(/mode[ \t]*:[ \t]*([a-z]*)/gi)) {
       if (m[1].toLowerCase() !== "agent") {
         task.mode = m[1].toLowerCase() || "unset";
         task.heldBy.push("mode");
@@ -230,6 +230,8 @@ function parseStatusLine(task, line) {
   // the field no longer drops it. On a line with one "Depends on:" followed by a "." this is the
   // field /Depends on:\s*([^.]+)\./ read.
   task.dependsOn = dependsOnIds(body);
+  // As rendered, with runs of blanks as one ("Depends  on: BL-*200*" reads as Depends on: BL-200).
+  for (const id of dependsOnIds(seen.replace(/[ \t]+/g, " "))) if (!task.dependsOn.includes(id)) task.dependsOn.push(id);
   // The first "(" with a ")" after it, up to that ")": what /\(([^)]*)\)/ matched. It says whether
   // the row waits on backlog rows at all; every backlog id in a later parenthesis, closed or not,
   // is a blocker too, since a reader takes "blocked (BL-1) (BL-2)" to wait on both (BL-2371).
@@ -238,6 +240,8 @@ function parseStatusLine(task, line) {
   task.blockers = task.status === "blocked" && close >= 0 ? parseBlockers(task.statusText.slice(open + 1, close)) : [];
   if (task.blockers?.length) {
     for (const id of laterParenIds(task.statusText, close + 1)) if (!task.blockers.includes(id)) task.blockers.push(id);
+    // And every id a reader sees in any parenthesis once the value is rendered ("(BL-*200*)").
+    for (const id of laterParenIds(rendered(task.statusText), 0)) if (!task.blockers.includes(id)) task.blockers.push(id);
   }
 }
 
@@ -354,10 +358,31 @@ export function plainRowLine(line, whole = false) {
   const text = line.endsWith("\r") ? line.slice(0, -1) : line; // a CRLF line end is not a character
   if (!/^[\t\x20-\x7e]*$/.test(text)) return false;
   if ((text.match(/`/g)?.length ?? 0) % 2) return false;
-  return !RENDERS_DIFFERENTLY.test(whole || SPANS_UNCLEAR.test(text) ? text : text.replace(CODE_SPAN, ""));
+  if (opensBlock(text)) return false;
+  const checked = whole || SPANS_UNCLEAR.test(text) ? text : text.replace(CODE_SPAN, "");
+  return !RENDERS_DIFFERENTLY.test(checked) && !ESCAPED_PUNCT.test(checked);
 }
 
-const ENTITY = /&#(\d{1,7});?|&#x([0-9a-f]{1,6});?|&([a-z][a-z0-9]{1,31});/gi;
+// A backslash before punctuation is an escape a reader never sees ("Mode\\: human", "BL\\-200").
+// develop's backlog has none outside code spans.
+const ESCAPED_PUNCT = /\\[!-/:-@[-`{-~]/;
+// The list and quote markers a line's content may follow, matched one at a time.
+const CONTAINER_MARK = /[ \t]*(?:>|(?:[-*+]|\d{1,9}[.)])(?=[ \t]|$))/y;
+/**
+ * Whether a line, after any list or quote markers, starts with "<" or a code fence. Either can
+ * open a block (a raw HTML block, a fenced code block) in which backticks are not code spans and
+ * the lines after it read differently, so a row with one is held (BL-2371). develop's backlog has
+ * no such row line. The markers are matched one at a time, so a long run of them is linear.
+ */
+function opensBlock(text) {
+  let at = 0;
+  for (CONTAINER_MARK.lastIndex = 0; CONTAINER_MARK.exec(text); ) at = CONTAINER_MARK.lastIndex;
+  while (at < text.length && (text[at] === " " || text[at] === "\t")) at++;
+  return text[at] === "<" || text.startsWith("```", at) || text.startsWith("~~~", at);
+}
+
+// HTML reads any number of leading zeros ("&#00000083;" is "S").
+const ENTITY = /&#0*(\d{1,7});?|&#x0*([0-9a-f]{1,6});?|&([a-z][a-z0-9]{1,31});/gi;
 const NAMED = { colon: ":", amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
 // HTML comments (closed or running to the end of the line) and tags of any length.
 const MARKUP = /<!--.*?-->|<!--.*$|<[^<>]*>/g;
@@ -372,6 +397,7 @@ const MARKUP = /<!--.*?-->|<!--.*$|<[^<>]*>/g;
  */
 function rendered(line) {
   return line
+    .replace(/\\([!-/:-@[-`{-~])/g, "$1")
     .replace(ENTITY, (m, dec, hex, name) => {
       if (name) return NAMED[name.toLowerCase()] ?? " ";
       const cp = Number.parseInt(dec ?? hex, dec ? 10 : 16);
