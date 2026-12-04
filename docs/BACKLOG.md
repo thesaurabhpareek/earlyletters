@@ -1216,8 +1216,8 @@ Note on D-051: `docs/DECISIONS.md` on `develop` has D-051 "Standard over custom"
 - Satisfies: LEGAL-REQ-007 (permission priming); PRD 7.4; the words so far are kept.
 - Scope (rewritten under CR-272, 4 Dec 2026): tell apart permission denied, audio session busy (a call) and low storage, each with its own calm screen that says the words so far are kept. The denied card stays a StateScreen, not the shared Sheet (CR-272 cites S13, TDD 09 2.15a, F04-U02 and PATH-02). A prepareToRecord failure and a media services reset fold into busy before a take and into an interruption once a take began (F04-U48, S14). The free-space preflight is 50 MB (F04-REQ-008) before a take. After the person turns the microphone on in iOS Settings and comes back, Listen returns to Ready: one tap on Start, and no audio before Start.
 - Scope before CR-272: Tell apart permission denied, audio session busy (a call), prepareToRecord failure, media services reset and low storage, each with its own calm card that says the words so far are kept. Free-space preflight (under 100 MB) before a take. After the person enables the microphone in iOS Settings and returns, re-check on foreground and continue. The permission card uses the shared Sheet (scrim, grabber), a microphone-off drawing aligned to the gutter, and Open Settings as a secondary button.
-- Done when (rewritten under CR-272): A busy audio session does not show "The microphone is off". Low storage (under 50 MB) shows its own screen before recording starts. Coming back from iOS Settings with the microphone on shows Ready, one tap on Start begins the take, and nothing records before Start. (Was: Returning from iOS Settings with the microphone enabled continues without a second tap.)
-- Test: Journey J05 (J05-01, J05-04, and `[J05f]` in the web journeys); `apps/mobile/test/listen.test.ts` (the planned `capture-errors.test.ts` was not needed); device rows in `docs/qa/DEVICE_TEST_PLAN.md` S1.
+- Done when (rewritten under CR-272): A busy audio session does not show "The microphone is off". Low storage (under 50 MB) shows its own screen before recording starts. Coming back from iOS Settings with the microphone on shows Ready, one tap on Start begins the take, and nothing records before Start. (Was: A busy audio session does not show "microphone is off". Low storage shows its own card before recording starts. Returning from iOS Settings with the microphone enabled continues without a second tap.)
+- Test: Journey J05 (J05-01, J05-04, and `[J05f]` in the web journeys); `apps/mobile/test/listen.test.ts` (the planned `capture-errors.test.ts` was not needed); device rows in `docs/qa/DEVICE_TEST_PLAN.md` S1. (Was: Journey J05 (J05-01, J05-04); `apps/mobile/test/capture-errors.test.ts` (new); device rows in `docs/qa/DEVICE_TEST_PLAN.md` S1.)
 
 #### BL-382 A killed take is checked before it is called ready [High]
 - Status: done (`apps/mobile/src/lib/capture/probe.ts`, `apps/mobile/test/sweep.playable.test.ts`). Mode: agent. Owner: speech engineer, mobile engineer. Milestone: M-JR. Size: M.
@@ -13906,7 +13906,7 @@ Filed on the head of PR #2389 (`f36c71887`, stacked on PRs #2338 and #2228; merg
 - Satisfies: none (release readiness).
 - Scope: merge the open PRs in Karma's order on a scratch tree and report conflicts and failures, pushing nothing.
 - Done when: the report is with Karma.
-- Source: Karma's list of 4 Dec 2026 and the dry-run report. Not verified: the dry run's whole-tree counts borrowed a stale `node_modules`, so they are not reliable; BL-2402 re-runs it.
+- Source: Karma's list of 4 Dec 2026 and the dry-run report. Not verified: the dry run's whole-tree counts borrowed a stale `node_modules`, so they are not reliable; BL-2402 re-runs it. The 28 failures from pairs were re-checked with correct links under BL-2398 and stand; only the whole-tree total waits on BL-2402.
 
 #### BL-2393 Release check: close the warm Metro cache bypass in the phase-switch bundle check
 - Status: ready (Karma, 4 Dec 2026, assigned to stream 11, stacked on PR #2421 (BL-2272)). Mode: agent. Owner: platform, security engineer (stream 11). Milestone: M15. Size: S. Depends on: BL-2272.
@@ -13918,7 +13918,7 @@ Filed on the head of PR #2389 (`f36c71887`, stacked on PRs #2338 and #2228; merg
 - Source: Karma's list of 4 Dec 2026 (stream 11); PR #2421's body. Not verified: whether an EAS build's cache is exposed was not traced.
 
 #### BL-2394 Release check: the nits from the reviews of PR #2421
-- Status: ready (Karma, 4 Dec 2026, assigned to stream 11, after BL-2393). Mode: agent. Owner: platform (stream 11). Milestone: M15. Size: XS. Depends on: BL-2272.
+- Status: ready (Karma, 4 Dec 2026, assigned to stream 11, after BL-2393). Mode: agent. Owner: platform (stream 11). Milestone: M15. Size: XS. Depends on: BL-2272, BL-2393.
 - Priority: Low. Gate: none.
 - Satisfies: refines BL-2272.
 - Scope: the non-blocking nits the counted reviews of PR #2421 left, as Karma's line gives it.
@@ -13944,7 +13944,7 @@ Filed on the head of PR #2389 (`f36c71887`, stacked on PRs #2338 and #2228; merg
 - Source: Karma's list of 4 Dec 2026 (stream 6; CR-274); PR #2427's body. Not verified: nothing was run here.
 
 #### BL-2397 Database: the deletion steering test's other follow-ups from PR #2383
-- Status: ready (Karma, 4 Dec 2026, assigned to stream 6, after BL-2396). Mode: agent. Owner: data architect, security engineer (stream 6). Milestone: M15. Size: S. Depends on: BL-1162.
+- Status: ready (Karma, 4 Dec 2026, assigned to stream 6, after BL-2396). Mode: agent. Owner: data architect, security engineer (stream 6). Milestone: M15. Size: S. Depends on: BL-1162, BL-2396.
 - Priority: Low. Gate: a `supabase/**` change, so two counted reviews, one of them from the security lens (CR-73).
 - Satisfies: refines BL-1162.
 - Scope: the follow-ups PR #2383's body names for its test, other than the body pins (BL-2396): `request.jwt` set at role or database level in check 10, reading `cron.job` rows, and a check for functions that shadow `pg_catalog` ones.
@@ -13986,7 +13986,7 @@ Filed on the head of PR #2389 (`f36c71887`, stacked on PRs #2338 and #2228; merg
 - Source: Karma's list of 4 Dec 2026 (stream 4); PR #2424's body. Not verified: nothing was run here.
 
 #### BL-2402 Merge wave: re-run the dry run with correct links
-- Status: ready (Karma, 4 Dec 2026, assigned to stream 3; notes only, no PR). Mode: agent. Owner: qa engineer (stream 3). Milestone: M15. Size: S. Depends on: BL-2392.
+- Status: in-progress (stream 3, started 4 Dec 2026; notes only, no PR). Mode: agent. Owner: qa engineer (stream 3). Milestone: M15. Size: S. Depends on: BL-2392.
 - Priority: Medium. Gate: none.
 - Satisfies: none (release readiness).
 - Problem and evidence: BL-2392's whole-tree counts borrowed a stale `node_modules`.
@@ -14002,3 +14002,12 @@ Filed on the head of PR #2389 (`f36c71887`, stacked on PRs #2338 and #2228; merg
 - Scope: the seven texts PR #2430 lists say a letter in the active book.
 - Done when: no text outside dated records says "with a book here" for this line.
 - Source: Karma's list of 4 Dec 2026 (stream 7); PR #2430's body. Not verified: nothing was run here.
+
+#### BL-2404 Backlog checks: catch a duplicate id, a dropped Was note and a Depends on that points at no row
+- Status: ready (Karma, 4 Dec 2026, from the counted reviews of PR #2434; not yet assigned). Mode: agent. Owner: platform. Milestone: M15. Size: S. Depends on: none.
+- Priority: Low. Gate: a `scripts/agents/**` change, so two counted reviews, one of them from the security lens (CR-73).
+- Satisfies: refines BL-2371.
+- Problem and evidence: in a scratch copy of `docs/BACKLOG.md`, a duplicated row id, a removed Was note on a changed Status line and a Depends on pointing at a missing id each passed `check.mjs`, `lint.mjs`, `append-only-check.mjs` and `id-collisions.mjs` (Review B of PR #2434).
+- Scope: make the backlog check fail on each of the three, with a test that plants each one.
+- Done when: each planted case fails the check, and develop's file still passes.
+- Source: the counted reviews of PR #2434, 4 Dec 2026.
