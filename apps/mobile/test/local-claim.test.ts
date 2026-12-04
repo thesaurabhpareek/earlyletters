@@ -16,6 +16,7 @@ const h = vi.hoisted(() => ({
   // The rescue folder (BL-2377), the third owner-bound store: recorded apart, so the two-store expectations stand.
   rescue: [] as string[],
   rescueAdopt: 'adopted' as string,
+  lastOwner: null as (() => string) | null,
 }));
 vi.mock('../src/lib/days', () => ({
   setDaysOwner: (k: string) => h.calls.push(`days.setOwner:${k}`),
@@ -30,8 +31,10 @@ vi.mock('../src/lib/moments', () => ({
 
 vi.mock('../src/lib/rescue', () => ({
   rescueStore: {
-    setOwner: (k: string | null, o: { apply: boolean; dropLocal?: boolean }) =>
-      h.rescue.push(`rescue.setOwner:${k ?? 'unknown'}:${o.apply ? 'apply' : 'wait'}${o.dropLocal ? ':drop' : ''}`),
+    setOwner: (k: string | null | (() => string), o: { apply: boolean; dropLocal?: boolean }) => {
+      h.lastOwner = typeof k === 'function' ? k : null;
+      h.rescue.push(`rescue.setOwner:${(typeof k === 'function' ? k() : k) ?? 'unknown'}:${o.apply ? 'apply' : 'wait'}${o.dropLocal ? ':drop' : ''}`);
+    },
     adoptLocal: (k: string) => (h.rescue.push(`rescue.adopt:${k}`), h.rescueAdopt),
   },
 }));
@@ -233,6 +236,35 @@ describe('[BL-2377] the rescue folder is the third owner-bound store', () => {
     auth.publishAuth({ status: 'checkingConsent', userId: ASHA } as never);
     const off = bindDeviceOnlyOwners();
     expect(h.rescue).toEqual([`rescue.setOwner:${ownerKey(ASHA)}:wait`]);
+    off();
+  });
+
+  it('the rescue files are adopted last, after days and moments, and not at all when either of those fails', async () => {
+    const order: string[] = [];
+    h.adopt = async (store) => (order.push(store), 'adopted');
+    h.rescue = [];
+    expect(await adoptDeviceOnlyLocal(ASHA)).toBe(true);
+    expect(h.calls.filter((c) => c.includes('.adopt:')).length).toBe(2);
+    expect(order).toEqual(['days', 'moments']);
+    expect(h.rescue).toEqual([`rescue.adopt:${ownerKey(ASHA)}`]);
+    h.rescue = [];
+    h.adopt = async (store) => (store === 'moments' ? 'failed' : 'adopted');
+    expect(await adoptDeviceOnlyLocal(ASHA)).toBe(false);
+    expect(h.rescue).toEqual([]);
+    h.adopt = async () => 'adopted';
+  });
+
+  it('the owner of a session that is not released is read at each use: a phone that starts to wait on the claim is local from then on', () => {
+    let rows = false;
+    let read: (() => string) | null = null;
+    const off = bindDeviceOnlyOwners();
+    auth.setClaimReaders({ owner: () => null, hasLocalData: () => rows });
+    auth.publishAuth({ status: 'ready', userId: ASHA, sync: 'off' } as never);
+    expect(h.rescue).toEqual([`rescue.setOwner:${ownerKey(ASHA)}:apply`]);
+    read = h.lastOwner;
+    expect(read?.()).toBe(ownerKey(ASHA));
+    rows = true; // the first book: the claim now waits, with no new auth state
+    expect(read?.()).toBe('local');
     off();
   });
 

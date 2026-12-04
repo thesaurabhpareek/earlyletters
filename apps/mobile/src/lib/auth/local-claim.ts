@@ -22,7 +22,7 @@ export function ownerKey(userId: string): string {
 
 /** How the rescue folder takes an owner: null while it is not known yet (rescue/index.ts setOwner). */
 interface RescueOwner {
-  key: string | null;
+  key: string | null | (() => string);
   apply: boolean;
   dropLocal: boolean;
 }
@@ -59,16 +59,18 @@ function setOwners(key: string, rescue: RescueOwner = { key, apply: true, dropLo
  * read, a sign-out still waiting): nothing `local` is dropped, and the apply runs only in a ready session. While the
  * phone still waits on "Keep in this account" (it has letters and no owner), the owner is `local`, as for days and
  * moments: the claim then adopts those files or leaves them with the phone, and a ready session that never shows the
- * claim (sync off or not yet read) applies them as a signed-out phone would. Otherwise it is the account's key, so a write that fails before
- * the release is never filed as an unclaimed `local` file and deleted at it.
+ * claim (sync off or not yet read) applies them as a signed-out phone would. Otherwise it is the account's key, so a
+ * write that fails before the release is never filed as an unclaimed `local` file and deleted at it. Which of the two
+ * is read at each write and apply.
  */
 function rescueOwnerFor(s: AuthState): RescueOwner {
   const id = authUserId(s);
   if (!id) return s.status === 'restoring' ? { key: null, apply: false, dropLocal: false } : { key: LOCAL_FILE_OWNER, apply: true, dropLocal: false };
-  const ready = s.status === 'ready';
-  if (!accountClaimPending()) return { key: ownerKey(id), apply: ready, dropLocal: false };
-  // The claim prompt shows only with sync on: there the apply waits for the person's answer.
-  return { key: LOCAL_FILE_OWNER, apply: ready && s.sync !== 'on', dropLocal: false };
+  const key = ownerKey(id);
+  // Read at each write and apply, not once here: a phone can start to wait on the claim (its first book) with no new
+  // auth state. The claim prompt shows only with sync on: there the apply waits for the person's answer.
+  const waits = () => accountClaimPending();
+  return { key: () => (waits() ? LOCAL_FILE_OWNER : key), apply: s.status === 'ready' && !(s.sync === 'on' && waits()), dropLocal: false };
 }
 
 /** Mounted with the session provider. Returns the unbind. */
@@ -97,6 +99,13 @@ export function bindDeviceOnlyOwners(): () => void {
  */
 export async function adoptDeviceOnlyLocal(userId: string): Promise<boolean> {
   const key = ownerKey(userId);
-  const done = await Promise.allSettled([daysStore.adoptLocal(key), momentsStore.adoptLocal(key), Promise.resolve().then(() => rescueStore.adoptLocal(key))]);
-  return done.every((d) => d.status === 'fulfilled' && d.value !== 'failed');
+  const done = await Promise.allSettled([daysStore.adoptLocal(key), momentsStore.adoptLocal(key)]);
+  if (!done.every((d) => d.status === 'fulfilled' && d.value !== 'failed')) return false;
+  // The rescue files last, with no await after them: the caller's confirm runs before any screen can write again, so a
+  // write that fails during the claim is never filed `local` after the adopt and deleted at the release.
+  try {
+    return rescueStore.adoptLocal(key) !== 'failed';
+  } catch {
+    return false;
+  }
 }

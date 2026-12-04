@@ -82,7 +82,17 @@ const storeDeps: RescueDeps = {
 export type AdoptResult = 'adopted' | 'none' | 'failed';
 
 export function createRescueStore(getPort: () => RescuePort | null, deps: RescueDeps = storeDeps, nowMs: () => number = () => Date.now(), initialOwner = PENDING_OWNER) {
-  let owner = initialOwner;
+  /** Read at each use: the owner can change with no new auth state (a phone that gains its first book starts to wait on the claim). */
+  let ownerOf: () => string = () => initialOwner;
+  function owner(): string {
+    try {
+      const o = ownerOf();
+      return typeof o === 'string' && o ? o : PENDING_OWNER;
+    } catch {
+      report();
+      return PENDING_OWNER;
+    }
+  }
   let swept = false;
   /** Names written, or kept by the apply for an open screen, in this process: a good save drops only these. */
   const known = new Set<string>();
@@ -137,7 +147,7 @@ export function createRescueStore(getPort: () => RescuePort | null, deps: Rescue
     const r = readRescueFile(p, name);
     if (r.state !== 'text') return null;
     const parsed = parseRescue(r.text);
-    return parsed.kind === 'ok' && parsed.file.owner === owner ? parsed.file : null;
+    return parsed.kind === 'ok' && parsed.file.owner === owner() ? parsed.file : null;
   }
 
   function put(p: RescuePort, name: string, file: RescueFile): boolean {
@@ -214,12 +224,13 @@ export function createRescueStore(getPort: () => RescuePort | null, deps: Rescue
     if (!p) return;
     try {
       const now = nowMs();
+      const current = owner();
       for (const { name, file } of files(p)) {
         if (rescueExpired(file.firstFailedAt, now)) {
           removeRescueFile(p, name);
           continue;
         }
-        if (file.owner !== owner) continue; // rule 1: another owner's file is never read into this person's drafts
+        if (file.owner !== current) continue; // rule 1: another owner's file is never read into this person's drafts
         applyOne(p, name, file);
       }
     } catch {
@@ -228,30 +239,33 @@ export function createRescueStore(getPort: () => RescuePort | null, deps: Rescue
   }
 
   return {
-    owner: () => owner,
+    owner,
     /**
      * The owner is set (lib/auth/local-claim.ts). A null key means the owner is not known yet (a session still
      * restoring): files written now carry `pending`, and nothing is deleted or applied. A known key, with no early return
      * when it has not changed: with `dropLocal` (a released sign-in that is not a claim; the claim step adopted the
      * files it kept) every `local` file is deleted first, failing closed, so a file that will not go is emptied and never
      * read; then every `pending` file becomes this owner's, contents and first failure unchanged; then, with `apply`, the
-     * apply runs. A `pending` file that cannot be rewritten stays `pending` and is taken at the next known owner.
+     * apply runs. A `pending` file that cannot be rewritten stays `pending` and is taken at the next known owner. A key
+     * given as a function is read at each write and apply (a session that is not released, whose claim can start to wait
+     * with no new auth state); one that throws reads as `pending`.
      */
-    setOwner(key: string | null, opts: { apply: boolean; dropLocal?: boolean }): void {
+    setOwner(key: string | null | (() => string), opts: { apply: boolean; dropLocal?: boolean }): void {
       if (key === null) {
-        owner = PENDING_OWNER;
+        ownerOf = () => PENDING_OWNER;
         return;
       }
+      ownerOf = typeof key === 'function' ? key : () => key;
+      const settled = owner();
       const p = port();
       if (p) {
         try {
           if (opts.dropLocal) for (const { name, file } of files(p)) if (file.owner === LOCAL_OWNER) removeRescueFile(p, name);
-          for (const { name, file } of files(p)) if (file.owner === PENDING_OWNER) put(p, name, { ...file, owner: key });
+          for (const { name, file } of files(p)) if (file.owner === PENDING_OWNER && settled !== PENDING_OWNER) put(p, name, { ...file, owner: settled });
         } catch {
           report();
         }
       }
-      owner = key;
       if (opts.apply) applyAll();
     },
     /** Write's words could not be written: everything still waiting for this draft, whole. False when no file was written. */
@@ -266,7 +280,7 @@ export function createRescueStore(getPort: () => RescuePort | null, deps: Rescue
         const at = prev?.firstFailedAt ?? new Date(nowMs()).toISOString();
         const createdAt = (prev?.surface === 'w' && prev.create?.createdAt) || at;
         return put(p, name, {
-          v: 1, owner, surface: 'w', id: input.id, childId: row?.childId ?? input.childId, hadRow: row !== null, firstFailedAt: at,
+          v: 1, owner: owner(), surface: 'w', id: input.id, childId: row?.childId ?? input.childId, hadRow: row !== null, firstFailedAt: at,
           rowSeal: rowSeal('w', row), words: input.words,
           create: row ? null : { promptKey: input.promptKey, captureMode: 'typed', createdAt },
         });
@@ -293,7 +307,7 @@ export function createRescueStore(getPort: () => RescuePort | null, deps: Rescue
         const name = rescueName('r', input.id);
         const at = sameRun(p, name)?.firstFailedAt ?? new Date(nowMs()).toISOString();
         return put(p, name, {
-          v: 1, owner, surface: 'r', id: input.id, childId: row?.childId ?? input.childId, hadRow: row !== null, firstFailedAt: at,
+          v: 1, owner: owner(), surface: 'r', id: input.id, childId: row?.childId ?? input.childId, hadRow: row !== null, firstFailedAt: at,
           rowSeal: rowSeal('r', row), base: input.base, waiting: input.waiting,
         });
       } catch {
