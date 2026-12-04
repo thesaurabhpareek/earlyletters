@@ -191,7 +191,7 @@ describe('[EXPERIENCE_PASS_2026-10 P8a] chapter 7 words in authCopy', () => {
 
   it('has the lines the critics\' fixes added, word for word', () => {
     for (const [key, words] of Object.entries(CRITICS)) expect(at(key), key).toBe(words);
-    expect(authCopy.errors.network.startsWith(`${authCopy.code.lettersSafe} `)).toBe(false); // the waiting line is drawn only with a book; an error is read without one
+    expect(authCopy.errors.network.startsWith(`${authCopy.code.lettersSafe} `)).toBe(false); // the waiting line is drawn only with a letter in the active book; an error is read without one
     // The pause line (lens A2): only typing a code waits. The email's link and Apple or Google still sign in, and it
     // neither blames nor counts down (code_paused already says 15 minutes, once, as a fact).
     expect(authCopy.code.pausedOtherWays).toMatch(/link in the newest email still works/);

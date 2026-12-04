@@ -280,7 +280,7 @@ All REUSE from `authCopy` (`email.*`, `code.*`, `verify.*`, `claim.*`, `consent.
 
 | Key | Text | Where | VoiceOver | Card row | Flag |
 |---|---|---|---|---|---|
-| `authCopy.code.lettersSafe` | Your letters are still on this phone. | E-S06.default, only where a book is on the phone | as shown | VOICE "safe" rule | REUSE |
+| `authCopy.code.lettersSafe` | Your letters are still on this phone. | E-S06.default, only where the active book holds a letter (BL-2372) | as shown | VOICE "safe" rule | REUSE |
 | `authCopy.code.noMailHelp` | Nothing yet? Look in spam, or send a new email. | E-S06.default after a minute | announced once (`authCopy.code.announceResend` when the button returns) | NX-31-R11 | REUSE, needs founder approval |
 | `authCopy.consent.terms.body` | Your letters stay private to you and the family you invite. We never sell them, use them for ads or use them to train machine learning models. | E-S07.default | as shown | registered | REUSE, COUNSEL. Flag: "the family you invite" describes an invite the store build does not offer (NS-25 gated). Counsel's replacement is needed (card gap CG3) |
 | `en.trust.signIn.why` | An account keeps your book safe when you change phones. | Wherever the sign-in sheet shows it | as shown | registered | Flag: with backup off, recordings do not move (NS-10 Claims forbid "everything moves"). Proposed replacement for counsel: "Your letters' words come with you to a new phone." (CG4) |

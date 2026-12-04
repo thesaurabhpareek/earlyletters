@@ -162,7 +162,7 @@ describe('Build 12 account, sign-in and deletion copy claims only what the build
   it('the error lines say what happened, never that the letters are safe', () => {
     const lines = [...leaves(authCopy.errors, 'errors'), ...leaves(authCopy.sheet.notConfigured, 'notConfigured'), { path: 'code.lettersSafe', text: authCopy.code.lettersSafe }];
     for (const l of lines) expect(l.text, l.path).not.toMatch(/\bsafe\b|\bsharing\b/i);
-    // lettersSafe is drawn only where a book exists (the code screen checks useChildren().active). An error line is read
+    // lettersSafe is drawn only where the active book holds a letter (the code screen checks useHoldsALetter(), BL-2372). An error line is read
     // on a fresh install or a restored phone too, so none may say the letters are on this phone.
     expect(authCopy.code.lettersSafe).toBe('Your letters are still on this phone.');
     for (const l of leaves(authCopy.errors, 'errors')) expect(l.text, l.path).not.toMatch(/\bletters?\b.*\bon this phone\b|\bon this phone\b.*\bletters?\b/i);
