@@ -254,7 +254,7 @@ Not emitted or not consumed: `type` (no `--text-*` variables; screens use Tailwi
 | 2.11 ListRow | `settings/settings-ui.tsx` `Row`, `ToggleRow`, `Choices` | no | good | Move to `ui/list-row.tsx`; stack value under title at AX |
 | 2.12 Sheet | RN `Modal` x2 | `dialog` (not a sheet) | no title focus | `sheetScreenOptions()` + `SheetBody` (formSheet) per ADR |
 | 2.13 Dialog / confirm | `Alert.alert` in Listening and Review | `alert-dialog` | native | Keep `Alert.alert` for confirms. **K** Review's child picker uses `Alert.alert` with one button per child plus Cancel; Android allows 3 buttons, so 3 or more children break on Android. Use the Whose book sheet instead |
-| 2.14 Toast | `ui/toast.tsx` (one toast for the app); Undo through `lib/undo-window.ts` (BL-954) | no | announces; timed back-navigation in caller | Persistent until dismissed; focusable; above footer |
+| 2.14 Toast | `ui/toast.tsx` (one toast for the app); the Book's Undo goes through `lib/undo-window.ts` (BL-954), and the letter page's own Undo joins it under BL-2342 | no | announces; timed back-navigation in caller | Persistent until dismissed; focusable; above footer |
 | 2.15 EmptyState | ad hoc in Book, Family, Read together | no | headings set | Build (illustration decorative, breathing per MOTION 5j) |
 | 2.16 Avatar | inside `family/member-row.tsx` | `avatar` | fine | Extract when photos land (P1) |
 | 2.17 ListeningAura | `capture/listening-aura.tsx` | no | decorative, RM path | Keep; read constants from tokens (T7) |
