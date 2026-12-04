@@ -573,3 +573,18 @@ describe('[F06-REQ-036] nothing reaches the screen', () => {
     expect(body).not.toMatch(/\bsetTimeout\b|\bsetInterval\b/);
   });
 });
+
+describe('[BL-2375] a hold keeps only what is on the draft, so "Keep it here for now" waits for flush', () => {
+  it('a hold taken while the words could not be written keeps the old words; once flush says true, it keeps the new ones', () => {
+    const r = openReview();
+    r.edit('Asha laughed at the rain.');
+    r.disk.full = true;
+    expect(r.writer.flush()).toBe(false); // Keep's write: the words are not on the draft
+    // Leaving on a hold now would leave them behind: the draft holds no words of the person's.
+    expect(r.reopened()).toBe(null);
+    r.disk.full = false;
+    expect(r.writer.flush()).toBe(true); // the next Keep: written, so the hold may go ahead
+    expect(store.holdDraft(r.draftId, { inBookChoice: true })).toBe(true);
+    expect(r.reopened()).toBe('Asha laughed at the rain.');
+  });
+});

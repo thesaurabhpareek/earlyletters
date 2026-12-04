@@ -299,8 +299,10 @@ describe('[S22] Keep it here for now: the draft is held, and Tonight shows it wa
     // The only analytics on Hold: the existing letter_held count (no words, no name).
     expect([...hold.matchAll(/track\(([^;]*)\);/g)].map((m) => m[1])).toEqual(["'plus:letter_hold_create', { letters_kept: Math.min(1000, gate.lettersKept) }"]);
     expect(hold.indexOf('holdDraft(')).toBeLessThan(hold.indexOf('router.back()'));
-    // Holding never lets the letter go (lens B B1 on #312): no discard, delete or clear on this path.
-    expect(hold).not.toMatch(/discard|Discard|delete|Delete|remove|clear|finishDiscard|setGate/);
+    // Holding never lets the letter go (lens B B1 on #312): no discard, delete or clear on this path. The one way the
+    // sheet closes without holding is a write that failed (BL-2375): back to Review with "Not saved yet", nothing held.
+    expect(hold).toMatch(/if \(holdUnsaved\(\)\) \{\s*setGate\(null\);\s*return;\s*\}/);
+    expect(hold.replace(/if \(holdUnsaved\(\)\) \{\s*setGate\(null\);\s*return;\s*\}/, '')).not.toMatch(/discard|Discard|delete|Delete|remove|clear|finishDiscard|setGate/);
     // The destination is the one save() was called with, set before the gate is asked.
     const save = review.slice(review.indexOf('const save = async'), review.indexOf('const keepRecordingOnly = async'));
     expect(save).toMatch(/heldInBook\.current = inBook;/);
