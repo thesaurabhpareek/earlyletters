@@ -80,3 +80,53 @@ describe('[BL-926] a failed Let it go is not silent', () => {
     expect(screen).toMatch(/useEffect\(\(\) => \{\s*if \(!letGoPending \|\| letGoTold\.current === draft\?\.id\) return;\s*letGoTold\.current = draft\?\.id \?\? null;\s*announce\(fill\(r\.letGoPending, \{ app: brand\.name \}\)\);/);
   });
 });
+
+describe('[NS-09-R4a] Let it go in Review with a delete that fails: the line, once for that take, on that visit', () => {
+  // Comments out, so a mention in a comment neither counts nor hides a call. `flat` also drops all whitespace and
+  // trailing commas, so a reformat (line breaks, spacing, a formatter's trailing comma) changes no count below.
+  const c = screen.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
+  const squash = (s: string) => s.replace(/\s+/g, '').replace(/,([)\]}])/g, '$1');
+  const flat = squash(c);
+  const count = (s: string) => flat.split(squash(s)).length - 1;
+  const words = (re: RegExp) => (c.match(re) ?? []).length;
+
+  it('[NS-09-R4a] the line shows once per take', () => {
+    // One flag in this screen's own state: a new Review visit starts without the line, and nothing read back from the
+    // phone (the failure count, NS-09-R15) brings it back on a later visit.
+    expect(c).toMatch(/const \[letGoPending, setLetGoPending\] = useState\(false\);/);
+    expect(c).not.toMatch(/discardFailures|DISCARD_FAILURES|discard\.failures/i);
+    // The flag is only ever set to a plain true or false (never to something computed, never handed on as a value):
+    // the useState pair, then literal calls only.
+    expect(words(/\bsetLetGoPending\b/g)).toBe(1 + count('setLetGoPending(true)') + count('setLetGoPending(false)'));
+    // Turned on in one place only, the failed Let it go; a second failure on the same take sets the same flag again.
+    expect(count('setLetGoPending(true)')).toBe(1);
+    expect(handler).toMatch(/if \(!gone\) \{\s*setLetGoPending\(true\);/);
+    // One place shows it: a single line under one condition.
+    expect(count('testID="review.letGoPending"')).toBe(1);
+    expect(count('{letGoPending && (')).toBe(1);
+    // The words reach two places only, the line and the one announcement (plus that effect's dependency list), so no
+    // toast, second line or second announcement repeats them.
+    const reads = words(/\.letGoPending\b(?!")/g);
+    expect(count('{fill(r.letGoPending, { app: brand.name })}')).toBe(1);
+    expect(count('announce(fill(r.letGoPending, { app: brand.name }));')).toBe(1);
+    expect(count(', r.letGoPending]);')).toBe(1);
+    expect(reads).toBe(3);
+    expect(c).not.toMatch(/\[\s*['"`]letGoPending['"`]\s*\]/);
+    // For that take: another recording on this Review starts clean, line and announcement both.
+    expect(c).toMatch(/useEffect\(\(\) => \{\s*setLetGoPending\(false\);\s*letGoTold\.current = null;\s*\}, \[draft\?\.id\]\);/);
+  });
+
+  it('[NS-09-R4a] a delete that throws in Review leaves the take marked: Review removes no row and no file itself', () => {
+    // The same steps as Listen's Discard, whose throwing delete keeps the row marked discarding with its recording
+    // (sweep.disk.test.ts [NS-09-R3]); the line then says what is true. Steps compared as a set, so their order is free.
+    const steps = flat.match(/gone=letItGo\(id,uri,\{(.*?)\}\);/)?.[1].split(',').sort();
+    expect(steps).toEqual(['beginDiscard', 'deleteFile:(u)=>deleteIfPresent(newFile(u))', 'finishDiscard', 'onFailure:noteDiscardFailure']);
+    expect(count('letItGo(')).toBe(1);
+    expect(count('deleteIfPresent(')).toBe(1);
+    expect(c).not.toMatch(/\b(beginDiscard|finishDiscard|deleteDraft)\(|\.delete\(\)/);
+    // Nor handed on as a value (`.then(finishDiscard)`): each step is named twice, in the import and in letItGo's steps.
+    expect(words(/\bbeginDiscard\b/g)).toBe(2);
+    expect(words(/\bfinishDiscard\b/g)).toBe(2);
+    expect(c).not.toMatch(/\bdeleteDraft\b/);
+  });
+});

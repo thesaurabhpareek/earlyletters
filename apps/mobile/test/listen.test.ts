@@ -359,6 +359,11 @@ describe('[BL-924] Discard on Listen runs Let it go, as Review does', () => {
     expect(c.match(/\bletItGo\(/g)).toHaveLength(1);
     expect(c.match(/deleteIfPresent\(/g)).toHaveLength(1);
     expect(c).not.toMatch(/\.delete\(\)|deleteDraft/);
+    // Only letItGo runs the steps: a row removed beside it would leave the recording behind a vanished draft.
+    expect(c).not.toMatch(/\b(beginDiscard|finishDiscard)\(/);
+    // Nor passed on as a value (`.then(finishDiscard)`): each step is named twice, in the import and in letItGo's steps.
+    expect(c.match(/\bbeginDiscard\b/g)).toHaveLength(2);
+    expect(c.match(/\bfinishDiscard\b/g)).toHaveLength(2);
   });
 });
 
