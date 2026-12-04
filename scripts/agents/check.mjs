@@ -1,20 +1,60 @@
 #!/usr/bin/env node
 // Checks that the agent team is consistent: every roster agent has a charter
 // and a memory file, charters match the roster, every backlog owner role maps
-// to an agent, charters cite decisions instead of restating them, and harness
-// docs cite only scripts that exist (charter-lint.mjs). Runs in CI
+// to an agent, charters cite decisions instead of restating them, harness docs
+// cite only scripts that exist (charter-lint.mjs), and every backlog Status
+// starts with a listed value (BL-2277). Runs in CI
 // (.github/workflows/agents-check.yml).
 //
 //   node scripts/agents/check.mjs
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { checkRank } from "./rank-check.mjs";
-import { ROOT, loadRoster, ownerMap, externalOwners, parseBacklog, readText } from "./lib.mjs";
+import { ROOT, loadRoster, ownerMap, externalOwners, parseBacklog, readText, STATUS_VALUES } from "./lib.mjs";
 import { lintCharters, missingScriptCitations } from "./charter-lint.mjs";
 
 const CLAUDE_MODELS = new Set(["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-4-5-20251001"]);
 const OPENCODE_MODEL = /^openrouter\/[a-z0-9~-]+\/[a-z0-9.:-]+$/;
 const KINDS = new Set(["worker", "reviewer", "planner", "digest", "steward"]);
+
+// Backlog rows on develop whose Status starts with a word outside STATUS_VALUES (lib.mjs), when
+// BL-2277 made that an error. Each maps to the status the row should become. Only the backlog
+// owner edits those rows, so they warn here instead of failing. Delete an entry once the backlog
+// owner fixes its row: check() then warns "baseline entry no longer needed" until you do. Never
+// add an id: a new row with an unlisted status is fixed in its own PR.
+export const STATUS_BASELINE = new Map([
+  ["BL-348", '"partly done" (app part done in #165; the website, PR #144, is left), or "done" once PR #144 is merged'],
+  ["BL-2177", '"blocked (BL-2216)"'],
+]);
+
+/**
+ * Every backlog Status must start with a listed value (BL-2277). The dispatcher, brief and rank
+ * check compare single words such as "ready" and "blocked"; an unlisted word ("decided", "next",
+ * "in review") matches none of them, so the dispatcher silently skips the row as not ready.
+ */
+export function checkStatuses(tasks, baseline = STATUS_BASELINE) {
+  const errors = [];
+  const warnings = [];
+  const ids = new Set();
+  for (const t of tasks) {
+    ids.add(t.id);
+    if (t.statusText === undefined) continue; // no Status line at all: not this check's concern
+    const where = `backlog ${t.id} (docs/BACKLOG.md line ${t.line})`;
+    const fix = baseline.get(t.id);
+    if (t.statusValue) {
+      if (fix) warnings.push(`${where}: baseline entry no longer needed, its status "${t.statusValue}" is listed; delete ${t.id} from STATUS_BASELINE in scripts/agents/check.mjs`);
+      continue;
+    }
+    // Up to three words before any parenthesis or punctuation: "decided", "next", "in review".
+    const word = t.statusText.match(/^[^(,.;:]*/)[0].trim().split(/\s+/).slice(0, 3).join(" ").toLowerCase() || "(empty)";
+    if (fix) warnings.push(`${where}: status "${word}" is not a listed status value (baselined, BL-2277); the backlog owner changes it to ${fix}`);
+    else errors.push(`${where}: status "${word}" is not a listed status value; start the Status line with one of: ${STATUS_VALUES.join(", ")} (docs/BACKLOG.md header, ADR 0011)`);
+  }
+  for (const id of baseline.keys()) {
+    if (!ids.has(id)) warnings.push(`backlog ${id}: baseline entry no longer needed, the row is not in docs/BACKLOG.md; delete it from STATUS_BASELINE in scripts/agents/check.mjs`);
+  }
+  return { errors, warnings };
+}
 
 export function check(root = ROOT) {
   const errors = [];
@@ -89,6 +129,10 @@ export function check(root = ROOT) {
     for (const o of t.owners ?? []) if (o !== "founder" && !owners.has(o) && !external.has(o)) unknown.add(o);
   }
   for (const o of unknown) warnings.push(`backlog owner "${o}" maps to no agent; add it to an agent's backlog_owner_names`);
+
+  const statuses = checkStatuses(tasks);
+  errors.push(...statuses.errors);
+  warnings.push(...statuses.warnings);
 
   // Charters point at docs/DECISIONS.md; they never restate prices, dates or decision text.
   const lint = lintCharters(root);

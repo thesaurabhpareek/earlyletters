@@ -386,3 +386,104 @@ test("taken ids read four digits and never cut BL-1000 down to BL-100", () => {
   assert.equal(taken.has("BL-100"), false);
   assert.equal(takenIds([{ head: { ref: "x/bl-12345-y" }, title: "" }]).size, 0);
 });
+
+// ---------- BL-2277: the backlog Status vocabulary ----------
+
+// Namespace imports, so the tests below fail by assertion (not by a missing export) on code
+// that has no vocabulary check.
+import * as libNs from "./lib.mjs";
+import * as checkNs from "./check.mjs";
+
+/** A minimal consistent repo whose docs/BACKLOG.md is `backlog`; returns check()'s result. */
+function checkWithBacklog(backlog) {
+  const dir = mkdtempSync(join(tmpdir(), "status-"));
+  const roster = {
+    founder: "f", limits: { max_runs_per_day_total: 5, max_parallel: 1 }, engines: { opencode: { default_model: "openrouter/a/b", default_budget_usd: 1 } },
+    defaults: { max_turns: 1, timeout_minutes: 1, daily_runs: 1, wip_limit: 1, engine: "opencode" }, departments: { quality: "000000" },
+    agents: [{ handle: "qa", title: "QA", department: "quality", kind: "worker", backlog_owner_names: ["qa"] }],
+  };
+  const write = (p, t) => { mkdirSync(join(dir, p, ".."), { recursive: true }); writeFileSync(join(dir, p), t); };
+  write("agents/roster.json", JSON.stringify(roster));
+  write(".claude/agents/qa.md", "---\nname: qa\ndescription: d\nmodel: inherit\n---\nYou read first: docs/DECISIONS.md\n");
+  write("agents/qa/MEMORY.md", "# m\n");
+  write("docs/BACKLOG.md", backlog);
+  return check(dir);
+}
+
+const row = (id, status) => `#### ${id} Asha's row\n- Status: ${status}. Mode: agent. Owner: qa. Size: S.\n`;
+const statusErrors = (res) => res.errors.filter((e) => /^backlog BL-\d{3,4}\b/.test(e));
+const statusWarnings = (res) => res.warnings.filter((w) => /^backlog BL-\d{3,4}\b/.test(w));
+
+test("BL-2277: a Status that starts outside the vocabulary fails the check (\"in review\" is not listed, in-review is)", () => {
+  assert.ok(!libNs.STATUS_VALUES?.includes("in review") && libNs.STATUS_VALUES?.includes("in-review"), "the list has in-review, not in review");
+  const res = checkWithBacklog(["## M1", row("BL-901", "ready"), row("BL-902", "in review (PR #9)"), row("BL-903", "someday")].join("\n"));
+  const errs = statusErrors(res);
+  assert.equal(errs.length, 2, errs.join("\n"));
+  assert.match(errs[0], /^backlog BL-902 .*status "in review" is not a listed status value.*in-review/);
+  assert.match(errs[1], /^backlog BL-903 .*status "someday"/);
+  assert.deepEqual(res.errors, errs, "nothing else in the fixture repo fails");
+});
+
+test("BL-2277: every listed Status value passes, as written in the BACKLOG.md header and followed by punctuation or a parenthesis", () => {
+  // The header's "Status values:" line is the source; ADR 0011's five values are a subset of it.
+  const header = readFileSync(join(ROOT, "docs", "BACKLOG.md"), "utf8").split("\n").find((l) => l.startsWith("Status values:"));
+  // Each "; "-separated clause defines one value, the first backticked term in it ("`partly done (<what remains>)`").
+  const listed = header.replace(/^Status values:/, "").split(";").map((c) => c.match(/`([^`]+)`/)[1].replace(/\s*\(.*$/, ""));
+  assert.deepEqual(libNs.STATUS_VALUES ? [...libNs.STATUS_VALUES] : undefined, listed);
+  for (const v of ["ready", "blocked", "needs-decision", "in-review", "done"]) assert.ok(listed.includes(v), `ADR 0011 value ${v}`);
+
+  const rows = ["## M1"];
+  let n = 900;
+  for (const v of listed) {
+    for (const s of [v, `${v} (BL-001)`, `${v}, and more`, `${v}; more`, `${v}: more`, v[0].toUpperCase() + v.slice(1)]) rows.push(row(`BL-${n++}`, s));
+  }
+  rows.push(row(`BL-${n++}`, "blocked (BL-1)"), row(`BL-${n++}`, "partly done (PR #1 merged; left: the website)"), row(`BL-${n++}`, "partly  done (two spaces)"));
+  const good = checkWithBacklog(rows.join("\n"));
+  assert.deepEqual(statusErrors(good), []);
+  // The only status warnings are the baseline's own (its two rows are not in this fixture).
+  assert.deepEqual(statusWarnings(good).filter((x) => !/the row is not in docs\/BACKLOG\.md/.test(x)), []);
+  assert.equal(parseBacklog(row("BL-900", "partly done (x)"))[0].statusValue, "partly done");
+
+  // Near misses: a first word that merely starts like a value, or the space spelling of a hyphenated one.
+  const near = ["partly (half)", "done-ish", "readyx", "in progress", "needs founder", "decided (x)", "next, and blocked"];
+  const bad = checkWithBacklog(["## M1", ...near.map((s, i) => row(`BL-${950 + i}`, s))].join("\n"));
+  assert.equal(statusErrors(bad).length, near.length, statusErrors(bad).join("\n"));
+});
+
+test("BL-2277: a baselined row with an unlisted Status warns, names its word and the fix, and does not fail", () => {
+  assert.deepEqual(checkNs.STATUS_BASELINE ? [...checkNs.STATUS_BASELINE.keys()] : undefined, ["BL-348", "BL-2177"], "the baseline holds only these two ids");
+  const res = checkWithBacklog(["## M1", row("BL-348", "decided (founder, FT-04 item 7)"), row("BL-2177", "next, and blocked only on BL-2216")].join("\n"));
+  assert.deepEqual(statusErrors(res), []);
+  const w = statusWarnings(res);
+  assert.equal(w.length, 2, w.join("\n"));
+  assert.match(w[0], /^backlog BL-348 .*status "decided" .*"partly done".*"done"/);
+  assert.match(w[1], /^backlog BL-2177 .*status "next" .*"blocked \(BL-2216\)"/);
+
+  const odd = checkWithBacklog(["## M1", row("BL-348", "someday"), row("BL-2177", "next")].join("\n"));
+  assert.deepEqual(statusErrors(odd), [], "any unlisted word on a baselined id warns");
+  assert.match(statusWarnings(odd)[0], /BL-348 .*status "someday"/);
+
+  // Once the backlog owner fixes a row, the entry itself warns, so the baseline cannot outlive the fix.
+  const fixed = checkWithBacklog(["## M1", row("BL-348", "partly done (the website)"), row("BL-2177", "blocked (BL-2216)")].join("\n"));
+  assert.deepEqual(statusErrors(fixed), []);
+  assert.deepEqual(statusWarnings(fixed).map((x) => x.match(/^backlog (BL-\d+)/)[1]), ["BL-348", "BL-2177"]);
+  for (const x of statusWarnings(fixed)) assert.match(x, /baseline entry no longer needed/);
+  const gone = checkWithBacklog(["## M1", row("BL-901", "ready")].join("\n"));
+  assert.equal(gone.warnings.filter((x) => /baseline entry no longer needed, the row is not in/.test(x)).length, 2);
+});
+
+test("BL-2277: the develop backlog passes the check with exactly the two baselined status warnings", () => {
+  const res = check(ROOT);
+  assert.deepEqual(res.errors, []);
+  const w = statusWarnings(res);
+  assert.equal(w.length, 2, w.join("\n"));
+  // Pinned to the rows as they are: while a row keeps its unlisted word the warning names it; once
+  // the backlog owner fixes it (a BACKLOG.md-only PR), the warning says to delete the entry.
+  const byId = new Map(parseBacklog(readFileSync(join(ROOT, "docs", "BACKLOG.md"), "utf8")).map((t) => [t.id, t]));
+  for (const [id, word] of [["BL-348", "decided"], ["BL-2177", "next"]]) {
+    const mine = w.find((x) => x.startsWith(`backlog ${id} `));
+    assert.ok(mine, `a warning for ${id}`);
+    if (byId.get(id)?.statusValue) assert.match(mine, /baseline entry no longer needed/);
+    else assert.match(mine, new RegExp(`status "${word}" is not a listed status value`));
+  }
+});
