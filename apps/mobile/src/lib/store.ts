@@ -1578,19 +1578,37 @@ function outboxRows(c: RepoContext): number {
  * The mark and its scope are the same as Erase everything's, so a kill part way is finished at the next launch
  * (resumeEraseAtLaunch) and a retry removes only what existed at the mark.
  */
-export function eraseThisPhoneLocal(eraseAudio: AudioEraser, eraseFiles: DeviceFilesEraser): 'erased' | 'incomplete' | 'not_drained' {
+export function eraseThisPhoneLocal(
+  eraseAudio: AudioEraser,
+  eraseFiles: DeviceFilesEraser,
+  opts: EraseThisPhoneOptions = {},
+): 'erased' | 'incomplete' | 'not_drained' {
   const c = ctx();
   if (!eraseEverythingPending()) {
-    if (!eraseThisPhoneAllowed()) return 'not_drained';
+    if (!eraseThisPhoneAllowed(opts)) return 'not_drained';
     writeEraseMark(c); // with its scope, so a retry after a failed try keeps work written since (BL-775)
   }
   return eraseMarked(c, eraseAudio, eraseFiles);
 }
 
-/** Whether eraseThisPhoneLocal would begin: everything this phone holds of the account is on the server. */
-export function eraseThisPhoneAllowed(): boolean {
+/**
+ * Erase anyway (the CPO's draft ruling for BL-2287, 27 Nov, stream 5; not yet recorded): set only by the screen's
+ * second confirm, which names what goes. Without it, anything only on this phone stops the wipe (fail closed).
+ */
+export interface EraseThisPhoneOptions {
+  eraseAnyway?: boolean;
+}
+
+/**
+ * Whether eraseThisPhoneLocal would begin: everything this phone holds of the account is on the server. With
+ * `eraseAnyway`, what only this phone holds (recordings, pictures, letters the server does not have) no longer stops it,
+ * but the drain still must have left the outbox empty, so a queued op is never wiped unsent ('not_drained').
+ */
+export function eraseThisPhoneAllowed(opts: EraseThisPhoneOptions = {}): boolean {
   const c = ctx();
-  return localDeletionAllowed() || (outboxRows(c) === 0 && wipe.onlyOnThisPhone(c, { queuedOnItsWay: false }) === 0);
+  if (localDeletionAllowed()) return true;
+  if (outboxRows(c) !== 0) return false;
+  return opts.eraseAnyway === true || wipe.onlyOnThisPhone(c, { queuedOnItsWay: false }) === 0;
 }
 
 /**

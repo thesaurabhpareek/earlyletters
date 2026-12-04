@@ -26,7 +26,7 @@ vi.mock('../src/lib/days', () => ({ eraseDaysFile: () => {} }));
 vi.mock('../src/lib/moments', () => ({ eraseMomentsFile: () => {} }));
 vi.mock('../src/lib/family/pending-invite', () => ({ clearPendingInvite: async () => {} }));
 vi.mock('../src/lib/reminders/scheduler', () => ({ forgetReminders: async () => {} }));
-vi.mock('../src/lib/supabase/secure-storage', () => ({ secureStorage: { removeItem: async () => {} } }));
+vi.mock('../src/lib/supabase/secure-storage', () => ({ secureStorage: { removeItem: async () => {}, getItem: async () => null } }));
 vi.mock('../src/lib/store', () => ({
   eraseEverythingPending: () => false,
   finishEraseEverything: () => {},
@@ -39,9 +39,17 @@ vi.mock('../src/lib/store', () => ({
     files();
     return 'erased';
   },
+  // Erase this phone only (BL-2287, Review A N2 and Review B mutant F on #2222): refused when not drained, the same way.
+  eraseThisPhoneAllowed: () => h.allowed,
+  eraseThisPhoneLocal: (_audio: unknown, files: () => void) => {
+    if (!h.allowed) return 'not_drained';
+    h.goneWhenFilesGo = getPending()?.source === null;
+    files();
+    return 'erased';
+  },
 }));
 
-import { eraseEverything } from '../src/lib/erase-everything';
+import { eraseEverything, eraseThisPhone } from '../src/lib/erase-everything';
 import { dropQueuedAdopts } from '../src/lib/photos/adopt';
 import { PendingPhoto } from '../src/lib/photos/pending';
 import { getPending, registerPending } from '../src/lib/photos/registry';
@@ -83,6 +91,23 @@ describe('[BL-1488-3] Erase everything discards the pending picture', () => {
     h.allowed = false;
     const pic = await pendingPicture();
     await expect(eraseEverything()).resolves.toBe('signed_in');
+    expect(pic.p.source).not.toBeNull();
+    expect(pic.left()).toEqual([URI]);
+  });
+});
+
+describe('[BL-2287] Erase this phone only discards the pending picture only when the wipe begins', () => {
+  it('[BL-2287] the picture and the picker original are gone, before the files go', async () => {
+    const pic = await pendingPicture();
+    await expect(eraseThisPhone()).resolves.toBe('erased');
+    expect(pic.p.source).toBeNull();
+    expect(pic.left()).toEqual([]);
+    expect(h.goneWhenFilesGo).toBe(true);
+  });
+  it('[BL-2287] a refused erase (not drained) keeps the picture held in memory and its original', async () => {
+    h.allowed = false;
+    const pic = await pendingPicture();
+    await expect(eraseThisPhone()).resolves.toBe('not_drained');
     expect(pic.p.source).not.toBeNull();
     expect(pic.left()).toEqual([URI]);
   });

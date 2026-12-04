@@ -1291,9 +1291,69 @@ describe('[F17-REQ-026] lib/erase-everything.ts eraseThisPhone, the wrapper Eras
     await app.ledger.syncLedger(app.store.ledgerDb());
     h.keychain.set('scribe.auth.appleUser', 'stand-in.apple.user');
     h.keychain.set('scribe.auth.deviceId', 'ab'.repeat(32));
+    // BL-2287: the Supabase session item (supabase/session-key.ts), as a local sign-out that threw leaves it. The
+    // provider reports signed out either way (session-provider.tsx), so the wipe cannot rely on it being gone.
+    h.keychain.set('scribe.auth', 'stand-in.session');
     expect(app.store.localDeletionAllowed()).toBe(false);
     return app;
   }
+
+  it('[BL-2287] the session item a failed local sign-out left behind goes with the wipe, so the empty phone holds no session', async () => {
+    const app = await synced();
+    expect(await app.all.eraseThisPhone()).toBe('erased');
+    expect(h.keychain.has('scribe.auth')).toBe(false);
+    expect(rows('entries') + rows('children') + rows('settings')).toBe(0);
+  });
+
+  it('[BL-2287] a retry after a failed try (the mark stands) removes it too', async () => {
+    const app = await synced();
+    const fail = () => {
+      throw new Error('a file would not go');
+    };
+    expect(app.store.eraseThisPhoneLocal(app.erase.eraseAudioFile, fail)).toBe('incomplete'); // the store's part alone
+    expect(h.keychain.has('scribe.auth')).toBe(true);
+    expect(await app.all.eraseThisPhone()).toBe('erased');
+    expect(h.keychain.has('scribe.auth')).toBe(false);
+  });
+
+  it('[BL-2287] a session item that will not leave the Keychain: session_left, and nothing else changes', async () => {
+    const app = await synced();
+    h.failRemoveKey = 'scribe.auth';
+    expect(await app.all.eraseThisPhone()).toBe('session_left');
+    expect(h.keychain.get('scribe.auth')).toBe('stand-in.session');
+    expect(rows('entries')).toBe(1);
+    expect(app.store.eraseEverythingPending()).toBe(false);
+    expect(h.keychain.has('scribe.auth.deviceId')).toBe(true);
+    expect(h.calls).not.toContain('reminders:forget');
+  });
+
+  it('[BL-2287] a refused wipe (a recording only here, no erase anyway) leaves the session item as it found it', async () => {
+    const app = await synced();
+    db.run('UPDATE entries SET audio_uri = ?', take('0A1B2C3D-0000-4000-8000-00000000A5A9'));
+    expect(await app.all.eraseThisPhone()).toBe('not_drained');
+    expect(h.keychain.has('scribe.auth')).toBe(true);
+  });
+
+  it('[BL-2287] erase anyway (CPO draft ruling): a recording only here is erased with everything else, the session item too', async () => {
+    const app = await synced();
+    const a1 = take('0A1B2C3D-0000-4000-8000-00000000A5A1');
+    db.run('UPDATE entries SET audio_uri = ?', a1);
+    expect(await app.all.eraseThisPhone({ eraseAnyway: true })).toBe('erased');
+    expect(has(a1)).toBe(false);
+    expect(rows('entries') + rows('children') + rows('settings')).toBe(0);
+    expect([...h.keychain.keys()]).toEqual([]);
+  });
+
+  it('[BL-2287] erase anyway never wipes a queued op unsent: not_drained, nothing erased, the session item kept', async () => {
+    const app = await synced();
+    db.run(
+      "INSERT INTO sync_outbox (op_id, lane, type, entity_id, payload, created_at, next_attempt_at) VALUES ('0199a5b0-0000-7000-8000-0000000c0001', 2, 'entry.erase', '0199a5b0-0000-7000-8000-0000000c0002', '{}', ?, '2999-01-01T00:00:00.000Z')",
+      new Date().toISOString(),
+    );
+    expect(await app.all.eraseThisPhone({ eraseAnyway: true })).toBe('not_drained');
+    expect(rows('entries')).toBe(1);
+    expect(h.keychain.has('scribe.auth')).toBe(true);
+  });
 
   it('erases the rows, the free-letter Keychain item, the sign-in leftovers and the reminders', async () => {
     const app = await synced();

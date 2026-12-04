@@ -23,7 +23,16 @@
  *  M8 store.ts eraseThisPhoneAllowed: the outbox-empty check removed (a queued delete wiped unsent);
  *  M9 wipe.ts onlyOnThisPhone: the conflict-copy clause removed;
  *  M10 store.ts eraseThisPhoneBlockers: the term for queued ops the drain does not send removed;
- *  M11 wipe.ts onlyOnThisPhone: the recordings and pictures clause removed.
+ *  M11 wipe.ts onlyOnThisPhone: the recordings and pictures clause removed;
+ *  M12 wipe.ts onlyOnThisPhone: the letter-recordings term limited to live letters (`AND deleted_at IS NULL`);
+ *  M13 wipe.ts onlyOnThisPhone: the pictures term limited to pictures of live letters (joined to entries);
+ *  M14 wipe.ts onlyOnThisPhone: `c.id IS NULL` removed from the letters clause (a letter whose book row is missing);
+ *  M15 erase-this-phone.logic.ts: `eraseAnyway` read as always set (the refusal no longer fails closed);
+ *  M16 erase-this-phone.logic.ts: `eraseAnyway` not passed to the wipe (an erase anyway refused after the sign-out);
+ *  M17 store.ts eraseThisPhoneAllowed: with `eraseAnyway`, the outbox-empty check skipped (a queued op wiped unsent).
+ * BL-2287 (M12 to M17): the tests the Reviews of #2222 asked for, and the logic half of the CPO's draft ruling for
+ * BL-2287 (27 Nov, stream 5): an explicit erase-anyway input. The screen's own mutant (the input set before the
+ * confirm) waits for the screen PR.
  * The lib/erase-everything.ts eraseThisPhone wrapper (Keychain, reminders) is held in erase-all.test.ts.
  * Not seen on a phone: real Supabase Auth, the Keychain, the React provider. Fictional family "Asha" only (CLAUDE.md).
  */
@@ -157,18 +166,19 @@ function provider(opts: { drain: boolean; stayWhileWaiting?: boolean }) {
   };
 }
 
-function deps(p: ReturnType<typeof provider>, over: Partial<EraseThisPhoneDeps> = {}): EraseThisPhoneDeps & { erased: number } {
+function deps(p: ReturnType<typeof provider>, over: Partial<EraseThisPhoneDeps> = {}): EraseThisPhoneDeps & { erased: number; audio: string[] } {
   const d = {
     erased: 0,
+    audio: [] as string[],
     signedIn: () => true,
     blockers: () => store.eraseThisPhoneBlockers(),
     signOut: () => p.signOut(),
     onWaiting: () => p.log.push('waiting'),
     whenSignedOut: () => p.whenSignedOut(),
-    erase: async () => {
+    erase: async (o: { eraseAnyway: boolean }) => {
       d.erased++;
       p.log.push('erase');
-      const r = store.eraseThisPhoneLocal(() => {}, () => {});
+      const r = store.eraseThisPhoneLocal((uri) => void (uri && d.audio.push(uri)), () => {}, o);
       if (r === 'erased') store.finishEraseEverything();
       return r;
     },
@@ -178,8 +188,8 @@ function deps(p: ReturnType<typeof provider>, over: Partial<EraseThisPhoneDeps> 
 }
 
 beforeAll(async () => {
-  server = await startSyncServer({ users: Array.from({ length: 18 }, (_, i) => `0192f0aa-0000-7000-8000-${String(i + 1).padStart(12, '0')}`), protocol: 'v1' });
-  await server.consent(...Array.from({ length: 18 }, (_, i) => `0192f0aa-0000-7000-8000-${String(i + 1).padStart(12, '0')}`));
+  server = await startSyncServer({ users: Array.from({ length: 24 }, (_, i) => `0192f0aa-0000-7000-8000-${String(i + 1).padStart(12, '0')}`), protocol: 'v1' });
+  await server.consent(...Array.from({ length: 24 }, (_, i) => `0192f0aa-0000-7000-8000-${String(i + 1).padStart(12, '0')}`));
 }, 180_000);
 
 let ASHA = '';
@@ -364,6 +374,36 @@ describe('[F17-REQ-026] what the server never holds stops Erase this phone only'
     expect(outboxRows()).toBe(1);
   });
 
+  it('[BL-2287] a recording of a letter in Recently deleted (it can still be restored, and only this phone has it)', async () => {
+    const [id] = await drainedPhone();
+    db.run('UPDATE entries SET audio_uri = ? WHERE id = ?', 'file:///phone/Documents/recording-asha-deleted.m4a', id);
+    expect(store.deleteEntry(id)).toBe(true);
+    await (await engine()).sync();
+    expect(outboxRows()).toBe(0);
+    expect(db.get<{ d: string | null }>('SELECT deleted_at AS d FROM entries WHERE id = ?', id)!.d).not.toBeNull();
+    await expectOnlyHere();
+  });
+
+  it('[BL-2287] a picture kept with a letter in Recently deleted', async () => {
+    const [id] = await drainedPhone();
+    db.run(
+      "INSERT INTO entry_media (id, entry_id, kind, ext, bytes, sha256, added_at) VALUES (?, ?, 'photo', 'jpg', 1000, ?, ?)",
+      uuid7(), id, 'cd'.repeat(32), iso(),
+    );
+    expect(store.deleteEntry(id)).toBe(true);
+    await (await engine()).sync();
+    expect(outboxRows()).toBe(0);
+    expect(db.get<{ n: number }>('SELECT COUNT(*) AS n FROM entry_media')!.n).toBe(1);
+    await expectOnlyHere();
+  });
+
+  it('[BL-2287] a live letter whose book row is missing (sync sends no letter without its book, so only this phone has it)', async () => {
+    const [id] = await drainedPhone();
+    db.run('DELETE FROM children WHERE id = ?', ASHA); // a synced letter's book cannot be changed (BL-1497): its row goes
+    expect(db.get<{ s: string }>('SELECT sync_state AS s FROM entries WHERE id = ?', id)!.s).toBe('synced');
+    await expectOnlyHere();
+  });
+
   it('a queued delete of a synced letter (no live row shows it) with a sign-out that does not drain: nothing is erased', async () => {
     const [id] = await drainedPhone();
     expect(store.deleteEntry(id)).toBe(true);
@@ -372,6 +412,58 @@ describe('[F17-REQ-026] what the server never holds stops Erase this phone only'
     expect(await eraseThisPhoneOnly(deps(provider({ drain: false })))).toBe('not_drained');
     expect(outboxRows()).toBe(1);
     expect(localLetters()).toBe(7);
+  });
+});
+
+/** A signed-in phone with 2 letters still queued, one of them with a recording (the server never holds one). */
+async function queuedWithRecording(): Promise<string[]> {
+  const queued = await phoneWithTwoQueued();
+  db.run('UPDATE entries SET audio_uri = ? WHERE id = ?', 'file:///phone/Documents/recording-asha-moon.m4a', queued[0]);
+  expect(store.eraseThisPhoneBlockers()).toBeGreaterThan(0);
+  return queued;
+}
+
+describe('[F17-REQ-026] erase anyway (the CPO draft ruling for BL-2287): only the explicit input lets a phone with something only here be erased', () => {
+  it('without the input (absent, false, or not exactly true) only_here still refuses before signing out, nothing changed', async () => {
+    await queuedWithRecording();
+    for (const opts of [undefined, {}, { eraseAnyway: false }, { eraseAnyway: 'yes' as unknown as boolean }]) {
+      const p = provider({ drain: true });
+      const signOut = vi.fn(p.signOut);
+      const d = deps(p, { signOut });
+      expect(await eraseThisPhoneOnly(d, opts)).toBe('only_here');
+      expect(signOut).not.toHaveBeenCalled();
+      expect(d.erased).toBe(0);
+    }
+    expect(outboxRows()).toBe(2);
+    expect(localLetters()).toBe(7);
+    expect(await serverLetters()).toBe(5);
+  });
+
+  it('with it, a phone holding a recording is drained, signed out, and only then wiped (the recording erased with it)', async () => {
+    const queued = await queuedWithRecording();
+    const p = provider({ drain: true });
+    const d = deps(p);
+    expect(await eraseThisPhoneOnly(d, { eraseAnyway: true })).toBe('erased');
+    expect(p.log).toEqual(['waiting', 'drained', 'session removed', 'erase']);
+    const onServer = (await serverRows()).map((r) => r.id);
+    for (const id of queued) expect(onServer).toContain(id);
+    expect(await serverLetters()).toBe(7);
+    expect(d.audio).toEqual(['file:///phone/Documents/recording-asha-moon.m4a']);
+    expect(phoneRows()).toBe(0);
+    expect(store.eraseEverythingPending()).toBe(false);
+  });
+
+  it('with it, a sign-out that ends with the queue not drained still ends not_drained and erases nothing', async () => {
+    await queuedWithRecording();
+    const p = provider({ drain: false });
+    const d = deps(p);
+    expect(await eraseThisPhoneOnly(d, { eraseAnyway: true })).toBe('not_drained');
+    expect(d.erased).toBe(1);
+    expect(d.audio).toEqual([]);
+    expect(outboxRows()).toBe(2);
+    expect(localLetters()).toBe(7);
+    expect(store.eraseEverythingPending()).toBe(false);
+    expect(await serverLetters()).toBe(5);
   });
 });
 
