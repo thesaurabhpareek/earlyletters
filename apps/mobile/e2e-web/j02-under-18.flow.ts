@@ -23,14 +23,9 @@ function watch(page: Page) {
 }
 
 test('[J02] under 18: the calm stop, the 24 hour wait, the way back', async ({ app, record }) => {
-  // BL-2008: the page clock starts 26 hours before now, so the No is stored a day back; later the clock is set to now and the
-  // stop screen's own once-a-minute check finds the day over, as on a phone left open. A single 25 hour
-  // clock.fastForward is not used: after that jump the way back showed but its press kept the stop screen (web journeys
-  // runs on #2264, 4 Dec 2026), while the same press after setSystemTime and runFor returned the question. The screen's
-  // own rule is pinned in test/age-gate-way-back.test.ts.
-  const now = Date.now();
-  await app.clock.install({ time: now - 26 * 60 * 60 * 1000 });
-  await app.reload();
+  // BL-2008: this flow opens the stop screen inside the 24 hours (the reload below), then the day passes while it is open.
+  // Until the fix in age-gate-screen.tsx the React Compiler kept that screen's first "I answered by mistake" handler, which
+  // saw the window as shut, so the press did nothing. test/age-gate-way-back.test.ts pins it on the compiled screen.
   const why = watch(app);
   const step = journey(record, 'J02', 'under-18', 1, 'J01-01');
   await app.getByRole('radio', { name: 'No' }).click();
@@ -51,9 +46,12 @@ test('[J02] under 18: the calm stop, the 24 hour wait, the way back', async ({ a
   await expect(app.getByRole('heading', { name: /is currently for adults 18 and over$/ })).toBeVisible();
   await step('unhappy', 'Reopening the app: still stopped', 'Relaunching shows the same stop line. The answer cannot be retried by restarting.');
 
-  // A day later: the page clock moves to now (26 hours after the stored No) and the screen's minute check runs.
-  await app.clock.setSystemTime(now);
-  await app.clock.runFor('01:05');
+  // 25 hours later (the page clock moves; the stored time of the No does not).
+  await app.clock.install();
+  await app.reload();
+  await expect(app.getByText(/adults 18 and over/).first()).toBeVisible();
+  await app.waitForTimeout(1500);
+  await app.clock.fastForward('25:00:00');
   try {
     await expect.poll(() => waiting(app)).toBe(false);
   } catch (e) {
@@ -61,11 +59,11 @@ test('[J02] under 18: the calm stop, the 24 hour wait, the way back', async ({ a
     const state = await mistake
       .evaluate((el) => ({ ariaHidden: el.closest('[aria-hidden]')?.getAttribute('aria-hidden') ?? null, pointerEvents: getComputedStyle(el).pointerEvents, opacity: getComputedStyle(el).opacity }))
       .catch((err: Error) => `unreadable: ${err.message}`);
-    throw new Error(why(`the way back stayed waiting after the day passed; gate.stop.mistake state ${JSON.stringify(state)}\n${(e as Error).message}`));
+    throw new Error(why(`the way back stayed waiting after 25 hours; gate.stop.mistake state ${JSON.stringify(state)}\n${(e as Error).message}`));
   }
-  await expect(btn(app, /by mistake/i), why('the "I answered by mistake" button is not visible after the day passed')).toBeVisible();
+  await expect(btn(app, /by mistake/i), why('the "I answered by mistake" button is not visible after 25 hours')).toBeVisible();
   expect(await app.getByTestId('gate.stop.mistake').getAttribute('aria-hidden'), 'the way back is hidden from assistive tech').not.toBe('true');
-  await step('unhappy', 'After 24 hours: "I answered by mistake"', 'Only once a day has passed does the stop screen offer a way back, one quiet pill under the line. (The page clock moved to 26 hours after the No and the screen\'s own minute check ran; the logic is the app\'s own.)');
+  await step('unhappy', 'After 24 hours: "I answered by mistake"', 'Only once a day has passed does the stop screen offer a way back, one quiet pill under the line. (Browser clock moved forward 25 hours; the logic is the app\'s own.)');
   await btn(app, /by mistake/i).click();
   await expect(app.getByTestId('gate.stop'), why('the stop screen is still showing after "I answered by mistake"')).toHaveCount(0);
   await expect(app.getByText('Are you 18 or older?'), why('the question did not return after "I answered by mistake"')).toBeVisible();

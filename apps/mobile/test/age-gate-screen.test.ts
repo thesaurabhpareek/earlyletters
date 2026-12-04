@@ -48,7 +48,8 @@ describe('[F2] Before you begin: two controls on one screen (design 2.1, COMPONE
     expect(screen).toMatch(/useState<boolean \| null>\(null\)/);
     expect(screen).toMatch(/const \[agreed, setAgreed\] = useState\(false\)/);
     // "I answered by mistake" resets both.
-    const mistake = screen.slice(screen.indexOf('const answeredByMistake'), screen.indexOf('const windowPassed'));
+    const from = screen.indexOf('const answeredByMistake');
+    const mistake = screen.slice(from, screen.indexOf('\n  };', from));
     expect(mistake).toMatch(/setAdult\(null\)/);
     expect(mistake).toMatch(/setAgreed\(false\)/);
   });
@@ -114,7 +115,11 @@ describe('[BL-420] the way back opens only inside the window that offers it (CCO
     const body = screen.slice(at, screen.indexOf('\n  };', at));
     expect(body).toMatch(/^const answeredByMistake = \(\) => \{\s*if \(!windowPassed\) return;/);
     expect(body.indexOf('if (!windowPassed) return;')).toBeLessThan(body.indexOf('reopenAgeGate()'));
-    // windowPassed is a const declared after the handler: it is only read when the handler runs, never at declaration.
-    expect(screen.indexOf('const windowPassed')).toBeGreaterThan(at);
+    // BL-2008: windowPassed is declared before the handler. The React Compiler memoizes the handler by what it reads;
+    // declared after it, the handler was keyed on refresh alone and kept the first render's windowPassed, so a stop
+    // screen opened inside the 24 hours never let the person back (age-gate-way-back.test.ts runs the compiled screen).
+    const decl = screen.indexOf('const windowPassed');
+    expect(decl).toBeGreaterThan(0);
+    expect(decl).toBeLessThan(at);
   });
 });

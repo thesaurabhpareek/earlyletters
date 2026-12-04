@@ -5,10 +5,23 @@
  * screen's own component function under test/helpers/mini-react.ts and reads the element tree it returns, so a change
  * that leaves the stop line up after the press fails here, not only in the web journey J02.
  * The native seams (React Native, Reanimated, the design system) are stood in by plain element names; nothing renders.
+ *
+ * The app is built with the React Compiler (app.config.ts, experiments.reactCompiler), which memoizes handlers by what
+ * it sees them read. The second block compiles the screen with the same compiler the build uses (through
+ * babel-preset-expo) and runs the same press: on the old code the compiled handler was kept from the first render, so a
+ * stop screen opened inside the 24 hours never let the person back, which the source alone does not show.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('react', async () => (await import('./helpers/mini-react')).reactStandIn);
+// The compiler's memo cache: one array per component, kept between renders like any hook slot.
+vi.mock('react/compiler-runtime', async () => {
+  const { reactStandIn } = await import('./helpers/mini-react');
+  return { c: (n: number) => reactStandIn.useMemo(() => new Array(n).fill(Symbol.for('react.memo_cache_sentinel')), []) };
+});
 
 const gate = vi.hoisted(() => ({ reopen: vi.fn(), answer: vi.fn(), accept: vi.fn() }));
 vi.mock('@/lib/age-gate', () => ({ reopenAgeGate: gate.reopen, answerAgeGate: gate.answer, acceptBeforeYouBegin: gate.accept }));
@@ -72,9 +85,11 @@ function walk(node: unknown, out: El[] = []): El[] {
 const byId = (tree: unknown, id: string) => walk(tree).filter((e) => e.props.testID === id);
 const texts = (tree: unknown) => walk(tree).flatMap((e) => (typeof e.props.children === 'string' ? [e.props.children] : []));
 
-function screen(decision: 'stop' | 'ask') {
+type Screen = typeof AgeGateScreen;
+
+function screen(decision: 'stop' | 'ask', Component: Screen = AgeGateScreen) {
   const props = { decision: decision as 'stop' | 'ask' | 'agree', refresh: vi.fn() };
-  const run = renderHook(() => AgeGateScreen(props));
+  const run = renderHook(() => Component(props));
   return {
     props,
     tree: () => run.result.current,
@@ -147,5 +162,56 @@ describe('[BL-2008] the stop screen: "I answered by mistake"', () => {
     const s = screen('ask');
     expect(byId(s.tree(), 'gate.stop')).toHaveLength(0);
     expect(texts(s.tree())).toContain(copy.ageGate.title);
+  });
+});
+
+describe('[BL-2008] the same press, compiled by the React Compiler as the app is built', () => {
+  const dir = path.join(__dirname, `.compiled-${process.pid}`);
+  let Compiled: Screen;
+
+  beforeAll(async () => {
+    // The compiler copy that babel-preset-expo loads, so this is the build's own memoization.
+    const fromPreset = createRequire(require.resolve('babel-preset-expo'));
+    const babel = fromPreset('@babel/core') as { transformSync(code: string, opts: object): { code?: string | null } | null };
+    const file = path.join(__dirname, '../src/components/gate/age-gate-screen.tsx');
+    const out = babel.transformSync(fs.readFileSync(file, 'utf8'), {
+      filename: file,
+      babelrc: false,
+      configFile: false,
+      presets: [[fromPreset.resolve('@babel/preset-typescript'), { isTSX: true, allExtensions: true }]],
+      plugins: [fromPreset.resolve('babel-plugin-react-compiler'), fromPreset.resolve('@babel/plugin-syntax-jsx')],
+    });
+    expect(out?.code).toContain('react/compiler-runtime');
+    fs.mkdirSync(dir, { recursive: true });
+    const target = path.join(dir, 'age-gate-screen.tsx');
+    fs.writeFileSync(target, out!.code!);
+    Compiled = ((await import(target)) as { AgeGateScreen: Screen }).AgeGateScreen;
+  });
+  afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
+  beforeEach(() => {
+    gate.reopen.mockReset();
+    gate.answer.mockReset();
+  });
+
+  it('[BL-2008] a screen opened inside the 24 hours lets the person back once they pass', () => {
+    const s = screen('stop', Compiled);
+    s.pressWayBack();
+    expect(gate.reopen).not.toHaveBeenCalled();
+    s.decide('ask');
+    s.pressWayBack();
+    expect(gate.reopen).toHaveBeenCalledTimes(1);
+    expect(byId(s.tree(), 'gate.stop')).toHaveLength(0);
+    expect(texts(s.tree())).toContain(copy.ageGate.title);
+  });
+
+  it('[BL-2008] a screen opened after the 24 hours, then stopped by a No, gives no way back until they pass again', () => {
+    const s = screen('ask', Compiled);
+    const answers = () => walk(s.tree()).filter((e) => 'adult' in e.props && 'onChoose' in e.props)[0];
+    (answers().props.onChoose as (v: boolean) => void)(false);
+    (byId(s.tree(), 'gate.continue')[0].props.onPress as () => void)();
+    s.decide('stop');
+    s.pressWayBack();
+    expect(gate.reopen).not.toHaveBeenCalled();
+    expect(byId(s.tree(), 'gate.stop')).toHaveLength(1);
   });
 });
