@@ -2,7 +2,7 @@
 // The row's done-when, on real bundles: every case copies this checkout (tracked and untracked files git does not
 // ignore, node_modules linked) to a scratch folder, changes the copy the way one route past PR #2124's static scan
 // would, and runs the check, which makes real `expo export:embed` bundles of the real app. Nothing here writes a
-// bundle by hand. About 16 exports (35 to 40 s each on 4 cores) and one `expo prebuild`, which downloads Expo's
+// bundle by hand. About 37 exports (35 to 40 s each on 4 cores) and one `expo prebuild`, which downloads Expo's
 // template from npm, so it is opt in: without BL2272_BUNDLES=1 every case is skipped and says why.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -16,7 +16,7 @@ import { canaries, checkTexts, exportEmbed, buildEnv, main } from './phase-switc
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const RUN = process.env.BL2272_BUNDLES === '1';
 const SKIP = RUN ? false : 'set BL2272_BUNDLES=1 to build real bundles (about 10 minutes)';
-const LONG = 20 * 60_000;
+const LONG = 30 * 60_000;
 const scratch = [];
 after(() => {
   for (const d of scratch) rmSync(d, { recursive: true, force: true });
@@ -56,7 +56,9 @@ test('[BL-2272] the store profiles pass, and the positive control sees EXPO_PUBL
   const root = copyOfCheckout();
   const r = await check(root, ['--store-profiles', '--control']);
   assert.equal(r.code, 0, r.text);
-  for (const p of ['preview', 'production', 'testflight']) assert.match(r.text, new RegExp(`BL-2272 ${p}: every phase switch is off\\. 8 switch sites`), p);
+  for (const p of ['preview', 'production', 'testflight']) {
+    assert.match(r.text, new RegExp(`BL-2272 ${p}: every phase switch is off\\. 8 switch sites.*Unset and all-on exports change nothing but those sites\\. Positive control: all 8 reads say on`), p);
+  }
   assert.match(r.text, /positive control: with EXPO_PUBLIC_VIDEO=on the check fails on EXPO_PUBLIC_VIDEO/);
 });
 
@@ -85,8 +87,9 @@ module.exports = {
   );
   const r = await check(root, ['--profile', 'production']);
   assert.equal(r.code, 1, r.text);
-  assert.match(r.text, /capabilities\.ts \(module \d+\) must hold each switch value exactly once; .*so EXPO_PUBLIC_VIDEO is read somewhere/);
-  assert.match(r.text, /EXPO_PUBLIC_VIDEO is on in the emitted code/);
+  // The transformer rewrites the read in every export, the canary one too, so the census finds the gap and the
+  // emitted reader, run, reports the value.
+  assert.match(r.text, /capabilities\.ts \(module \d+\) must hold each switch value exactly once; .*so EXPO_PUBLIC_VIDEO is not read from the build env there/);
   assert.match(r.text, /EXPO_PUBLIC_VIDEO is on: the emitted capabilities\.ts says so when run/);
 });
 
@@ -124,7 +127,7 @@ module.exports = (config) =>
   assert.match(readFileSync(join(app, 'src/lib/photos/flag.ts'), 'utf8'), /parsePhotosFlag\('on'\)/, 'prebuild ran the mod');
   const r = await check(root, ['--profile', 'production']);
   assert.equal(r.code, 1, r.text);
-  assert.match(r.text, /expected one lib\/photos\/flag\.ts module holding EXPO_PUBLIC_PHOTOS, found 0/);
+  assert.match(r.text, /lib\/photos\/flag\.ts \(module \d+\) must hold EXPO_PUBLIC_PHOTOS exactly once and no other switch; it holds no switch value/);
   assert.match(r.text, /EXPO_PUBLIC_PHOTOS is on: the emitted lib\/photos\/flag\.ts says so when run/);
 });
 
@@ -144,15 +147,16 @@ for (const line of require('fs').readFileSync(require('path').join(__dirname, '.
   );
   const r = await check(root, ['--profile', 'testflight']);
   assert.equal(r.code, 1, r.text);
-  assert.match(r.text, /so EXPO_PUBLIC_VIDEO is read somewhere/);
-  assert.match(r.text, /EXPO_PUBLIC_VIDEO is on in the emitted code/);
+  assert.match(r.text, /so EXPO_PUBLIC_VIDEO is not read from the build env there/);
   assert.match(r.text, /EXPO_PUBLIC_VIDEO is on: the emitted capabilities\.ts says so when run/);
 });
 
 test('[BL-2272] route 4: a test file under src/app that require.context bundles with no import fails the check', { skip: SKIP, timeout: LONG }, async () => {
   const root = copyOfCheckout();
   // vitest collects src/**/*.test.ts (apps/mobile/vitest.config.ts), and Expo Router's context keeps every .ts under
-  // src/app but +api, +html and +native-intent. Its read treats any set value as on, so "off" ships as on.
+  // src/app but +api, +html and +native-intent. Its read treats any set value as on, so "off" ships as on. Metro's
+  // Release transform folds `!!"off"` to `true` (constantFoldingPlugin), so no canary survives in it: it shows
+  // because the module's code changes when the switches are left out of the env (measured 4 Dec 2026).
   writeFileSync(
     join(root, 'apps/mobile/src/app/phase-gate.test.ts'),
     `import { expect, it } from 'vitest';
@@ -166,7 +170,7 @@ it('reads the video switch', () => {
   );
   const r = await check(root, ['--profile', 'preview']);
   assert.equal(r.code, 1, r.text);
-  assert.match(r.text, /module \d+ holds EXPO_PUBLIC_VIDEO but is neither phase switch reader/);
+  assert.match(r.text, /with every phase switch left out of the env, the code changes outside the switch sites, at byte \d+ \(module \d+, at "var videoOn = false;"\)/);
 });
 
 test('[BL-2272] --bundle: an artifact built on a warm Metro cache with CI set carries the cached on, and fails', { skip: SKIP, timeout: LONG }, async () => {
@@ -203,5 +207,5 @@ test('[BL-2272] exportEmbed gives each export an empty Metro cache, so two expor
   assert.equal(a.status, 'ok');
   assert.equal(b.status, 'ok');
   assert.ok(b.text.includes(`"${c.EXPO_PUBLIC_VIDEO}"`), 'the second export inlined its own value, not the first one cached');
-  assert.equal(checkTexts(b.text, a.text, c, 'testflight').ok, true);
+  assert.equal(checkTexts({ canary: b.text, target: a.text }, c, 'testflight').ok, true);
 });

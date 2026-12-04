@@ -1,0 +1,21 @@
+--- a/.github/workflows/ios-compile.yml
++++ b/.github/workflows/ios-compile.yml
+@@ -471,6 +471,18 @@
+           ditto "$app" "$RUNNER_TEMP/store-app/App.app"
+           echo "APP_ID=$id" >> "$GITHUB_ENV"
+ 
++      # BL-2272: the JavaScript this Release build handed to hermesc (react-native-xcode.sh writes it to
++      # CONFIGURATION_BUILD_DIR and compiles a copy into the app) must carry every phase switch off. The check
++      # exports the same tree once more with canary values in the env this job built from (testflight, servers off)
++      # and requires this file to equal that export except at the switch sites, so a stale Metro cache or a plugin
++      # that acted during prebuild shows here. docs/ops/proposed/phase-switch-bundle-check.md.
++      - name: The store-profile JavaScript carries every phase switch off (BL-2272)
++        run: |
++          set -euo pipefail
++          js="$RUNNER_TEMP/DerivedData/Build/Products/Release-iphonesimulator/main.jsbundle"
++          [ -s "$js" ] || { echo "::error::no JavaScript bundle at $js"; exit 1; }
++          node scripts/release/phase-switch-bundle-check.mjs --profile testflight --set EXPO_PUBLIC_SERVER_FEATURES=off --bundle "$js"
++
+       # Step timeouts, so a hung boot, install or launch frees the runner (5 macOS jobs at once on this plan): the boot
+       # took 6m39s on #284's run and 2 to 3 min before. Install and launch is its own step with its own budget because
+       # `simctl install` is the slow, runner-dependent part (about 9 min on run 45360500465, 1 to 4 min before): when

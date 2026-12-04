@@ -8,12 +8,12 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { align, canaries, census, checkTexts, CHECK_PATHS, isOn, literalValue, loadBundle, main, PHASE_SWITCHES, readerValues } from './phase-switch-bundle-check.mjs';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '../..');
-const caps = await import(join(REPO, 'apps/mobile/src/lib/capabilities.ts'));
-const flag = await import(join(REPO, 'apps/mobile/src/lib/photos/flag.ts'));
+const caps = await import(pathToFileURL(join(REPO, 'apps/mobile/src/lib/capabilities.ts')).href);
+const flag = await import(pathToFileURL(join(REPO, 'apps/mobile/src/lib/photos/flag.ts')).href);
 
 const NONCE = 'abc123def';
 const CANARY = canaries(NONCE);
@@ -66,11 +66,20 @@ const nativeOnly = mod(40, `  throw new Error('Invariant Violation: __fbBatchedB
 const TAIL = '__r(30);\n__r(0);';
 
 /** A bundle in which every switch has `values[env]` (or `fill`) in both readers; extra modules go before the tail. */
-const bundle = ({ fill = 'off', values = {}, photosFlagValue, extra = '', frozenRows } = {}) => {
+const bundle = (opts = {}) => {
+  const { values = {}, photosFlagValue, extra = '', frozenRows } = opts;
+  const fill = 'fill' in opts ? opts.fill : 'off';
   const v = Object.fromEntries(PHASE_SWITCHES.map((s) => [s.env, s.env in values ? values[s.env] : fill]));
   return PRELUDE + capsModule(v, { frozenRows }) + flagModule(photosFlagValue ?? v.EXPO_PUBLIC_PHOTOS) + nativeOnly + screen + extra + TAIL;
 };
 const canaryBundle = (extra = '') => bundle({ values: CANARY, extra: extra });
+/** The four texts one profile's check reads, from one fixture: `extra(value)` adds modules that see `value`. */
+const texts = ({ extra = () => '', target = {} } = {}) => ({
+  canary: bundle({ values: CANARY, extra: extra('canary') }),
+  unset: bundle({ fill: undefined, extra: extra('unset') }),
+  on: bundle({ fill: 'on', extra: extra('on') }),
+  target: bundle({ extra: extra('off'), ...target }),
+});
 
 test('[NX-39-R39] PHASE_SWITCHES is the app table: the same seven names, phases and NX-39 rows, in order', () => {
   assert.deepEqual(
@@ -133,29 +142,30 @@ test('[BL-2272] a bundle shaped like the real export loads without running the a
   assert.throws(() => loadBundle('var x = 1;'), /not a Metro bundle/);
 });
 
-test('[BL-2272] the shaped store bundle passes: eight sites, both readers, all off', () => {
-  const r = checkTexts(canaryBundle(), bundle(), CANARY, 'shaped');
+test('[BL-2272] the shaped store bundle passes: eight sites, both readers, all off, unset and all-on move only the sites', () => {
+  const r = checkTexts(texts(), CANARY, 'shaped');
   assert.equal(r.ok, true, r.lines.join('\n'));
   assert.match(r.lines.join('\n'), /every phase switch is off\. 8 switch sites, all in capabilities\.ts \(module 10\) and lib\/photos\/flag\.ts \(module 20\)/);
-  const unset = checkTexts(canaryBundle(), bundle({ fill: undefined }), CANARY, 'unset');
+  assert.match(r.lines.join('\n'), /Positive control: all 8 reads say on in the all-on export/);
+  const unset = checkTexts({ ...texts(), target: bundle({ fill: undefined }) }, CANARY, 'profile writes none');
   assert.equal(unset.ok, true, unset.lines.join('\n'));
 });
 
 test('[BL-2272] any one switch on fails, by its literal and by the emitted reader run in a vm', () => {
   for (const s of PHASE_SWITCHES) {
-    const r = checkTexts(canaryBundle(), bundle({ values: { [s.env]: ' On ' } }), CANARY, 'one on');
+    const r = checkTexts({ ...texts(), target: bundle({ values: { [s.env]: ' On ' } }) }, CANARY, 'one on');
     assert.equal(r.ok, false, s.env);
     const text = r.lines.join('\n');
     assert.match(text, new RegExp(`${s.env} is on in the emitted code`), s.env);
     assert.match(text, new RegExp(`${s.env} is on: the emitted capabilities\\.ts says so when run`), `${s.env}: the needs probe must show the phase's own value`);
   }
-  const p0 = checkTexts(canaryBundle(), bundle({ values: { EXPO_PUBLIC_PHOTOS: 'on' } }), CANARY, 'p0');
+  const p0 = checkTexts({ ...texts(), target: bundle({ values: { EXPO_PUBLIC_PHOTOS: 'on' } }) }, CANARY, 'p0');
   assert.match(p0.lines.join('\n'), /EXPO_PUBLIC_PHOTOS is on: the emitted lib\/photos\/flag\.ts says so when run/);
 });
 
 test('[BL-2272] a switch value in a third module fails the census, even when every value is off', () => {
-  const extra = (v) => mod(50, `  exports.videoOn = !!${lit(v)};`);
-  const r = checkTexts(canaryBundle(extra(CANARY.EXPO_PUBLIC_VIDEO)), bundle({ extra: extra('off') }), CANARY, 'third');
+  const extra = (v) => mod(50, `  exports.videoOn = parse(${lit(v)});`);
+  const r = checkTexts({ canary: canaryBundle(extra(CANARY.EXPO_PUBLIC_VIDEO)), target: bundle({ extra: extra('off') }) }, CANARY, 'third');
   assert.equal(r.ok, false);
   assert.match(r.lines.join('\n'), /module 50 holds EXPO_PUBLIC_VIDEO but is neither phase switch reader/);
 });
@@ -163,10 +173,10 @@ test('[BL-2272] a switch value in a third module fails the census, even when eve
 test('[BL-2272] a reader that lost its inlined value fails the census (a transformer or plugin replaced the read)', () => {
   const values = { ...CANARY, EXPO_PUBLIC_OCCASIONS: 'on' };
   const c = PRELUDE + capsModule(values) + flagModule(CANARY.EXPO_PUBLIC_PHOTOS) + nativeOnly + screen + TAIL;
-  const r = checkTexts(c, bundle({ values: { EXPO_PUBLIC_OCCASIONS: 'on' } }), CANARY, 'replaced');
+  const r = checkTexts({ canary: c, target: bundle({ values: { EXPO_PUBLIC_OCCASIONS: 'on' } }) }, CANARY, 'replaced');
   assert.equal(r.ok, false);
   const text = r.lines.join('\n');
-  assert.match(text, /capabilities\.ts \(module 10\) must hold each switch value exactly once; .* so EXPO_PUBLIC_OCCASIONS is read somewhere/);
+  assert.match(text, /capabilities\.ts \(module 10\) must hold each switch value exactly once; .* so EXPO_PUBLIC_OCCASIONS is not read from the build env there/);
   assert.match(text, /EXPO_PUBLIC_OCCASIONS is on: the emitted capabilities\.ts says so when run/);
 });
 
@@ -174,17 +184,17 @@ test('[BL-2272] a value outside every module, or a missing reader, fails', () =>
   const outside = PRELUDE.replace('process.env.NODE_ENV=', `process.env.EXPO_PUBLIC_VIDEO=${lit(CANARY.EXPO_PUBLIC_VIDEO)};process.env.NODE_ENV=`);
   const c = outside + capsModule(CANARY) + flagModule(CANARY.EXPO_PUBLIC_PHOTOS) + nativeOnly + screen + TAIL;
   const t = PRELUDE.replace('process.env.NODE_ENV=', 'process.env.EXPO_PUBLIC_VIDEO="off";process.env.NODE_ENV=') + bundle().slice(PRELUDE.length);
-  assert.match(checkTexts(c, t, CANARY, 'outside').lines.join('\n'), /EXPO_PUBLIC_VIDEO: 1 of its 2 inlined values sit outside any module/);
+  assert.match(checkTexts({ canary: c, target: t }, CANARY, 'outside').lines.join('\n'), /EXPO_PUBLIC_VIDEO: 1 of its 2 inlined values sit outside any module/);
   const noFlag = PRELUDE + capsModule(CANARY) + nativeOnly + screen + TAIL;
-  const r = checkTexts(noFlag, PRELUDE + capsModule(Object.fromEntries(PHASE_SWITCHES.map((s) => [s.env, 'off']))) + nativeOnly + screen + TAIL, CANARY, 'no flag');
+  const r = checkTexts({ canary: noFlag, target: PRELUDE + capsModule(Object.fromEntries(PHASE_SWITCHES.map((s) => [s.env, 'off']))) + nativeOnly + screen + TAIL }, CANARY, 'no flag');
   assert.equal(r.ok, false);
-  assert.match(r.lines.join('\n'), /expected one lib\/photos\/flag\.ts module holding EXPO_PUBLIC_PHOTOS, found 0/);
+  assert.match(r.lines.join('\n'), /expected one lib\/photos\/flag\.ts module \(exports photosBuildEnabled and parsePhotosFlag\), found 0/);
 });
 
 test('[BL-2272] code that differs anywhere but a switch site fails, so the census describes the target', () => {
-  const r = checkTexts(canaryBundle(), bundle().replace("exports.title = 'Home'", "exports.title = 'Away'"), CANARY, 'drift');
+  const r = checkTexts({ canary: canaryBundle(), target: bundle().replace("exports.title = 'Home'", "exports.title = 'Away'") }, CANARY, 'drift');
   assert.equal(r.ok, false);
-  assert.match(r.lines.join('\n'), /is not the canary export with one literal at each switch site; it differs at byte \d+/);
+  assert.match(r.lines.join('\n'), /is not the canary export with one literal at each switch site; it differs at byte \d+ \(module 30, at "exports\.title = 'Away';"\)/);
 });
 
 test('[BL-2272] frozen rows make the needs probe fail closed instead of reading a needs-masked value', () => {
@@ -192,6 +202,34 @@ test('[BL-2272] frozen rows make the needs probe fail closed instead of reading 
   const { readers } = census(canaryBundle(), CANARY);
   const r = readerValues(t, readers);
   assert.match(r.problems.join('\n'), /could not read each phase's own value/);
+});
+
+test('[BL-2272] a folded read (the canary leaves no trace) fails because its code moves when the switches are unset', () => {
+  // What Metro emits for `export const videoOn = !!process.env.EXPO_PUBLIC_VIDEO;` in a Release transform: the value
+  // is inlined, then constantFoldingPlugin folds it, so "off" and a canary both ship as true and unset as false.
+  const folded = (value) => mod(50, `  var videoOn = ${value === 'unset' ? 'false' : 'true'};\n  exports.videoOn = videoOn;`);
+  const r = checkTexts(texts({ extra: folded }), CANARY, 'folded');
+  assert.equal(r.ok, false);
+  assert.match(r.lines.join('\n'), /with every phase switch left out of the env, the code changes outside the switch sites, at byte \d+ \(module 50, at "var videoOn = false;"\)/);
+  assert.doesNotMatch(r.lines.join('\n'), /holds EXPO_PUBLIC_VIDEO/, 'the census alone cannot see it');
+  // A read that folds the same for unset and off but differs for on (`=== 'on'`) shows in the all-on export.
+  const strict = (value) => mod(50, `  var videoOn = ${value === 'on' ? 'true' : 'false'};`);
+  assert.match(checkTexts(texts({ extra: strict }), CANARY, 'strict').lines.join('\n'), /with every phase switch on, the code changes outside the switch sites/);
+});
+
+test('[BL-2272] a reader that lost its canary is still found by its exports and run, so its value is reported', () => {
+  const c = PRELUDE + capsModule(CANARY) + flagModule('on') + nativeOnly + screen + TAIL;
+  const r = checkTexts({ canary: c, target: bundle({ photosFlagValue: 'on' }) }, CANARY, 'flag rewritten');
+  const text = r.lines.join('\n');
+  assert.match(text, /lib\/photos\/flag\.ts \(module 20\) must hold EXPO_PUBLIC_PHOTOS exactly once and no other switch; it holds no switch value/);
+  assert.match(text, /EXPO_PUBLIC_PHOTOS is on: the emitted lib\/photos\/flag\.ts says so when run/);
+});
+
+test('[BL-2272] the positive control fails when the all-on export does not read as on (a check that cannot see on proves nothing)', () => {
+  const blind = { ...texts(), on: bundle({ fill: 'on', photosFlagValue: 'off' }) };
+  const r = checkTexts(blind, CANARY, 'blind');
+  assert.equal(r.ok, false);
+  assert.match(r.lines.join('\n'), /positive control: with every phase switch on, the emitted readers say on for 7 of 8 reads/);
 });
 
 test('[BL-2272] usage: --set refuses a phase switch, --bundle takes one profile, unknown flags are usage errors', async () => {
@@ -220,4 +258,55 @@ test('[BL-2272] --changed-since runs the exports for app, package and check path
   assert.equal(await decide(['scripts/release/phase-switch-bundle-check.mjs']), 'run=true');
   assert.equal(await decide([], 128), 'run=true');
   assert.ok(CHECK_PATHS.some((re) => re.test('scripts/release/phase-switch-bundle-check.bundles.test.mjs')));
+});
+
+// The two workflow proposals (docs/ops/proposed/phase-switch-bundle-check.md) are patches, so
+// scripts/ci/proposed-patch-applies.test.mjs already fails when they stop applying. These tests read what the ci.yml
+// patch adds, paste it at its point in memory with size-gate's proposal pasted too, and check the job, so a paste that
+// breaks BL-2130's order (seam-guard, size-gate, required) or drops a property goes red here first.
+const { parse: parseYaml } = await import('yaml');
+const PROPOSED = join(REPO, 'docs/ops/proposed/workflows');
+const added = (patch) =>
+  readFileSync(join(PROPOSED, patch), 'utf8')
+    .split('\n')
+    .filter((l) => l.startsWith('+') && !l.startsWith('+++'))
+    .map((l) => l.slice(1));
+const ciWith = ({ sizeGate }) => {
+  let ci = readFileSync(join(REPO, '.github/workflows/ci.yml'), 'utf8');
+  ci = ci.replace('\n  seam-guard:\n', `\n${added('phase-switch-bundle-ci.patch').join('\n')}\n  seam-guard:\n`);
+  if (sizeGate) ci = ci.replace('\n  required:\n', `\n${readFileSync(join(PROPOSED, 'size-gate-step.yml'), 'utf8').replace(/\n+$/, '')}\n\n  required:\n`);
+  return parseYaml(ci).jobs;
+};
+
+test('[BL-2272] the ci.yml proposal: one job before seam-guard, advisory, on the heavy lane, and BL-2130 order still holds', () => {
+  for (const sizeGate of [false, true]) {
+    const jobs = ciWith({ sizeGate });
+    const names = Object.keys(jobs);
+    assert.equal(names.indexOf('seam-guard'), names.indexOf('phase-switch-bundle') + 1, `sizeGate=${sizeGate}`);
+    if (sizeGate) {
+      assert.equal(names.indexOf('size-gate'), names.indexOf('seam-guard') + 1);
+      assert.equal(names.indexOf('required'), names.indexOf('size-gate') + 1);
+    }
+    const job = jobs['phase-switch-bundle'];
+    assert.equal(job.needs, 'install');
+    assert.equal(job.if, "needs.install.outputs.heavy == 'true'");
+    assert.ok(![].concat(jobs.required.needs).includes('phase-switch-bundle'), 'advisory until Karma adds it to required');
+    const uses = job.steps.map((s) => s.uses).filter(Boolean);
+    for (const u of uses) assert.match(u, /^(\.\/\S+|[\w.-]+\/[\w.-]+@[0-9a-f]{40})$/);
+    assert.equal(job.steps.find((s) => s.uses?.startsWith('actions/checkout@'))?.with?.['persist-credentials'], false);
+    for (const s of job.steps) if (s.run) assert.doesNotMatch(s.run, /\$\{\{/);
+    const runs = job.steps.map((s) => s.run ?? '').join('\n');
+    assert.match(runs, /node --test scripts\/release\/phase-switch-bundle-check\.test\.mjs/);
+    assert.match(runs, /phase-switch-bundle-check\.mjs --store-profiles --control/);
+    assert.equal(job.steps.at(-1).if, "steps.changed.outputs.run == 'true'");
+  }
+});
+
+test('[BL-2272] the ios-compile proposal checks the JavaScript hermesc compiled, against the env that job builds with', () => {
+  const step = added('phase-switch-bundle-ios-compile.patch').join('\n');
+  assert.match(step, /Release-iphonesimulator\/main\.jsbundle/);
+  assert.match(step, /--profile testflight --set EXPO_PUBLIC_SERVER_FEATURES=off --bundle "\$js"/);
+  const ios = readFileSync(join(REPO, '.github/workflows/ios-compile.yml'), 'utf8');
+  assert.match(ios, /build\.testflight\.env/, 'ios-compile builds from the testflight profile');
+  assert.match(ios, /env\.EXPO_PUBLIC_SERVER_FEATURES = "off";/, 'with server features off');
 });
