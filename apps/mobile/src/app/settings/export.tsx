@@ -11,6 +11,7 @@ import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { tokens } from '@scribe/design-tokens';
 import { BookCover } from '@/components/book/book-cover';
+import { joinLastTwoWords } from '@/components/onboarding/finale-title.logic';
 import { exportEmpty, exportFailure, INSIDE } from '@/components/settings/export.logic';
 import { useHelpLink } from '@/components/settings/help-fallback';
 import { mailTarget } from '@/components/settings/help-links.logic';
@@ -267,8 +268,9 @@ export default function ExportScreen() {
         <View className="gap-4">
           <View className="flex-row items-center gap-2">
             <CheckCircleIcon size={22} color={c.accent} weight="fill" />
+            {/* Balanced like the row's other headings (BL-418): a wrap at large Dynamic Type keeps the last two words together. */}
             <Text role="heading" className="text-lg font-medium text-foreground">
-              {e.ready}
+              {joinLastTwoWords(e.ready)}
             </Text>
           </View>
           {state.result.mismatched > 0 && <Text className="text-sm leading-5 text-muted-foreground">{s.integrityNote}</Text>}
