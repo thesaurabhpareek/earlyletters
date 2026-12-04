@@ -353,6 +353,11 @@ describe('V3: a name reaches track( only as a constant or a literal of a known e
     expect(scanTrackCalls('const { track: send } = analytics;').escapes).toEqual([{ check: 'V3.alias', form: 'a rename by destructuring' }]);
   });
 
+  it('known miss, listed in the scan doc (BL-2373): a trailing comment inside a call on a line the second pass misreads', () => {
+    // Both passes miss this; it is pinned so the unseen list stays true. When the scan learns it, change this row.
+    expect(scanTrackCalls("<Text>Don't</Text>{a('//'), track // c\n(nameFromAsha, {})}").args).toEqual([]);
+  });
+
   it('a trailing line comment hides no track call and no escape (BL-2373): between track and (, on a receiver, in an argument, in a pattern', () => {
     const asha = 'apps/mobile/src/asha.tsx';
     const otherReceivers = { [asha]: ['finalizing'] };

@@ -401,7 +401,11 @@ type TrackRead = { readonly at: number; readonly arg?: string; readonly escape?:
  * destructuring pattern that a line comment not at the start of its line pushes past its bound (200 and 400
  * characters), `/*` in JSX text, and a call that both passes miss at once: after a `/*` in a string or a regex literal
  * (the first pass reads a comment up to the next close) on a line where the second pass also misreads, such as after an
- * apostrophe in JSX text (`<Text>Don't</Text>{f('/*'), track(x)}` with a block comment close later). A cast
+ * apostrophe in JSX text (`<Text>Don't</Text>{f('/*'), track(x)}` with a block comment close later); and a trailing
+ * line comment inside a call, a destructuring pattern or after `.bind`, on a line where the second pass misreads earlier
+ * text (an apostrophe in JSX text, or a division read as a regex, before a quoted `//`): the first pass never strips a
+ * trailing comment and the second blanks the call, so shapes 1, 3 and 4 of BL-2373 and `.bind` are missed there, and
+ * in shape 3 the comment's text is read as the argument. A cast
  * `track as F` is reported as `V3.alias`; it fails closed. A method signature with type parameters but no `extends`
  * (`track<T>(name: T)`) reads as a call. It is the standard's backstop; the typed `track`
  * and the runtime checks V11 to V13 stand in front of it.
@@ -410,7 +414,9 @@ export function scanTrackCalls(text: string, otherReceivers: readonly string[] =
   const first = stripComments(text);
   const reads = [...readTrack(first.code, otherReceivers, first.origin), ...readTrack(blankComments(text), otherReceivers)];
   // In file order (a stable sort keeps the first pass's read first). A read both passes make alike at one offset is
-  // kept once; reads are compared with `===`, not hashed, so a long argument is not copied once per call.
+  // kept once; reads are compared with `===`, not hashed, so a long argument is not copied once per call. The compare
+  // reads each argument whole, so a long run of nested calls (`track(track(track(`) costs time that grows with the
+  // square of its length; `ruleV3` and `ruleV10` already did on that input before BL-2373.
   reads.sort((a, b) => a.at - b.at);
   const kept: TrackRead[] = [];
   let group = 0;
