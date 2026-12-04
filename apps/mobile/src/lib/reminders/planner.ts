@@ -28,10 +28,10 @@
  *   evening nudge either.
  * - Typed days (NS-18, BL-982; `typedDays`): one note on the day, at the reminder time, and it outranks every other
  *   note that day (NS-13-R29, NS-18-R2). The back-off, smart quiet and quiet books never drop it (NS-18-R4), and it
- *   comes with Reminders off too, while notifications are allowed (GAP-LOG D W-G7, G-D09). Title and body are the
- *   fixed line unless `dayNamesOn` and names on the lock screen are both on (NS-18-R3 with FR-NTC-11, CPrivO-58);
+ *   comes with Reminders off too, while notifications are allowed (GAP-LOG D W-G7, G-D09). Title and body are one of
+ *   the fixed typed-day lines, picked by the date (`typedDayLine`), unless `dayNamesOn` and names on the lock screen are both on (NS-18-R3 with FR-NTC-11, CPrivO-58);
  *   then the body is the parent's words unchanged. The words may hold a child's name, so names off always means the
- *   fixed line. More typed days than slots: nearest first, the rest at a later plan.
+ *   fixed line's body. More typed days than slots: nearest first, the rest at a later plan.
  * - Ticked library days (NS-46, BL-1319; `libraryDays`): a ranked source inside the `typedDay` group, never a class of
  *   its own (NS-46-R4, R29). The days module resolves ticks to local dates; the planner sees only the date, never a day
  *   id, a name or a content key. One note a date however many days share it (NS-46-R8), at the reminder time, with the
@@ -158,7 +158,7 @@ export interface PlanInput {
   libraryDays?: readonly LibraryDayNote[];
   /**
    * The one day-names switch, effective value (prefs.ts `dayNamesOn`: stored on and App lock off). Off or absent: a
-   * typed day's body is the fixed line and never the words (NS-18-R3, CL-119). On is not enough by itself: the words
+   * typed day's body is its fixed line's body and never the words (NS-18-R3, CL-119). On is not enough by itself: the words
    * show only when `prefs.namesOnLockScreen` is on too, because they may name a child (FR-NTC-11, CPrivO-58).
    */
   dayNamesOn?: boolean;
@@ -357,13 +357,25 @@ function monthNoteCopy(note: DayNote, names: boolean): { title: string; body: st
 }
 
 /**
- * The typed day's words for the lock screen: the fixed line by default. The words, unchanged, only with day names on
+ * The typed day's words for the lock screen: its fixed line (`typedDayLine`) by default. The words, unchanged, only with day names on
  * and names on (both already false under App lock). The parent's words may hold a child's name, and names off means no
  * name on a lock screen in any note (FR-NTC-11, NS-48-R11, CPrivO-58). The words are never read or searched here.
  */
 function typedDayCopy(t: TypedDayNote, dayNamesOn: boolean, namesOn: boolean): { title: string; body: string } {
-  const fixed = reminderCopy.neutral.typedDay;
-  return { title: fixed.title, body: dayNamesOn && namesOn ? t.words : fixed.body };
+  const line = typedDayLine(t.date);
+  return { title: line.title, body: dayNamesOn && namesOn ? t.words : line.body };
+}
+
+/**
+ * Which of the fixed typed-day lines (CDesO-53, BL-873, NX-39-R25 and R26) a typed day's note carries: picked by the
+ * date alone, so a re-plan gives the same line and the plan's signature stays the same. Nothing from the words, the
+ * child or the library decides it. The date is a checked YYYY-MM-DD (`typedCandidates`); anything else takes the first line.
+ */
+export function typedDayLine(date: string): { title: string; body: string } {
+  const lines = reminderCopy.neutral.typedDayLines;
+  const d = parseIsoDate(date);
+  const n = d ? dayNumber(d) : 0;
+  return lines[((n % lines.length) + lines.length) % lines.length]!;
 }
 
 /** The typed days worth planning: a real date, today or later, words present (not only spaces), one a date (the first given wins). */

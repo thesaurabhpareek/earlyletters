@@ -71,7 +71,7 @@ const store = await import('../src/lib/store');
 const reminders = await import('../src/lib/reminders');
 const { reminderCopy } = await import('@scribe/content');
 const { dayNamesOn } = await import('../src/lib/reminders/prefs');
-const { DEFAULT_PREFS, planReminders } = await import('../src/lib/reminders/planner');
+const { DEFAULT_PREFS, planReminders, typedDayLine } = await import('../src/lib/reminders/planner');
 const { reminderContent, routeForReminder } = await import('../src/lib/reminders/payload');
 const { addDays, isoDate, parseIsoDate, zonedParts, zonedToEpoch } = await import('../src/lib/reminders/tz');
 const typed = await import('../src/lib/reminders/typed-days');
@@ -86,7 +86,9 @@ const at = (iso: string, hh: number, zone = LA) => zonedToEpoch({ ...parseIsoDat
 const plus = (iso: string, n: number) => isoDate(addDays(parseIsoDate(iso)!, n));
 /** Made-up words that hold a name: if they reach anything outside the setting, a test below fails. */
 const CANARY = 'Asha meets Nani zq7canary';
-const FIXED = reminderCopy.neutral.typedDay;
+/** The fixed typed-day lines (CDesO-53, BL-873). A typed day's note carries the one its date picks (`typedDayLine`). */
+const LINES = reminderCopy.neutral.typedDayLines;
+const FIXED = typedDayLine('2026-11-05');
 
 const base = (over: Partial<PlanInput> = {}): PlanInput => ({
   now: at('2026-11-01', 12),
@@ -187,11 +189,30 @@ describe('[NS-18-R3] words hidden by default', () => {
   });
 
   it('the fixed words name no child, day or count', () => {
-    for (const s of [FIXED.title, FIXED.body]) {
-      expect(s).not.toMatch(/\{child\}|Asha|\d/);
-      expect(s.length).toBeLessThanOrEqual(110);
+    for (const line of LINES) {
+      for (const s of [line.title, line.body]) {
+        expect(s).not.toMatch(/\{child\}|Asha|\d/);
+        expect(s.length).toBeLessThanOrEqual(110);
+      }
+      expect(line.title.length).toBeLessThanOrEqual(40);
     }
-    expect(FIXED.title.length).toBeLessThanOrEqual(40);
+  });
+
+  it('[BL-873] the title and body are one of the fixed typed-day lines, picked by the date alone', () => {
+    const lines = new Map<string, string>(LINES.map((l) => [l.title, l.body]));
+    const days = Array.from({ length: LINES.length * 2 }, (_, i) => plus('2026-11-05', i));
+    const picked = days.map((date) => onDate(planReminders(base({ typedDays: [{ date, words }] })), date)[0]!);
+    for (const n of picked) {
+      expect(lines.get(n.title), n.date).toBe(n.body);
+      // The old single line is gone (CDesO-53): it is on no note.
+      expect(n.title).not.toBe('A day you wanted to remember');
+    }
+    // Consecutive days go through every line, in the same order each time round.
+    expect(new Set(picked.slice(0, LINES.length).map((n) => n.title)).size).toBe(LINES.length);
+    expect(picked.slice(LINES.length).map((n) => n.title)).toEqual(picked.slice(0, LINES.length).map((n) => n.title));
+    // The same day re-planned later, with other words, keeps its line, so the plan's signature does not move.
+    const again = onDate(planReminders(base({ now: at('2026-11-03', 9), typedDays: [{ date: days[0]!, words: 'Zoya and Kiran' }] })), days[0]!)[0]!;
+    expect({ title: again.title, body: again.body }).toEqual({ title: picked[0]!.title, body: picked[0]!.body });
   });
 });
 
@@ -350,7 +371,7 @@ describe('typed days on the phone (real store and scheduler)', () => {
     await reminders.rescheduleReminders();
     expect(ours()).toHaveLength(1);
     expect(JSON.stringify([...os.scheduled.values()])).not.toContain('zq7canary');
-    expect(ours()[0]!.content).toMatchObject({ title: FIXED.title, body: FIXED.body });
+    expect(ours()[0]!.content).toMatchObject({ title: typedDayLine(plus(today(), 2)).title, body: typedDayLine(plus(today(), 2)).body });
   });
 
   it('[NS-18-R3] a note scheduled with the words is replaced by the fixed line once App lock turns on', async () => {
@@ -358,12 +379,12 @@ describe('typed days on the phone (real store and scheduler)', () => {
     store.setSetting('notifications.lockScreenNames', 'on');
     typed.saveTypedDay(plus(today(), 2), CANARY, today());
     await reminders.rescheduleReminders();
-    expect(ours()[0]!.content).toMatchObject({ title: FIXED.title, body: CANARY });
+    expect(ours()[0]!.content).toMatchObject({ title: typedDayLine(plus(today(), 2)).title, body: CANARY });
     store.setSetting(APP_LOCK_KEYS.enabled, 'on');
     await reminders.rescheduleReminders();
     expect(ours()).toHaveLength(1);
     expect(JSON.stringify([...os.scheduled.values()])).not.toContain('zq7canary');
-    expect(ours()[0]!.content).toMatchObject({ title: FIXED.title, body: FIXED.body });
+    expect(ours()[0]!.content).toMatchObject({ title: typedDayLine(plus(today(), 2)).title, body: typedDayLine(plus(today(), 2)).body });
   });
 
   it('[CPrivO-58] a note scheduled with the words is replaced by the fixed line once names go off, with App lock off', async () => {
@@ -371,19 +392,19 @@ describe('typed days on the phone (real store and scheduler)', () => {
     store.setSetting('notifications.lockScreenNames', 'on');
     typed.saveTypedDay(plus(today(), 2), CANARY, today());
     await reminders.rescheduleReminders();
-    expect(ours()[0]!.content).toMatchObject({ title: FIXED.title, body: CANARY });
+    expect(ours()[0]!.content).toMatchObject({ title: typedDayLine(plus(today(), 2)).title, body: CANARY });
     reminders.writePrefs({ namesOnLockScreen: false });
     expect(store.getSetting(APP_LOCK_KEYS.enabled)).toBeNull();
     expect(dayNamesOn()).toBe(true);
     await reminders.rescheduleReminders();
     expect(ours()).toHaveLength(1);
     expect(JSON.stringify([...os.scheduled.values()])).not.toContain('zq7canary');
-    expect(ours()[0]!.content).toMatchObject({ title: FIXED.title, body: FIXED.body });
+    expect(ours()[0]!.content).toMatchObject({ title: typedDayLine(plus(today(), 2)).title, body: typedDayLine(plus(today(), 2)).body });
   });
 
   it('[CPrivO-58] names, day names or App lock going off dismisses a delivered typed-day note with the words, and nothing else', async () => {
-    const shown = (identifier: string, body: string, data: unknown): Req => ({ identifier, content: { title: FIXED.title, body, data } });
-    // Names off and App lock on also take the month note that names a child (FU-11b, test/reminders-named-notes.test.ts).
+    const shown = (identifier: string, body: string, data: unknown): Req => ({ identifier, content: { title: LINES[0]!.title, body, data } });
+    // Every fixed line stays; only the words go. Names off and App lock on also take the month note that names a child (FU-11b, test/reminders-named-notes.test.ts).
     const off: [string, () => void, boolean][] = [
       ['names off', () => store.setSetting('notifications.lockScreenNames', 'off'), true],
       ['day names off', () => store.setSetting('notifications.dayNames', 'off'), false],
@@ -397,23 +418,24 @@ describe('typed days on the phone (real store and scheduler)', () => {
       os.presented.clear();
       const delivered = [
         shown(`el.typed.${plus(today(), -1)}`, CANARY, { source: 'scribe.reminders', kind: 'typedDay' }),
-        shown(`el.typed.${today()}`, FIXED.body, { source: 'scribe.reminders', kind: 'typedDay' }),
+        shown(`el.typed.${today()}`, LINES[0]!.body, { source: 'scribe.reminders', kind: 'typedDay' }),
+        ...LINES.slice(1).map((l, i) => shown(`el.typed.${plus(today(), i + 1)}`, l.body, { source: 'scribe.reminders', kind: 'typedDay' })),
         shown('el.month.2026-11-01', 'Asha is 8 months', { source: 'scribe.reminders', kind: 'monthAge' }),
         shown('someone-else', CANARY, { source: 'another.app', kind: 'typedDay' }),
       ];
       for (const d of delivered) os.presented.set(d.identifier, d);
       // While the words may show, a re-plan leaves Notification Center alone.
       await reminders.rescheduleReminders();
-      expect(os.presented.size, label).toBe(4);
+      expect(os.presented.size, label).toBe(3 + LINES.length);
       turnOff();
       await reminders.rescheduleReminders();
-      expect([...os.presented.keys()], label).toEqual([`el.typed.${today()}`, ...(namesGo ? [] : ['el.month.2026-11-01']), 'someone-else']);
+      expect([...os.presented.keys()], label).toEqual([`el.typed.${today()}`, ...LINES.slice(1).map((_, i) => `el.typed.${plus(today(), i + 1)}`), ...(namesGo ? [] : ['el.month.2026-11-01']), 'someone-else']);
     }
   });
 
   const shown = (identifier: string, body: string, data?: unknown): Req => ({
     identifier,
-    content: { title: FIXED.title, body, ...(data === undefined ? {} : { data }) },
+    content: { title: LINES[0]!.title, body, ...(data === undefined ? {} : { data }) },
   });
   const wordsOn = () => {
     store.setSetting('notifications.dayNames', 'on');

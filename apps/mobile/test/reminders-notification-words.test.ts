@@ -45,7 +45,10 @@ const CADENCES: Cadence[] = ['off', 'weekly', 'fewTimes', 'everyEvening'];
 const NAMES = ['Asha', 'Avi', 'Zoya'];
 /** Day and faith words a parent might type for a family or tradition day. */
 const DAY_WORDS = ['Diwali with Nani', 'Eid at the park', 'First Christmas', 'Rakhi with Avi', 'Shabbat dinner'];
-const FIXED = reminderCopy.neutral.typedDay;
+/** The fixed typed-day lines (CDesO-53, BL-873): a typed day's note carries one title and body pair from these. */
+const LINES = reminderCopy.neutral.typedDayLines;
+const LINE_TITLES: readonly string[] = LINES.map((l) => l.title);
+const LINE_BODIES: readonly string[] = LINES.map((l) => l.body);
 
 /** mulberry32: small, seeded, the same sequence on every machine. */
 function rng(seed: number): () => number {
@@ -252,10 +255,11 @@ describe('[NS-48-R9] the catalogue honours the lock-screen rules', () => {
           const input = generated(seed);
           const plan = planReminders({ ...input, prefs: { ...input.prefs, namesOnLockScreen: names }, dayNamesOn: dayNames });
           for (const n of plan.filter((p) => p.kind === 'typedDay')) {
-            expect(n.title, `seed ${seed}`).toBe(FIXED.title);
-            // The words, unchanged, only with both switches on (NS-18-R3, CPrivO-58); otherwise the fixed line.
+            expect(LINE_TITLES, `seed ${seed}`).toContain(n.title);
+            // The words, unchanged, only with both switches on (NS-18-R3, CPrivO-58); otherwise the body of the same line.
             const typed = input.typedDays!.find((t) => t.date === n.date)!;
-            expect(n.body, `seed ${seed} ${n.date}`).toBe(names && dayNames ? typed.words : FIXED.body);
+            if (names && dayNames) expect(n.body, `seed ${seed} ${n.date}`).toBe(typed.words);
+            else expect(n.body, `seed ${seed} ${n.date}`).toBe(LINES[LINE_TITLES.indexOf(n.title)]!.body);
             for (const w of DAY_WORDS) expect(n.id).not.toContain(w);
           }
         }
@@ -325,13 +329,13 @@ describe('[FR-NTC-09] a family or faith day stays neutral on the lock screen unl
             dayNamesOn: dayNamesOn(),
           });
           const t = plan.find((n) => n.kind === 'typedDay')!;
-          expect(t.title).toBe(FIXED.title);
+          expect(LINE_TITLES).toContain(t.title);
           seen[`day ${day}/lock ${lock}/names ${names}`] = t.body;
         }
       }
     }
     expect(Object.keys(seen)).toHaveLength(8);
-    expect(Object.entries(seen).filter(([, body]) => body !== FIXED.body)).toEqual([['day on/lock off/names on', 'Diwali with Nani']]);
+    expect(Object.entries(seen).filter(([, body]) => !LINE_BODIES.includes(body))).toEqual([['day on/lock off/names on', 'Diwali with Nani']]);
   });
 });
 

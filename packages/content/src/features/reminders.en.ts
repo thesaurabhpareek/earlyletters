@@ -30,13 +30,24 @@ export const reminderCopy = {
     monthOpen: { title: NEUTRAL_TITLE, body: LOCK_BODY_NEUTRAL },
     birthday: { title: NEUTRAL_TITLE, body: LOCK_BODY_NEUTRAL },
     birthdays: { title: NEUTRAL_TITLE, body: LOCK_BODY_NEUTRAL },
-    // PROPOSED words, behind the G3 words gate (NS-18-R3; WORDS.md D-S10.typedDay). A day the parent typed: this title
-    // always, and this body unless the day-names switch is on (then the body is their words, unchanged).
-    typedDay: { title: 'A day you wanted to remember', body: 'Tap to see the words you added for today.' },
     // PROPOSED words, behind the G3 words gate (WORDS.md D-S10 section 18.4: `days.lock.title.neutral` and
     // `days.lock.body.neutral`). A ticked library day: one fixed title and body, whatever the day and however many days
     // share the date; never its name, id or tradition (NS-46-R4, R8, R39).
     libraryDay: { title: NEUTRAL_TITLE, body: LOCK_BODY_NEUTRAL },
+    // Approved as written by CDesO-53 (BL-873; NX-39-R17, NX-39-R25, NX-39-R26). A local reminder on a day the parent
+    // typed on the occasions screen (R25). Fixed keys, picked when scheduled, carrying nothing from the library (R26):
+    // no occasion name, place, photo, count or {child}, and none of "waiting", "missed", "still", "forgot", "don't"
+    // (R17). Only these lines, whatever the parent typed, so the lock screen never hints at what the day is.
+    // The planner picks one by the date (`typedDayLine`, planner.ts): its title always, and its body unless the
+    // day-names switch and names are both on (then the body is their words, unchanged; NS-18-R3). They are on the
+    // lock-screen allowlist in `apps/mobile/src/lib/reminders/payload.ts`; test/typed-day-reminders.test.ts holds them
+    // to the rules.
+    typedDayLines: [
+      { title: 'A day you added', body: "Anything you'd like to say about it?" },
+      { title: "How's the day going?", body: 'Talk or type a line about it.' },
+      { title: 'Anything for the book?', body: 'One thing about the day is enough.' },
+      { title: 'A word about the day?', body: 'Say it or type it, whenever suits you.' },
+    ],
   },
   /** Two or more books turn a month on the same day (twins, or siblings born on the same day of the month). */
   together: {

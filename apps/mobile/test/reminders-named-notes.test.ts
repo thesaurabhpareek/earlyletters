@@ -92,7 +92,7 @@ const named = () => [
 const nameFree = () => [
   note('el.month.2026-10-01', N.monthOpen.title, N.monthOpen.body, { source: SOURCE, kind: 'monthAge' }),
   note('el.evening.2026-11-23', N.evening[7]!.title.replace('{weekday}', 'Monday'), N.evening[7]!.body, { source: SOURCE, kind: 'evening' }),
-  note('el.typed.2026-11-25', N.typedDay.title, N.typedDay.body, { source: SOURCE, kind: 'typedDay' }),
+  note('el.typed.2026-11-25', N.typedDayLines[0]!.title, N.typedDayLines[0]!.body, { source: SOURCE, kind: 'typedDay' }),
   note('el.day.2026-11-26', N.libraryDay.title, N.libraryDay.body, { source: SOURCE, kind: 'libraryDay' }),
 ];
 /** Not ours, whatever they say: these stay. */
@@ -224,7 +224,7 @@ describe('[FU-11b] named notes cleared when names go off (real store and schedul
     store.setSetting(DAY_NAMES, 'on');
     await reminders.rescheduleReminders();
     const reads = os.presentedReads;
-    present([...named(), note('el.typed.2026-11-24', N.typedDay.title, 'Asha meets Nani', { source: SOURCE, kind: 'typedDay' })]);
+    present([...named(), note('el.typed.2026-11-24', N.typedDayLines[0]!.title, 'Asha meets Nani', { source: SOURCE, kind: 'typedDay' })]);
     reminders.writePrefs({ namesOnLockScreen: false });
     await reminders.rescheduleReminders();
     expect(os.presentedReads).toBe(reads + 1);
@@ -315,7 +315,7 @@ describe('[BL-1009] the day-names switch under App lock (real store and schedule
     store.setSetting(APP_LOCK_KEYS.enabled, 'off');
     await reminders.rescheduleReminders();
     expect(dayNamesOn()).toBe(false);
-    expect(os.scheduled.get(`el.typed.${day}`)!.content.body).toBe(N.typedDay.body);
+    expect(N.typedDayLines.map((l) => l.body)).toContain(os.scheduled.get(`el.typed.${day}`)!.content.body);
     expect(store.getSetting(NAMES)).toBe('on'); // only the day-names choice is cleared; names keep theirs
   });
 
