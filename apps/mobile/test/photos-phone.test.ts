@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { migrate, MIGRATIONS } from '../src/lib/db/migrations';
 import type { SqlDb } from '../src/lib/db/sql';
-import { erasePictureOf, photoDeps, photoUri, registerPhotoDevice, sweepPhotosAtLaunch } from '../src/lib/photos/device';
+import { copyUri, erasePictureOf, photoDeps, registerPhotoDevice, remakeCopies, sweepPhotosAtLaunch } from '../src/lib/photos/device';
 import { resetPhotoDeviceForTest } from './helpers/photo-device-reset';
 import { deviceState } from '../src/lib/photos/device-state';
 import { entryMediaStore } from '../src/lib/photos/entry-media';
@@ -126,9 +126,16 @@ describe('[NS-01-R16a][NS-01-R16b][NS-01-R16c] delete, restore and purge treat l
     expect(rows(db)).toEqual([]);
     expect(storedPhotoFile('../../../Documents/notes')).toBeNull();
     expect(storedPhotoFile('m1')?.uri).toBe(`${photosDirectory().uri}m1.jpg`);
-    // The letter page and the Book lens draw a picture through the same guard.
-    expect(photoUri({ mediaId: 'm1' })).toBe(`${photosDirectory().uri}m1.jpg`);
-    expect(photoUri({ mediaId: '../../../Documents/notes' })).toBe('');
+    // The letter page and the Book lens draw a picture's smaller copy through the same guard (NS-37-R8).
+    expect(copyUri({ mediaId: 'm1' }, 512)).toBe(`${photosDirectory().uri}m1-512.jpg`);
+    expect(copyUri({ mediaId: 'm1' }, 1280)).toBe(`${photosDirectory().uri}m1-1280.jpg`);
+    expect(copyUri({ mediaId: '../../../Documents/notes' }, 512)).toBe('');
+  });
+
+  it('[BL-932][NS-37-R3] a copy that is missing is made again only while the stored copy is there; otherwise the frame says so', async () => {
+    phone('0018');
+    await expoPhotoFiles().write('m1.jpg', Uint8Array.of(1));
+    expect([remakeCopies(row('e1', 'm1')), remakeCopies(row('e1', 'm2')), remakeCopies(row('e1', '../../../Documents/notes'))]).toEqual([true, false, false]);
   });
 
   it('[NS-37-R5] the eraser removes all three files of a picture, then its row; another letter keeps its own copies', async () => {

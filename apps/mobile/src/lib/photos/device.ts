@@ -9,14 +9,14 @@ import { captureState } from '../speech-gate';
 import { localSqlDb, notifyStoreChanged, uuidv7 } from '../store';
 import { createOrientationBaker } from './baker';
 import { entryMediaStore } from './entry-media';
-import { expoBakedFiles, expoPhotoFiles, expoPickedFiles, photoFilesOf, pickerDestination, storedPhotoFile, type BackupFlag } from './files';
+import { copyFile, expoBakedFiles, expoPhotoFiles, expoPickedFiles, photoFilesOf, pickerDestination, storedPhotoFile, type BackupFlag } from './files';
 import { photosBuildEnabled } from './flag';
 import { sweepPhotos } from './housekeeping';
 import { PendingPhoto } from './pending';
 import { createPhotoPicker } from './picker';
 import { registerPending, registerPhotoPicker } from './registry';
 import { createPhotoResizer } from './resizer';
-import type { PhotoDeps, PickedFiles, StoredPhoto } from './types';
+import type { DerivativeEdge, PhotoDeps, PickedFiles, StoredPhoto } from './types';
 
 const hex = (b: ArrayBuffer): string => Array.from(new Uint8Array(b), (x) => x.toString(16).padStart(2, '0')).join('');
 
@@ -73,10 +73,20 @@ export function photoDeps(): PhotoDeps {
 }
 
 /**
- * Where a stored picture can be drawn from, through the stored-name guard (review N3 on #841). An id that cannot make a
- * stored name gives no uri, and the frame shows the picture as missing.
+ * Where a picture's smaller copy is drawn from (NS-37-R8): the list copy in the Book, the page copy on a letter. Only
+ * export reads the stored copy. An id that cannot make a copy's name gives no uri, and the frame shows it as missing.
  */
-export const photoUri = (p: Pick<StoredPhoto, 'mediaId'>): string => storedPhotoFile(p.mediaId)?.uri ?? '';
+export const copyUri = (p: Pick<StoredPhoto, 'mediaId'>, edge: DerivativeEdge): string => copyFile(p.mediaId, edge)?.uri ?? '';
+
+/**
+ * A copy was not there to draw (NS-37-R3): when the stored copy is, both copies are made again in the background and
+ * true is returned, so the caller shows no error. False when the picture itself is gone.
+ */
+export function remakeCopies(p: StoredPhoto): boolean {
+  if (!storedPhotoFile(p.mediaId)?.exists) return false;
+  void import('./derivatives').then((m) => m.makeDerivativesLater(photoDeps(), p), () => {});
+  return true;
+}
 
 /**
  * Registers Apple's system picker (scribe-photo's pickOne) and the pending picture, only when the photos switch is on

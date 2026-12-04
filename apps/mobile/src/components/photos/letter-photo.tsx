@@ -19,7 +19,7 @@ import { clearPhotoNotSaved } from '@/lib/photos/failures';
 import { usePhotoNotSaved } from '@/lib/photos/hooks';
 import { addPhotoToLetter, editPhotoWords, removePhotoFromLetter, settlePhotoChange, undoPhotoChange, type UndoTicket } from '@/lib/photos/attach';
 import { photos } from '@/lib/photos/copy';
-import { photoDeps, photoUri, pickedFilesPort } from '@/lib/photos/device';
+import { copyUri, photoDeps, pickedFilesPort, remakeCopies } from '@/lib/photos/device';
 import { photoSurfaces, photosBuildEnabled } from '@/lib/photos/flag';
 import { photosPausedNow } from '@/lib/photos/pause';
 import { useLetterPhoto } from '@/lib/photos/hooks';
@@ -207,7 +207,9 @@ function PictureFrame({ photo, own, width, height }: { photo: StoredPhoto; own: 
       </View>
     );
   }
-  return <PhotoFrame uri={photoUri(photo)} label={photoA11yLabel(photo.text)} width={width} height={height} onMissing={() => setMissing(true)} testID="letter.photo.frame" />;
+  // The page copy (NS-37-R8). When only the copy is missing, the frame stays blank while it is made again (NS-37-R3);
+  // the "not on this phone" line is for a picture whose stored copy is gone.
+  return <PhotoFrame uri={copyUri(photo, 1280)} label={photoA11yLabel(photo.text)} width={width} height={height} onMissing={() => remakeCopies(photo) || setMissing(true)} testID="letter.photo.frame" />;
 }
 
 /**

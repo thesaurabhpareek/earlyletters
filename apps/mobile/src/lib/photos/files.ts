@@ -14,7 +14,7 @@
  */
 import { Directory, File, FileMode, Paths } from 'expo-file-system';
 import type { BakedFiles } from './baker';
-import { isDerivativeName, isPhotoFileName, photoFileNames, photoPath, type PhotoFiles, type PickedFiles } from './types';
+import { derivativePath, isDerivativeName, isPhotoFileName, photoFileNames, photoPath, type DerivativeEdge, type PhotoFiles, type PickedFiles } from './types';
 
 export const PHOTOS_FOLDER = 'photos';
 export const PICKER_CACHE_FOLDER = 'ImagePicker';
@@ -70,6 +70,12 @@ const safeName = isPhotoFileName;
 export function storedPhotoFile(mediaId: string): File | null {
   const name = photoPath({ mediaId, ext: 'jpg' });
   return safeName(name) ? new File(photosDir(), name) : null;
+}
+
+/** A smaller copy of the picture `mediaId`, through the same guard; null when the id cannot make a copy's name (NS-37-R8). */
+export function copyFile(mediaId: string, edge: DerivativeEdge): File | null {
+  const name = derivativePath({ mediaId }, edge);
+  return isDerivativeName(name) ? new File(photosDir(), name) : null;
 }
 
 /** Every file of the picture `mediaId`, smaller copies first and the stored copy last, through the same guard (NS-37-R5). */

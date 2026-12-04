@@ -8,7 +8,11 @@ vi.mock('react-native', () => ({}));
 vi.mock('@/components/book/letter-card', () => ({ BookRow: 'BookRow', LetterCard: 'LetterCard' }));
 vi.mock('@/components/ui/choice-group', () => ({ ChoiceGroup: 'ChoiceGroup' }));
 vi.mock('@/lib/a11y', () => ({ useIsAccessibilitySize: () => false }));
-vi.mock('@/lib/photos/device', () => ({ photoUri: (p: { mediaId: string }) => `file:///d/${p.mediaId}.jpg` }));
+const remade = vi.hoisted(() => [] as string[]);
+vi.mock('@/lib/photos/device', () => ({
+  copyUri: (p: { mediaId: string }, edge: number) => `file:///d/${p.mediaId}-${edge}.jpg`,
+  remakeCopies: (p: { mediaId: string }) => (remade.push(p.mediaId), true),
+}));
 vi.mock('../src/components/photos/photo-frame', () => ({ PhotoFrame: 'PhotoFrame' }));
 
 import { renderHook } from './helpers/mini-react';
@@ -35,6 +39,20 @@ describe('[BL-1483] the lens card forgets a missing file when the picture change
     expect(cardOf().props.photo).toBeUndefined();
     run.rerender();
     expect(cardOf().props.photo).toBeUndefined(); // still the same picture, still hidden
+    run.unmount();
+  });
+
+  it('[BL-932][NS-37-R3][NS-37-R8] the thumbnail is the list copy; a missing copy shows no thumbnail and is made again in the background', () => {
+    remade.length = 0;
+    const picture = photo('m3');
+    const run = renderHook(() => LensCard({ entry, picture, child, onOpen: () => {} }) as unknown as El | null);
+    const cardOf = () => (run.result.current as El).props.children as El;
+    const thumb = cardOf().props.photo.thumb as El;
+    expect(thumb.props.uri).toBe('file:///d/m3-512.jpg'); // never the stored copy
+    expect(remade).toEqual([]);
+    thumb.props.onMissing();
+    expect(cardOf().props.photo).toBeUndefined(); // no thumbnail, no words: the card reads as a letter
+    expect(remade).toEqual(['m3']);
     run.unmount();
   });
 });
