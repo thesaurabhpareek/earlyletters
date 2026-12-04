@@ -111,7 +111,7 @@ describe('[NS-40-R13] the gate and finale headings sit in no box that can clip t
     expect(headings(gate).some((t) => t.start > stopAt), 'stop line').toBe(true);
     const firstRun = read(FILES.firstRun);
     // The marker is each heading's own text, so a heading that loses `asHeading` is no longer found and this fails.
-    for (const marker of ['{o.welcome.subtitle}', '{o.promise.title}', 'joinLastTwoWords(o.finish.title)']) {
+    for (const marker of ['{o.welcome.subtitle}', '{o.promise.title}', 'joinLastTwoWords(finishWords.title)']) {
       const h = headingOf(firstRun, marker);
       expect(h, marker).toBeDefined();
       expect(firstRun.slice(h!.end, firstRun.indexOf(marker)).trim().replace(/^\{$/, ''), `${marker} is that heading's text`).toBe('');
@@ -137,7 +137,7 @@ describe('[NS-40-R13] the gate and finale headings sit in no box that can clip t
     expect(boxFindings(gate.replace('testID="gate.stop"', 'testID="gate.stop" style={{ maxHeight: 200 }}'))).not.toEqual([]);
     expect(boxFindings(gate.replace('testID="gate.stop"', 'testID="gate.stop" className="h-40"'))).not.toEqual([]);
     const fr = read(FILES.firstRun);
-    const finale = headingOf(fr, 'joinLastTwoWords(o.finish.title)')!;
+    const finale = headingOf(fr, 'joinLastTwoWords(finishWords.title)')!;
     // The finale's own wrapper, found from the finale heading backwards, not the first gap-3 in the file.
     const wrapperAt = fr.lastIndexOf('className="gap-3"', finale.start);
     expect(wrapperAt).toBeGreaterThan(fr.indexOf('{o.promise.title}'));

@@ -71,7 +71,7 @@ import { SignedInNote } from '@/components/onboarding/signed-in-note';
 import { capabilities, serverFeaturesEnabled } from '@/lib/capabilities';
 import { clearFirstRunDraft as clearDraft } from '@/lib/first-run/draft'; // BL-2002: the one delete, shared with sign-out
 import { FIRST_RUN_DRAFT_SETTING, draftIsEmpty, parseDraft, resumeStep, serializeDraft } from '@/lib/first-run/draft.logic';
-import { backShown, childNameFieldWords, dateBlockShown, finishMayMakeBook, firstRunStartStep, hasSessionState, reportsPastWelcome, runFinishOnce, welcomeHandoffStep } from '@/lib/first-run/handoff.logic';
+import { backShown, childNameFieldWords, dateBlockShown, finishMayMakeBook, finishStepWords, firstRunStartStep, hasSessionState, makeFirstRunBooks, reportsPastWelcome, runFinishOnce, welcomeHandoffStep } from '@/lib/first-run/handoff.logic';
 import { RECENTLY_DELETED_HREF, recentlyDeletedRowShown } from '@/lib/first-run/recently-deleted-row.logic';
 import { continueMayShow, continueTapIsLocalStart } from '@/lib/first-run/route.logic';
 import { useFirstRunRoute } from '@/lib/first-run/use-first-run-route';
@@ -152,6 +152,8 @@ function FirstRunSteps({ localStartChosen: chosenOnOutage = false, onPastWelcome
   const signsAsField = useRef<TextInput>(null);
   const dateField = useRef<DateFieldHandle>(null);
   const booksMade = useRef(false);
+  // Making the books did not work at the last step (BL-2144): the retry card shows until a try goes through.
+  const [finishFailed, setFinishFailed] = useState(false);
   // Account first (NX-31 R17, behind the server switch): a person who is signed in, or on the local start, is past the
   // Welcome. They open on the promise step (signed in) or the child step (local start); everyone else, and every build
   // with the switch off, opens on the Welcome as before (lib/first-run/handoff.logic.ts).
@@ -329,14 +331,24 @@ function FirstRunSteps({ localStartChosen: chosenOnOutage = false, onPastWelcome
     // Every book made in first run is free (twins or more share the date).
     if (childBlock) return;
     // One transaction for every book (NS-43-R9): a throw on the second leaves no first book, and a retry starts clean.
-    const created = addChildren(
-      firstRunBookNames(names).map((n) => ({
-        name: n,
-        birthday: expecting ? null : birthday,
-        dueDate: expecting ? dueDate : null,
-        signsAs: signsAs.trim(),
-      })),
+    // A throw is caught (BL-2144): the calm retry card takes the place of "The book is open.", the answers stay on the
+    // screen and in the draft, and the latch stays open so Try again makes each book once.
+    const created = makeFirstRunBooks(
+      () =>
+        addChildren(
+          firstRunBookNames(names).map((n) => ({
+            name: n,
+            birthday: expecting ? null : birthday,
+            dueDate: expecting ? dueDate : null,
+            signsAs: signsAs.trim(),
+          })),
+        ),
+      () => {
+        setFinishFailed(true);
+        announce(finishStepWords(true, { finish: o.finish, finishRetry: o.finishRetry }).spoken);
+      },
     );
+    if (!created) return;
     booksMade.current = true;
     clearDraft();
     if (created[0] && getActiveChildId() !== created[0].id) setActiveChildId(created[0].id);
@@ -358,7 +370,9 @@ function FirstRunSteps({ localStartChosen: chosenOnOutage = false, onPastWelcome
   const signsAsBlock = firstRunSignsAsBlock({ signsAs, child, many: namedCount > 1 });
   const block = step === 'child' ? childBlock : step === 'signsAs' ? signsAsBlock : null;
   const disabled = block !== null;
-  const cta = { welcome: o.welcome.startButton, promise: o.promise.cta, child: o.child.cta, signsAs: o.signsAs.cta, finish: o.finish.cta }[step];
+  // The last step's words: "The book is open.", or the calm retry card after making the book did not work (BL-2144).
+  const finishWords = finishStepWords(finishFailed, { finish: o.finish, finishRetry: o.finishRetry });
+  const cta = { welcome: o.welcome.startButton, promise: o.promise.cta, child: o.child.cta, signsAs: o.signsAs.cta, finish: finishWords.cta }[step];
   const signsAsTitle = fill(namedCount > 1 ? pc.signsAsTitleMany : o.signsAs.title, { child });
 
   // A new reason (or a new step) starts quiet again; only a tap on the waiting Continue raises it.
@@ -628,10 +642,10 @@ function FirstRunSteps({ localStartChosen: chosenOnOutage = false, onPastWelcome
                   </View>
                   <Animated.View entering={enterAt(200)} className="gap-3">
                     <Text ref={heading} variant="hero" asHeading={1} className="text-center">
-                      {joinLastTwoWords(o.finish.title)}
+                      {joinLastTwoWords(finishWords.title)}
                     </Text>
-                    <Text variant="body" className="text-center">
-                      {fill(o.finish.body, { child })}
+                    <Text variant="body" className="text-center" testID={finishFailed ? 'onboarding.finish.retry' : undefined}>
+                      {fill(finishWords.body, { child })}
                     </Text>
                   </Animated.View>
                   {/* One explicit ask for the speech download: nothing starts until the person taps (D-087). It holds

@@ -22,7 +22,7 @@ describe('[BL-419] finale title orphan', () => {
   });
   it('the onboarding finish title renders through it and stays hero', () => {
     const s = readFileSync(join(__dirname, '../src/app/onboarding.tsx'), 'utf8');
-    expect(s).toContain('joinLastTwoWords(o.finish.title)');
+    expect(s).toContain('joinLastTwoWords(finishWords.title)');
     expect(s).toMatch(/variant="hero" asHeading=\{1\} className="text-center">\s*\{joinLastTwoWords/);
   });
 });

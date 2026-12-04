@@ -120,6 +120,37 @@ export function runFinishOnce(latch: { current: boolean }, finish: () => void): 
 }
 
 /**
+ * BL-2144 (BL-378): the last step makes every book in one call (store.addChildren, one transaction). A throw there (a full
+ * disk, a database that will not write) used to leave the button's press uncaught, which ends the app in a release build.
+ * It is caught here: `onFailed` puts the calm retry card up, and null tells the caller nothing was made, so it leaves the
+ * latch open. addChildren rolls every book back on a throw, so the next try starts clean and makes each book once.
+ */
+export function makeFirstRunBooks<T>(make: () => T[], onFailed: () => void): T[] | null {
+  try {
+    return make();
+  } catch {
+    onFailed();
+    return null;
+  }
+}
+
+type FinishWords = { title: string; body: string; cta: string };
+
+/**
+ * The last step's heading, line and button. While the retry card shows (BL-1657's words), its title and line take the
+ * place of "The book is open." and its body, so the screen never says the book is open and not open at once (CDesO-52),
+ * and the button reads Try again. `spoken` is what VoiceOver hears when the card comes up.
+ */
+export function finishStepWords(
+  failed: boolean,
+  words: { finish: FinishWords; finishRetry: { title: string; body: string; tryAgainButton: string } },
+): FinishWords & { spoken: string } {
+  const w = failed ? { title: words.finishRetry.title, body: words.finishRetry.body, cta: words.finishRetry.tryAgainButton } : words.finish;
+  const end = (s: string) => (/[.!?]$/.test(s) ? s : `${s}.`);
+  return { ...w, spoken: `${end(w.title.trim())} ${w.body.trim()}` };
+}
+
+/**
  * The account-first child step's name field says the name is optional (NX-31-R3); other builds keep "Name". Only for
  * one child: with more than one name on the step every name is needed (firstRunChildBlock), so the first row goes back
  * to "Name" the moment "Add another child" is tapped, never "Name, if you like" beside a Continue that waits for it.

@@ -46,6 +46,10 @@ describe('[BL-423] the finish step ends on Tonight and never starts capture', ()
       'clearDraft', // BL-1816: deletes the kept first-run answers; opens nothing
       'hasSessionState',
       'addChildren',
+      'makeFirstRunBooks', // BL-2144: catches a failing addChildren; opens nothing
+      'setFinishFailed', // BL-2144: shows the retry card on this step
+      'announce', // BL-2144: says the retry card aloud
+      'finishStepWords', // BL-2144: the retry card's words, from packages/content
       'firstRunBookNames',
       'setActiveChildId',
       'getActiveChildId',
