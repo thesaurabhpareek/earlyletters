@@ -1,0 +1,89 @@
+# BL-475: the sign-in code step's five claims, with evidence (proposed)
+
+Status: proposed. This file changes no words in the app, the website or the legal drafts. It records, for each of BL-475's five claims, the words as they stand, what the code and the settings show, and a verdict. Where a verdict needs new words or a code change, it is written here as a proposal for the content owner to read before anything is merged. The claims inventory (`docs/reviews/2026-10-claims-inventory.md`) is not edited here; section 6 holds the row text proposed for A2 and A3.
+
+Snapshot: `develop` at b08af487, read on 4 Dec 2026. Line numbers are for that commit. The ruling this follows is CCO-16 (`docs/agents/exec/RULINGS.md:813`, 22 Nov 2026), which ruled points 1 to 4 and left point 5 to counsel (packet Q48). This is an engineering reading of code against copy. It is not legal advice.
+
+"Unverified" means it could not be checked from the repository. Every unverified item here is a hosted setting or a build secret.
+
+## Summary
+
+| Point | Words today | Verdict | What is left |
+|---|---|---|---|
+| 1 | "Your letters are still on this phone." | True for the person's own letters on the sign-in, failed sign-in and sign-out path (CCO-16) | Set claims row A2 (section 6) |
+| 2 | "The link in the newest email still works, and so do the other ways to sign in." | Not true for most of a pause unless a new email was sent; accepted as the locked card's words (CCO-16, NS-41-R9) | Confirm the hosted Email OTP expiration is 900 |
+| 3 | The same line's "the other ways to sign in" | True where the hosted project enables Apple; names no provider since SIGN-01 | Confirm the hosted Apple and Google provider switches |
+| 4 | "Your letters are still on this phone." drawn when a book exists | Not true as written for a book with no letters yet | A code follow-up (gate on a letter), proposed below |
+| 5 | `sensitiveConsent.declineHelp` | Counsel's registered text; not ruled | Counsel (Q48); the stale source comment, proposed below |
+
+## 1. "Your letters are still on this phone." (claims row A2)
+
+Words. `lettersSafe = 'Your letters are still on this phone.'` (`packages/content/src/features/auth.en.ts:11`), the key `code.lettersSafe` (`:106`). Build 12 changed it from "Your letters are safe on this phone." because the build makes no promise of safety (the comment at `auth.en.ts:3-10`). The inventory's row A2 still quotes the old words and cites lines from e7d96d58.
+
+Where it shows. Only under the code field while the email is on its way, and only when this phone holds a book: `const { active } = useChildren();` (`apps/mobile/src/app/(auth)/sign-in/code.tsx:81`) and the `active ? ... k.lettersSafe ...` branch (`code.tsx:333-339`). It is in no error line any more, because an error can be read on a fresh install (`auth.en.ts:3-10`). Tests pin both: `packages/content/test/build12-untrue-copy.test.ts:163-167` and `packages/content/test/server-surfaces-auth.test.ts:194`.
+
+Evidence that the path removes none of the person's letters.
+- Sign-in and a failed sign-in write nothing to the letters table. `verifyEmailCode` (`apps/mobile/src/lib/auth/session-provider.tsx:498-519`) verifies the code, clears the wrong-code count and the pending email request, and dispatches the result; it does not touch the store.
+- Sign-out waits for unsent letters first: `shouldFinishSignOut` (`apps/mobile/src/lib/auth/machine.logic.ts:351`), tested in `apps/mobile/test/auth-machine.test.ts:265-284` ("signing out never loses a letter", A-REQ-033) and `apps/mobile/test/auth-sign-out-wait.test.ts`.
+- When sign-out finishes, it calls `sb.auth.signOut({ scope: 'local' })` and `forgetSignOutLeftovers()` (`apps/mobile/src/lib/auth/session-provider.tsx:367-381`). That function (`apps/mobile/src/lib/auth/sign-out-leftovers.ts:17-24`) clears the first-run draft (the child's name and date typed before the book is made, `apps/mobile/src/lib/first-run/draft.ts:1-4`), the consent copy, the remembered From names, the Apple user id, a pending Apple name and the pending email request. None of these is a letter.
+- After sign-in, sync removes only other people's letters: someone else's letter that is private or deleted now (`apps/mobile/src/lib/sync/merge.ts:816-818`), the letters of others in a book this person left or that was deleted (`closeBook`, `merge.ts:891-894`), and others' held letters 30 days after a restore (`dropStaleHeld`, `merge.ts:981-985`). The person's own letter is never deleted by sync. It is only marked gone (`markGone`, `merge.ts:800-806`) when the server no longer lists it and nothing on this phone waits to upload it (`merge.ts:812-815`), which means it was deleted elsewhere by the person.
+
+Verdict: true for the person's own letters on the sign-in, failed sign-in and sign-out path, as CCO-16 ruled. It is a statement about where the letters are, not a promise about a phone that is reset or replaced. Point 4 is the one case where the line is shown and is not true.
+
+## 2. "The link in the newest email still works" (`code.pausedOtherWays`)
+
+Words. `pausedOtherWays: 'The link in the newest email still works, and so do the other ways to sign in.'` (`auth.en.ts:113`), said after `errors.code_paused` in one line while the pause holds (`code.tsx:215`). `code_paused` is "Nothing has changed. You can try a code again in 15 minutes." (`auth.en.ts:231`). Both are pinned word for word (`packages/content/test/server-surfaces-auth.test.ts:122`, `:197-200`, which also forbids a digit or "minute" in `pausedOtherWays`).
+
+Evidence.
+- The pause: five wrong codes within 15 minutes pause code entry for 15 minutes (`CODE_ATTEMPT_LIMIT = 5`, `CODE_WINDOW_MS = 15 * 60 * 1000`, `apps/mobile/src/lib/auth/errors.logic.ts:105-106`). It lives in memory, so a restart clears it (CISO-4).
+- The link: the link and the code share one expiry. The repository sets `otp_expiry = 900` (`supabase/config.toml:75`), pinned by `supabase/tests/auth_config.test.mjs:75`, documented at `supabase/auth-email.md:70` and `:146`. The hosted value is unverified: it is the Supabase dashboard's Email OTP expiration, which this repository cannot read.
+- The window where the line is not true: an email sent at minute 0 has a link that ends at minute 15. Five wrong codes at minute 14 pause entry until minute 29. From minute 15 to 29 the line says a link works that does not.
+- Where it is true: right after Send a new email. Send a new email neither clears nor shortens the pause (NS-41-R9), and the screen still says "A new email is on its way." while paused (`code.tsx:340-341`), so the newest email's link does work then. If the hosted expiry is 3600, the line is true all through the pause.
+
+Verdict: not true as written for most of a pause that began late in an email's life, unless the person sends a new email. CCO-16 accepted it: the locked card NS-41-R9 says "the newest link and Apple still work" (`docs/product/prd/19-from-download-to-first-letter.md:730`), and a count of minutes is ruled out. Left: confirm the hosted Email OTP expiration is 900 (a hosted setting, Saurabh's to read).
+
+Proposal, only if the content owner reopens it: point at the button instead of the link, for example "Send a new email and use its link, or sign in another way." This is a proposal, not merged words; it would move the pins at `server-surfaces-auth.test.ts:122` and `:197`.
+
+## 3. "and so do the other ways to sign in"
+
+Words. The same line. Since SIGN-01 it names no provider ("Names no provider: a build may offer neither Apple nor Google", `auth.en.ts:112`; pinned by `server-surfaces-auth.test.ts:199`).
+
+Evidence.
+- Apple is shown when `appleSignInAvailable()` says so (`apps/mobile/src/app/(auth)/sign-in/index.tsx:31`, `:64`).
+- Google is offered only on iOS with both client ids set (`apps/mobile/src/lib/auth/google.ts:22-23`, `:39`). No profile in `apps/mobile/eas.json` sets `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` or `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID`; whether an EAS secret does is unverified.
+- The repository's Supabase config has both providers off: `[auth.external.apple] enabled = false` (`supabase/config.toml:144-145`) and `[auth.external.google] enabled = false` (`:149-150`). That file is the local stack's. The hosted switches are unverified.
+
+Verdict: true where the hosted project enables Apple, which the iPhone build shows. If the hosted project has Apple off, the only way left is the email link, which point 2 already covers, and the line names a way that is not there. CCO-16 ruled it built as shipped. Left: confirm the hosted Apple switch (and Google, if a build sets the client ids).
+
+## 4. A book is not a letter
+
+Words. "Your letters are still on this phone." (point 1).
+
+Evidence. The line is drawn when `useChildren().active` is set (`code.tsx:81`, `:335`). A book is made in first run before any letter, so a newborn's empty book, or any book with no letters yet, draws the line. `listChildren()` also leaves hidden books out, so a phone whose only books are hidden draws nothing (BL-489 point 3, `docs/BACKLOG.md:2270`; open PR #2273 counts hidden books).
+
+Verdict: not true as written for a phone whose book has no letters. CCO-16 says points 3 and 4 are "built as shipped", and the build 12 reword (from "safe" to "still on this phone") did not change the signal. This is the one shown case where point 1 is not true.
+
+Proposal: a code change with no new words. Draw the line only when the active book holds at least one letter (`listEntries()` in `apps/mobile/src/lib/store.ts`), on top of #2273's hidden-book signal. `code.tsx` is held by open PRs #2273, #2275 and #2378, so this is a follow-up row after they merge, not part of this file.
+
+## 5. `sensitiveConsent.declineHelp` (counsel)
+
+Words. "If you keep it on this phone, syncing stays off." (`packages/content/src/strings.en.ts:1150`). It matches the registered draft (`docs/legal/drafts/store-1.0/sensitive-data-1.0.0.md:29`) and is pinned (`packages/content/test/build12-untrue-copy.test.ts:131`, `packages/content/test/experience-pass.test.ts:205`). BL-475 quoted an older line, "...syncing and sharing stay off.", at `:872`; the words and the line have moved since.
+
+Evidence on the source comment. The comment above it says "v1.0 has no backup (D-059); counsel to re-approve this line with the HN-4 text." (`strings.en.ts:1149`). D-059 is the deferrals entry (`docs/DECISIONS.md:377`) and does not say there is no backup; D-073 later decided recordings backup in v1.0 (`DECISIONS.md:453`). The decision that v1.0 has no backup through our own service is D-085, which amends D-073 (`DECISIONS.md:561-563`). So the comment's fact holds, but it cites the wrong decision.
+
+Verdict: the words are counsel's (packet Q48, `docs/legal/COUNSEL_PACKET.md:94`); nothing changes before counsel answers. The comment is stale in its cite only.
+
+Proposal: change the comment to "v1.0 has no backup through our own service (D-085); counsel to re-approve this line with the HN-4 text." This is a comment, not shown words. `strings.en.ts` is held by nine open PRs (#683, #721, #1086, #2060, #2270, #2278, #2299, #2314, #2331), so it is a follow-up for the next PR that already holds that file.
+
+## 6. Proposed claims inventory rows
+
+Proposed text for rows A2 and A3 of `docs/reviews/2026-10-claims-inventory.md`, for the content owner and the claims-test owner to read before they are applied:
+
+| ID | Claim | Decision | Evidence | Verdict |
+|---|---|---|---|---|
+| A2 | "Your letters are still on this phone." (`features/auth.en.ts:11`, key `code.lettersSafe` `:106`; drawn at `code.tsx:333-339` only when a book exists; in no error line) | CCO-16 (RULINGS.md:813) | Sign-out waits for uploads and deletes no letter (`session-provider.tsx:367-381`, `sign-out-leftovers.ts:17-24`); sync deletes only others' letters (`merge.ts:816-818`, `:891-894`, `:981-985`) | true for the person's own letters; not true for a book with no letters (BL-475 point 4) |
+| A3 | "A link and a code arrive by email. No password to remember." (`features/auth.en.ts:87`; also `sentToEmail` `:94`) | none | The repository's sign-in template holds both the code and the link (`supabase/templates/magic_link.html`, loaded at `supabase/config.toml:99-101`); no password sign-in is offered (`config.toml:61-62`). Whether the hosted project uses these templates is a hosted setting | unverified (hosted template and expiry) |
+
+## Sources read
+
+`packages/content/src/features/auth.en.ts`, `packages/content/src/strings.en.ts`, `apps/mobile/src/app/(auth)/sign-in/code.tsx`, `apps/mobile/src/app/(auth)/sign-in/index.tsx`, `apps/mobile/src/lib/auth/{errors.logic,google,machine.logic,session-provider,sign-out-leftovers}.ts(x)`, `apps/mobile/src/lib/first-run/draft.ts`, `apps/mobile/src/lib/sync/merge.ts`, `supabase/config.toml`, `supabase/auth-email.md`, `supabase/templates/magic_link.html`, `docs/DECISIONS.md`, `docs/agents/exec/RULINGS.md` (CCO-16, CISO-4), `docs/product/prd/19-from-download-to-first-letter.md`, `docs/legal/drafts/store-1.0/sensitive-data-1.0.0.md`, `docs/legal/COUNSEL_PACKET.md`, and the tests named above.
