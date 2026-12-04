@@ -108,6 +108,8 @@ describe('[NS-01-R38b] every Undo in the app is offered through the undo window'
     ].join('\n');
     // `import type` brings no window even when the name is a helper's: the file still hands its Undo to a toast.
     expect(offends(`import type { offerUndo } from '@/lib/undo-window';\n${body}`)).toBe(true);
+    // The inline form too: `type` on one name brings no window for that name.
+    expect(offends(`import { type createUndoWindow } from '@/lib/undo-window';\n${body}`)).toBe(true);
     // The imported name decides, not the local one: the time maths renamed to a helper's name opens no window.
     expect(offends(`import { windowOpen as offerUndo } from '@/lib/photos/undo-window';\n${body}`)).toBe(true);
     // Control: a real helper under a local alias is still on the window.
