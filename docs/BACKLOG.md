@@ -13,7 +13,7 @@ What changed from the 3 Oct morning version:
 
 Requirements are cited, never copied. Sources: `docs/prd/PRD.md` (PRD-REQ, conflict log K-##), `docs/prd/A-*.md`, `B-*.md`, `C-*.md` (A/B/C-REQ, -NFR), `docs/legal/ENGINEERING_REQUIREMENTS.md` (LEGAL-REQ), `docs/legal/DELETION_AND_EXPORT_SPEC.md` (DATA-REQ). If a PRD line and a LEGAL-REQ disagree, LEGAL-REQ wins until the founder decides. Decisions: D-### in `docs/DECISIONS.md`; open questions: Q-### in `docs/agents/DEBATES.md`; design detail: TDD ## (`docs/tdd/`).
 
-**Numbering.** From 23 Nov 2026: BL-1700 to BL-1839 are the design review tickets, BL-1840 to BL-1852 are wave 10 follow-ups, and BL-1853 to BL-1858 are the evidence-trace follow-ups (last section of this file); BL-1957 to BL-1982 are the review follow-ups of 23 Nov; BL-1983 and BL-1991 to BL-1998 are the follow-ups of 23 to 24 Nov (section "Follow-ups from 23 to 24 Nov 2026"); BL-2003, BL-2004 and BL-2025 to BL-2027 are the BL-1867 split and its follow-ups of 24 Nov (section "Alpha lane split of 24 Nov 2026"); BL-2017 to BL-2019 and BL-2021 to BL-2023 are the Web journeys plan rows of 24 Nov 2026 (last section of this file; BL-2020 is the sheet row, BL-2016 is open PR #1907); BL-2219 to BL-2223 are the follow-ups of 24 Nov 2026, third batch (the section added by PR #2023, "Review follow-ups of 24 Nov 2026, third batch"); BL-2225 to BL-2227 are the BL-434 remainder rows of 24 Nov 2026 (filed by BL-1631, placed right after BL-434); BL-2236 is the `firstRun.draft` data-map row of 24 Nov 2026 (the remainder of BL-1989), and BL-2237 is the journey index generator line (the remainder of BL-2023); both are the last rows of this file; BL-2242 to BL-2244 are the follow-ups of the status sync of 24 Nov 2026, fourth batch (section "Follow-ups of the status sync of 24 Nov 2026, fourth batch"); BL-2245 to BL-2290 are the follow-ups of 27 Nov 2026 (the last section of this file; BL-2246 to BL-2248 were picked by stream 11 in its PRs before they had rows and are filed there as records; BL-2284 to BL-2286 are the rows CR-240, CR-241 condition 4 and CR-236 item 4 ask for; BL-2287 is the BL-559 screen row from the reviews of PR #2222, BL-2288 the FU-5a follow-up from the reviews of PR #2219, and BL-2289 and BL-2290 the rows CR-233 and CR-235 ask for); allocate the next id with `node scripts/agents/next-id.mjs`. Existing ids (BL-001 to BL-321) never change. **BL-055 to BL-099 are never used** (TDD 03 and TDD 09 proposed colliding numbers there; the appendix maps every TDD proposal). New ids from this consolidation: BL-322 to BL-326 (security review follow-ups) and BL-330 to BL-349. Free for later splits: BL-123 to BL-129, BL-131 to BL-133, BL-138, BL-139, BL-149, BL-152, BL-153, BL-155, BL-161 to BL-169, BL-179 to BL-189, BL-197 to BL-199, BL-204, BL-207 to BL-209, BL-223 to BL-230, BL-246, BL-253, BL-254, BL-274, BL-281, BL-285, BL-287, BL-290 to BL-299, BL-315, BL-316, BL-318, BL-327 to BL-329; BL-351 to BL-369 are the brand, email and web handoffs, and BL-370 to BL-434 are the M-JR journey review block (4 Oct 2026); BL-435 is free; BL-436 to BL-440 are release engineering (ADR 0022, 13 Oct 2026; BL-440 is listed first because it is the v1.0 blocker); BL-441 to BL-443 are the coverage baseline follow-ups (`docs/qa/COVERAGE.md`, PR #180, 16 Oct 2026); BL-444 is the left-books follow-up (D-113, PR #184, 23 Oct 2026); BL-445 is the typed-code follow-up (D-120, 27 Oct 2026); BL-446 to BL-456 are the review follow-ups of 28 Oct 2026 (section "Review follow-ups (28 Oct 2026)"); BL-457 to BL-474 are the second wave of 28 Oct 2026 (section "Review follow-ups, wave 2 (28 Oct 2026)"); BL-475 to BL-484 are the third wave of 30 Oct 2026 (section "Review follow-ups, wave 3 (30 Oct 2026)"); BL-485 to BL-497 are the fourth wave of 30 Oct 2026 (section "Review follow-ups, wave 4 (30 Oct 2026)"); BL-499 to BL-508 are the fifth wave of 30 Oct 2026 (section "Review follow-ups, wave 5 (30 Oct 2026)"; BL-498 is not used: the id script counted the earlier "next block starts at BL-498" as taken); BL-509 to BL-527 are the sixth wave of 31 Oct 2026 (section "Review follow-ups, wave 6 (31 Oct 2026)"); BL-528 is the offline consent-record gap (CR-35, CCO-4, PR #456), filed beside BL-323; BL-529 is the export's profile fields (LEGAL-REQ-034, PR #469); BL-530 to BL-550 are M13 (section "M13. Reminders, nudges and photo moments", 1 Nov 2026); BL-006 to BL-008, BL-017 to BL-019, BL-025 to BL-029, BL-038, BL-039, BL-045 to BL-047, BL-126 to BL-128, BL-181 to BL-188, BL-198, BL-208, BL-291 to BL-298 and BL-328 are the proposed P0-gap rows of 20 Nov 2026 (section "Locked pack: P0 rows with no backlog row"); BL-129, BL-132, BL-138, BL-139, BL-162, BL-163, BL-168, BL-254, BL-287, BL-290, BL-299, BL-327 and BL-329 are the proposed quality-catalogue gap rows and the perf profile row of 20 Nov 2026 (section "Locked pack: quality-catalogue P0 gap rows and the perf profile"); all of these leave the free list above; `node scripts/agents/next-id.mjs` prints BL-1000, which the dispatcher cannot read yet, so run it for the next free id only after the four-digit fix. BL-1001 to BL-1020 are used (section "Build 13 start: build-sequence rows"); BL-1021 to BL-1149 are used (section "First-run build steps, instrumentation and the P0 rows the groups missed", 21 Nov 2026); BL-1150 to BL-1156 are used (section "Review follow-ups from 20 to 21 Nov 2026 (proposed)"); BL-1183 to BL-1208 and BL-1269 and BL-1270 are used (section "Review follow-ups from post-merge reviews, 21 Nov 2026 (proposed)"; BL-1209 and BL-1210 were renumbered to BL-1269 and BL-1270); BL-1209 to BL-1234 are owned by PR #1194 and BL-1235 to BL-1268 by PR #1201; BL-1537 to BL-1561 and BL-1574 to BL-1581 are used (section "Follow-ups from the reviews of PRs #1470 to #1484"); BL-1643 to BL-1664 are used (section "Follow-ups from the merged PRs #1511 and #1569 to #1582") and BL-1665 to BL-1673 are used (follow-ups filed after PRs #1594 to #1607, then BL-1672 and BL-1673 from the days-store and e2e-web reviews); BL-1840 to BL-1852 are used (section "Follow-ups from wave 10"); BL-1911 to BL-1950 are used (section "Follow-ups from the merged PRs #1667 to #1696"); BL-1952 to BL-1956 are used (section "Status sync of 23 Nov 2026"); BL-1957 to BL-1982 are used (section "Follow-ups from the reviews of 23 Nov 2026", filed by the product agent; BL-1957 and BL-1958 are the titles on PRs #1778 and #1772, both merged); BL-1984 to BL-1990 and BL-2002 are used (section "Closeout of 23 Nov 2026: rows from the executive rulings"; BL-1714 gets its row there; BL-2002 is filed after BL-1990, not at the end of the file, so it does not collide with other open PRs that add rows there; BL-2000 was claimed by open PR #1831 and BL-2001 by PRs #1822 and #1831, so this row uses BL-2002); BL-1859 to BL-1885 are used (section "Launch status pass: remainders of the narrow launch set and the release cut", rows BL-1877 to BL-1885 are follow-ups filed by the product agent); `next-id.mjs` skips BL-1000 because it counts the prose mentions of it above and in the notes. BL-1562 to BL-1573 are used (section "Reconciliation follow-ups, 22 Nov 2026"); BL-1951 is used (beside BL-1535).
+**Numbering.** From 23 Nov 2026: BL-1700 to BL-1839 are the design review tickets, BL-1840 to BL-1852 are wave 10 follow-ups, and BL-1853 to BL-1858 are the evidence-trace follow-ups (last section of this file); BL-1957 to BL-1982 are the review follow-ups of 23 Nov; BL-1983 and BL-1991 to BL-1998 are the follow-ups of 23 to 24 Nov (section "Follow-ups from 23 to 24 Nov 2026"); BL-2003, BL-2004 and BL-2025 to BL-2027 are the BL-1867 split and its follow-ups of 24 Nov (section "Alpha lane split of 24 Nov 2026"); BL-2017 to BL-2019 and BL-2021 to BL-2023 are the Web journeys plan rows of 24 Nov 2026 (last section of this file; BL-2020 is the sheet row, BL-2016 is open PR #1907); BL-2219 to BL-2223 are the follow-ups of 24 Nov 2026, third batch (the section added by PR #2023, "Review follow-ups of 24 Nov 2026, third batch"); BL-2225 to BL-2227 are the BL-434 remainder rows of 24 Nov 2026 (filed by BL-1631, placed right after BL-434); BL-2236 is the `firstRun.draft` data-map row of 24 Nov 2026 (the remainder of BL-1989), and BL-2237 is the journey index generator line (the remainder of BL-2023); both are the last rows of this file; BL-2242 to BL-2244 are the follow-ups of the status sync of 24 Nov 2026, fourth batch (section "Follow-ups of the status sync of 24 Nov 2026, fourth batch"); BL-2245 to BL-2290 are the follow-ups of 27 Nov 2026 (the last section of this file; BL-2246 to BL-2248 were picked by stream 11 in its PRs before they had rows and are filed there as records; BL-2284 to BL-2286 are the rows CR-240, CR-241 condition 4 and CR-236 item 4 ask for; BL-2287 is the BL-559 screen row from the reviews of PR #2222, BL-2288 the FU-5a follow-up from the reviews of PR #2219, and BL-2289 and BL-2290 the rows CR-233 and CR-235 ask for); BL-2304 to BL-2348 are the follow-ups and status sync of 4 Dec 2026 (the last section of this file; BL-2337 to BL-2348 are its second pass, from the reviews of PRs #2297, #2312, #2313, #2317 and #2325 and the rulings CR-262, CR-264 and CR-265; BL-2291 to BL-2295 are left free, and BL-2296 to BL-2303 are open PR #2282's rows); allocate the next id with `node scripts/agents/next-id.mjs`. Existing ids (BL-001 to BL-321) never change. **BL-055 to BL-099 are never used** (TDD 03 and TDD 09 proposed colliding numbers there; the appendix maps every TDD proposal). New ids from this consolidation: BL-322 to BL-326 (security review follow-ups) and BL-330 to BL-349. Free for later splits: BL-123 to BL-129, BL-131 to BL-133, BL-138, BL-139, BL-149, BL-152, BL-153, BL-155, BL-161 to BL-169, BL-179 to BL-189, BL-197 to BL-199, BL-204, BL-207 to BL-209, BL-223 to BL-230, BL-246, BL-253, BL-254, BL-274, BL-281, BL-285, BL-287, BL-290 to BL-299, BL-315, BL-316, BL-318, BL-327 to BL-329; BL-351 to BL-369 are the brand, email and web handoffs, and BL-370 to BL-434 are the M-JR journey review block (4 Oct 2026); BL-435 is free; BL-436 to BL-440 are release engineering (ADR 0022, 13 Oct 2026; BL-440 is listed first because it is the v1.0 blocker); BL-441 to BL-443 are the coverage baseline follow-ups (`docs/qa/COVERAGE.md`, PR #180, 16 Oct 2026); BL-444 is the left-books follow-up (D-113, PR #184, 23 Oct 2026); BL-445 is the typed-code follow-up (D-120, 27 Oct 2026); BL-446 to BL-456 are the review follow-ups of 28 Oct 2026 (section "Review follow-ups (28 Oct 2026)"); BL-457 to BL-474 are the second wave of 28 Oct 2026 (section "Review follow-ups, wave 2 (28 Oct 2026)"); BL-475 to BL-484 are the third wave of 30 Oct 2026 (section "Review follow-ups, wave 3 (30 Oct 2026)"); BL-485 to BL-497 are the fourth wave of 30 Oct 2026 (section "Review follow-ups, wave 4 (30 Oct 2026)"); BL-499 to BL-508 are the fifth wave of 30 Oct 2026 (section "Review follow-ups, wave 5 (30 Oct 2026)"; BL-498 is not used: the id script counted the earlier "next block starts at BL-498" as taken); BL-509 to BL-527 are the sixth wave of 31 Oct 2026 (section "Review follow-ups, wave 6 (31 Oct 2026)"); BL-528 is the offline consent-record gap (CR-35, CCO-4, PR #456), filed beside BL-323; BL-529 is the export's profile fields (LEGAL-REQ-034, PR #469); BL-530 to BL-550 are M13 (section "M13. Reminders, nudges and photo moments", 1 Nov 2026); BL-006 to BL-008, BL-017 to BL-019, BL-025 to BL-029, BL-038, BL-039, BL-045 to BL-047, BL-126 to BL-128, BL-181 to BL-188, BL-198, BL-208, BL-291 to BL-298 and BL-328 are the proposed P0-gap rows of 20 Nov 2026 (section "Locked pack: P0 rows with no backlog row"); BL-129, BL-132, BL-138, BL-139, BL-162, BL-163, BL-168, BL-254, BL-287, BL-290, BL-299, BL-327 and BL-329 are the proposed quality-catalogue gap rows and the perf profile row of 20 Nov 2026 (section "Locked pack: quality-catalogue P0 gap rows and the perf profile"); all of these leave the free list above; `node scripts/agents/next-id.mjs` prints BL-1000, which the dispatcher cannot read yet, so run it for the next free id only after the four-digit fix. BL-1001 to BL-1020 are used (section "Build 13 start: build-sequence rows"); BL-1021 to BL-1149 are used (section "First-run build steps, instrumentation and the P0 rows the groups missed", 21 Nov 2026); BL-1150 to BL-1156 are used (section "Review follow-ups from 20 to 21 Nov 2026 (proposed)"); BL-1183 to BL-1208 and BL-1269 and BL-1270 are used (section "Review follow-ups from post-merge reviews, 21 Nov 2026 (proposed)"; BL-1209 and BL-1210 were renumbered to BL-1269 and BL-1270); BL-1209 to BL-1234 are owned by PR #1194 and BL-1235 to BL-1268 by PR #1201; BL-1537 to BL-1561 and BL-1574 to BL-1581 are used (section "Follow-ups from the reviews of PRs #1470 to #1484"); BL-1643 to BL-1664 are used (section "Follow-ups from the merged PRs #1511 and #1569 to #1582") and BL-1665 to BL-1673 are used (follow-ups filed after PRs #1594 to #1607, then BL-1672 and BL-1673 from the days-store and e2e-web reviews); BL-1840 to BL-1852 are used (section "Follow-ups from wave 10"); BL-1911 to BL-1950 are used (section "Follow-ups from the merged PRs #1667 to #1696"); BL-1952 to BL-1956 are used (section "Status sync of 23 Nov 2026"); BL-1957 to BL-1982 are used (section "Follow-ups from the reviews of 23 Nov 2026", filed by the product agent; BL-1957 and BL-1958 are the titles on PRs #1778 and #1772, both merged); BL-1984 to BL-1990 and BL-2002 are used (section "Closeout of 23 Nov 2026: rows from the executive rulings"; BL-1714 gets its row there; BL-2002 is filed after BL-1990, not at the end of the file, so it does not collide with other open PRs that add rows there; BL-2000 was claimed by open PR #1831 and BL-2001 by PRs #1822 and #1831, so this row uses BL-2002); BL-1859 to BL-1885 are used (section "Launch status pass: remainders of the narrow launch set and the release cut", rows BL-1877 to BL-1885 are follow-ups filed by the product agent); `next-id.mjs` skips BL-1000 because it counts the prose mentions of it above and in the notes. BL-1562 to BL-1573 are used (section "Reconciliation follow-ups, 22 Nov 2026"); BL-1951 is used (beside BL-1535).
 
 **Counsel and the SE 3 sitting (D-172, 23 Nov 2026).** The founder replied "1. Simulate it. No real person" and "2. No real counsel. It's my exec team counsel." Karma's reading, not his words: the iPhone SE 3 sitting (BL-1700, BL-1705, BL-1786) is run by agents as a simulation, labelled "simulated", and is not evidence for the SE 3 gate; and "counsel" in a row, gate or Done-when line below that cites D-125 item 9, D-168 item 4 or D-170 item 3, or that waits on counsel engagement or a counsel question, now means exec-team review (CLO, CCO and Chief Privacy Officer roles, Claude roles and not licensed lawyers; not legal advice), with `docs/legal/COUNSEL_PACKET.md` as the checklist. "Counsel must confirm" stays as the honest label for what no licensed lawyer has checked. Rows whose status line named counsel as the only unblocker are rewritten; a row that still says counsel in its Scope or Gate is read this way until its next edit. This does not re-route the founder's own gates, which are read as written: D-163 (production analytics, including counsel's answer on no-consent basics), D-170 (production analytics only when D-163's gate clears) and D-166 Q130. Counsel-locked strings and `docs/legal/**` stay behind a recorded exec-team review and the D-168 route (Karma merges); no agent edits them first. BL-1714 (five real parents) is unchanged.
 
@@ -190,7 +190,7 @@ Exact steps, time, cost and deadlines are in `docs/FOUNDER_TASKS.md`. This secti
 - Status: done (3bf45a0, `.github/workflows/ci.yml`: install, unit and content rules, database rules, Deno functions, typecheck including `apps/mobile`, one `required` job; Node 22; plus `migration-guard.yml` and `CODEOWNERS`).
 
 #### BL-110 Requirement ids in test titles; database harness sections
-- Status: partly done (requirement ids are cited in `supabase/tests`; `supabase/tests/run.mjs` still has no named sections and no JUnit output). Mode: agent. Owner: QA engineer. Verified: 7 test files cite requirement ids; the harness has no named sections or JUnit output yet.
+- Status: done (PR #2210 merged as `b767f7d40`; status sync of 4 Dec 2026). Was: partly done (requirement ids are cited in `supabase/tests`; `supabase/tests/run.mjs` still has no named sections and no JUnit output). Mode: agent. Owner: QA engineer. Verified: 7 test files cite requirement ids; the harness has no named sections or JUnit output yet.
 
 #### BL-121 Mobile test harness and lint
 - Status: done (vitest in `apps/mobile` runs inside root `npm test`, about 1,150 tests across workspaces; integration wave a66376a). Lint rules (banned imports, no `console`) move to BL-117.
@@ -479,7 +479,7 @@ The review found no Critical issue and three High ones. H2, M1, M3, M5, L1 and L
 - Scope: `src/app/invite/index.tsx` shows "Join this book as a parent?" and "Invited by {inviter}" and waits for a tap; `peek_invite` returns only the inviter's sign-off and the role, never the child's name or ids (D-111 item 8), so the child's name appears only after joining; never `setActiveChildId` on join without a tap. Copy in `packages/content`.
 
 #### BL-348 Invite token in the URL fragment (review M2; FAM-04 parts 1 and 2 pulled forward)
-- Status: decided (founder, 15 Oct 2026, FT-04 item 7: yes, the token moves into the fragment). App part done (#165, merged 23 Oct 2026); website in review (PR #144). Mode: agent plus website thread.
+- Status: done (founder, 15 Oct 2026, FT-04 item 7: the token moves into the fragment; app: PR #165 merged as `3a8a528f9` on 23 Oct 2026; website: PR #144 merged as `e187f8e25` on 23 Oct 2026, and that commit is on develop, with `apps/web/src/app/j/page.tsx` and the AASA paths that list `/j` and not `/i`; status sync of 4 Dec 2026). Was: decided (founder, 15 Oct 2026, FT-04 item 7: yes, the token moves into the fragment). App part done (#165, merged 23 Oct 2026); website in review (PR #144). Mode: agent plus website thread.
 - Decision: links are `https://earlyletters.com/j#t=<token>` (the `/j` path of PRD V2 F11 and B-NFR-002, not `/i#t=`), and `/i/<token>` is neither written nor accepted, with no 7-day overlap: no build has shipped, so no `/i` link exists. App: `fix/invite-link-fragment`. Website (`/j` page, AASA `/j` without `/i/*`): PR #144. Release gate (build 2 preflight fails while the app writes `/i/`): PR #145. Privacy Policy 1.4.0 already dropped the "servers don't log it" claim (privacy-policy.md CN-23); restoring it once this ships is counsel's call (COUNSEL_PACKET Q23).
 - Scope as shipped in the app (#165): `inviteUrl` writes only `https://earlyletters.com/j#t=<token>`. A system link and a pasted link give a token only from the fragment's `t`, never from the path or the query, and `/i/<token>` is refused everywhere (`apps/mobile/src/lib/family/invite-link.logic.ts`; `test/invite-link.test.ts`, `test/deep-link.allowlist.test.ts`). E2E-13 reads the `/j#t=` link from the pasteboard (`e2e/bin/run-coparent.sh`). Website: the `/j` page and the AASA entry for `/j` without `/i/*` (PR #144).
 
@@ -721,7 +721,7 @@ Added 1 Nov 2026 by the reminders design effort (two product, two research, two 
 - Status: done in code (5452c7a, `supabase/functions/analytics-forget`).
 
 #### BL-237 Runbook wrapper, DSAR log, support deletion
-- Status: done in part (`scripts/ops/*` write `ops.audit_log` first and refuse without `--project-ref` and `--ticket`). Remainder ready: a `privacy_requests` log (a dated spreadsheet is acceptable at v1.0 volume, TDD 10 section 7) and `support_request_deletion`.
+- Status: done (PR #2254 merged as `e76c5b2d0`; `support_request_deletion` is BL-551's function; status sync of 4 Dec 2026). Was: done in part (`scripts/ops/*` write `ops.audit_log` first and refuse without `--project-ref` and `--ticket`). Remainder ready: a `privacy_requests` log (a dated spreadsheet is acceptable at v1.0 volume, TDD 10 section 7) and `support_request_deletion`.
 
 #### BL-238 Cross-system deletion verification script
 - Status: done (5452c7a, `scripts/ops/verify-deletion.ts`). Run once on staging before C1 (FT-22).
@@ -736,7 +736,7 @@ Added 1 Nov 2026 by the reminders design effort (two product, two research, two 
 - Status: deferred (v1.1, T5-01). v1.0 labels are entered by hand from `docs/legal/app-store-privacy-labels.md` (legal-alignment is updating it; Q-005 decides Linked or Not linked) in FT-43.
 
 #### BL-241 Security programme documents and runbooks
-- Status: done in part (`docs/ops/SECURITY.md`; five runbooks in `docs/ops/runbooks/`). Remainder ready: `WISP.md` short form and a risk register (LEGAL-REQ-028).
+- Status: done (PR #2209 merged as `d12b43b61`; the drafts wait for the CISO read; status sync of 4 Dec 2026). Was: done in part (`docs/ops/SECURITY.md`; five runbooks in `docs/ops/runbooks/`). Remainder ready: `WISP.md` short form and a risk register (LEGAL-REQ-028).
 
 #### BL-242 Health views, cron and alerts
 - Status: done in part (`ops_schema_health()`; purge-worker SLA alerts, at most one email a day per condition). Remainder ready: an external uptime check on the RPC endpoint and a 5xx alert to the founder's phone.
@@ -1028,6 +1028,7 @@ Source: branch `feat/email-brand-library`, the reviews in `docs/reviews/2026-10-
 - Scope: build `/delete-account` from the draft in `docs/legal/delete-account-page.md` (each heading is a key of `apps/web/src/lib/legal/delete-account-copy.ts`, a new file; `{brand.name}`, `{brand.storeName}` and `{contact}` filled as the other legal pages do), with noindex, no analytics and no third-party script (FR-MSG-36). The page explains the in-app route as primary and the email route for a person who lost the phone. The words come from the draft unchanged; the exec team reads them before publish (D-172, `docs/legal/COUNSEL_PACKET.md`). `/delete-account/confirm` is BL-513, `/cancel` waits for its feature; neither is built here. The owner `web lane` is an external lane: the dispatcher never assigns this row.
 - Done when: the page renders every key of the draft, the page is absent from the sitemap and noindex, the content rules and copy-rules tests pass on it, and `apps/mobile/test` links to `brand.web.deleteAccount` still pass.
 - Test: `apps/web/e2e/pages.e2e.ts`, `apps/web/e2e/http.e2e.ts` (the sitemap case at line 26), a unit test of `delete-account-copy.ts` keys.
+- Note: 4 Dec 2026, product, status sync. CLO-45 is recorded by PR #2132 (`60218e924`); the draft PR #2066 builds the page.
 
 #### BL-2129 Website: "iPhone only for now" on /open for Android (from BL-364)
 - Status: done (PR #2188 merged as `866fda422`: iPhone only for now on /open for Android, as CMO-23 reads it; the web journeys were not rerun here; status sync of 27 Nov 2026, afternoon). Was: ready. Mode: agent. Owner: content, web lane (E1). Milestone: M9. Size: XS. Depends on: none.
@@ -1140,7 +1141,7 @@ Note on D-051: `docs/DECISIONS.md` on `develop` has D-051 "Standard over custom"
 - Test: Journey J08 (`j08-quiet-day.flow.ts`: J08-02 and J08-03 assert no generated first-person sentence), J10 (J10-10), J07 (J07-01 placeholder); `packages/content/test/rules.test.ts`; quiet-day de-duplication in `apps/mobile/test/store.entries.test.ts`; marker in `apps/mobile/test/export-golden.test.ts`.
 
 #### BL-373 Free-letters allowance in the app: counter, gate at the third letter, held letter, lapsed state (D-051) [Critical]
-- Status: ready (FT-53 answered by D-082, D-083 and D-103; the engine is on develop; verify Done-when, file a row per gap). Mode: agent. Owner: payments engineer, mobile engineer. Milestone: M-JR. Size: L.
+- Status: done (PR #2069 merged as `b97049e49` and PR #2183 as `bac8cafd9`; the gaps are filed as BL-2279, in review in PR #2293, and as BL-2321 and BL-2322; status sync of 4 Dec 2026). Was: ready (FT-53 answered by D-082, D-083 and D-103; the engine is on develop; verify Done-when, file a row per gap). Mode: agent. Owner: payments engineer, mobile engineer. Milestone: M-JR. Size: L.
 - Severity: blocker. Raised by: product, design (4 findings). Steps: J01-03, J03-05, J06-10; system-wide (`_journey` entries).
 - Founder question: FT-53 in `docs/FOUNDER_TASKS.md`. Nothing here is decided; the task starts when the question is answered.
 - Satisfies: D-051 (on `main`, not on `develop`; see FT-53); PRD-REQ-015; `packages/core/src/plan.ts` `decide()`.
@@ -1274,14 +1275,15 @@ Note on D-051: `docs/DECISIONS.md` on `develop` has D-051 "Standard over custom"
 - Done when: After Delete this book, the book is gone from the Book tab, Tonight, Export and the reminders at once and waits 30 days in Recently deleted, where Restore brings it back; after Erase now, or at day 30, it is gone from the phone. After Erase everything, the database, audio folder and settings are empty and the app starts at first run.
 - Test: `apps/mobile/test/erase-all.test.ts` (new, 55 cases with the follow-up pin), `age-gate-erase.test.ts`, `reminders-erase.test.ts`; device plan S1-133. #520 adds no erase steps to journeys J03 (J03-07) or J16 (J16-01) and no erase cases to `store.repos.test.ts`.
 
-#### BL-388 Export is complete and safe: drafts, orphans and deleted letters included; ZIP64; share-cancel keeps the file [High]
-- Status: partly done (waiting drafts exported; recently deleted letters wait for the CPO ruling, ZIP64 and the orphan recordings folder are missing). Mode: agent. Owner: export owner, mobile engineer. Milestone: M-JR. Size: L.
+#### BL-388 Export is complete and safe: drafts, orphans and deleted letters included; ZIP64 [High]
+- Status: partly done (PR #2236 (`763e465e3`), PR #2243 (`217b3ce07`) and PR #2251 (`aed600228`) merged; ZIP64 is in review in PR #2252 and the orphan claim test in PR #2320; CPrivO-65 rules that a cancelled Share deletes the ZIP, as DATA-REQ-056 says, and CPO-107 records that Recently deleted letters go in only when the tick is on (CPO-84; CR-198 D-23), both in open PR #2325; left: the `apps/mobile/src/lib/export/build.logic.ts` header still cites CR-35, which CPO-107 has the next mobile PR that touches that file change, and the tick's words wait for CDesO and content (CPO-84); status sync of 4 Dec 2026). Was: partly done (waiting drafts exported; recently deleted letters wait for the CPO ruling, ZIP64 and the orphan recordings folder are missing). Mode: agent. Owner: export owner, mobile engineer. Milestone: M-JR. Size: L.
 - Severity: major. Raised by: product, quality (4 findings). Steps: J14-01, J15-01, J15-02.
 - Satisfies: LEGAL-REQ-034; BL-150, BL-323; the screen promises "every letter and recording".
-- Before building (CR-35): settle with the Chief Privacy Officer whether Recently deleted letters go in always (this scope) or only when "Include recently deleted" is ticked (`docs/legal/DELETION_AND_EXPORT_SPEC.md` 4.1). If the answer changes the spec, Privacy Policy section 14 or the export screen copy, it goes to the founder through the gate.
-- Scope: Include tombstoned letters, drafts (typed and recorded) and orphan recordings in a "not in the book" folder and the manifest. ZIP64 or split by year so a very large book does not fail. Keep the ZIP until the person leaves the export screen (Share cancelled must not delete it). The failure line names a cause only when known ("That did not work this time. Your letters are safe on this phone.").
-- Done when: An export-golden fixture with a draft, an orphan and a deleted letter lists all three in the manifest. A test across the 4 GB boundary passes. Cancelling the Share sheet keeps the ZIP and Export again needs no rebuild. The "needs a little more free space" line shows only for a real space error.
+- Before building: settled. Recently deleted letters go in only when "Include recently deleted" is ticked, default off (CPO-84; CR-198 D-23, which also fixes the folder, manifest, purge and "every letter" conditions). CPO-107 (open PR #2325) records that this answers the CR-35 question; `docs/legal/DELETION_AND_EXPORT_SPEC.md` 4.1 already says "only if ticked", so nothing in `docs/legal` changes.
+- Scope: Include Recently deleted letters when the tick is on, and drafts (typed and recorded) and orphan recordings in a "not in the book" folder and the manifest. ZIP64 or split by year so a very large book does not fail. When the Share sheet closes, shared or cancelled, the ZIP is deleted (DATA-REQ-056; CPrivO-65), as `shareExport` in `apps/mobile/src/lib/export/device.ts` already does. The failure line names a cause only when known ("That did not work this time. Your letters are safe on this phone.").
+- Done when: An export-golden fixture with a draft, an orphan and a deleted letter, with "Include recently deleted" ticked, lists all three in the manifest. A test across the 4 GB boundary passes. A cancelled Share deletes the ZIP, and Export again builds a fresh one (`apps/mobile/test/export-device-cleanup.test.ts` pins the deletion). The "needs a little more free space" line shows only for a real space error.
 - Test: Journey J15 (J15-01, J15-02); `apps/mobile/test/export-golden.test.ts` and `apps/mobile/test/export-schema.test.ts`.
+- Note: 4 Dec 2026, product, status sync. "Share-cancel keeps the file" is dropped from the title, scope and Done when, per CPrivO-65 (DATA-REQ-056 holds; a device row checks AirDrop and Mail with a large export, UNVERIFIED there). The Recently deleted question is answered by CPO-84 and CR-198 D-23, per CPO-107. Both rulings are in open PR #2325.
 
 #### BL-390 The backup promise matches what v1.0 does: D-073 versus on-device only [High]
 - Status: partly done (PR #2080 merged as `62311c677`: the claims guard reads the shown recording lines and `packages/content/test/recordings-place.test.ts` pins the fact the three places share; PR #2132 merged as `60218e924` records CPO-96, which closes the identical-sentence clause as agree in substance; left: the claims registry one row per claim and the website, store listing and Subscription Terms agreeing were not re-read (CPO-96 marks them UNVERIFIED); status sync of 27 Nov 2026). Was: ready (FT-55 answered by D-085 then D-100; copy follows the build flag; verify the three sentences match and the claims registry has one row each). Mode: agent. Owner: content, legal. Milestone: M-JR. Size: M.
@@ -1543,7 +1545,7 @@ Note on D-051: `docs/DECISIONS.md` on `develop` has D-051 "Standard over custom"
 - Test: Journey J05 (J05-01, J05-02).
 
 #### BL-418 One primary action pinned at the bottom on every screen that has one [High]
-- Status: partly done (slices 1 to 4 merged: PR #1396 `b3baa9f02`, #1465 `75544a69b`, #1466 `01adfc173`, #1478 `e4e69db66`; left: the Plus gates). Mode: agent. Owner: design systems. Milestone: M-JR. Size: M.
+- Status: in-review (PR #2312: the Plus confirmed and End of book headings, the last open part of the scope; the Export ready heading is BL-2343; status sync of 4 Dec 2026). Was: partly done (slices 1 to 4 merged: PR #1396 `b3baa9f02`, #1465 `75544a69b`, #1466 `01adfc173`, #1478 `e4e69db66`; left: the Plus gates). Mode: agent. Owner: design systems. Milestone: M-JR. Size: M.
 - Remaining: slices 1 to 4 are merged (PR #1396 `b3baa9f02`: Book empty, Export, End of book; #1465 `75544a69b` and #1466 `01adfc173`: the Keep sheet; #1478 `e4e69db66`: the state screen); no slice names the Plus gates, and the Book empty heading alignment was left unchanged in slice 1.
 - Severity: major. Raised by: design (5 findings). Steps: J03-08, J09-01, J11-05, J15-01; system-wide (`_journey` entries).
 - Satisfies: DESIGN_LANGUAGE (bottom action rule).
@@ -1552,7 +1554,7 @@ Note on D-051: `docs/DECISIONS.md` on `develop` has D-051 "Standard over custom"
 - Test: Journeys J03 (J03-08), J09 (J09-01), J11 (J11-05), J15 (J15-01).
 
 #### BL-419 First-run and stop screens: balanced headings, art on the gutter, cards with one fill, stable layout [High]
-- Status: ready. Mode: agent. Owner: design systems, content. Milestone: M-JR. Size: M.
+- Status: in-review (PR #2115; its ruling is in PR #2263; PR #2153 merged as `d96e1d430`; status sync of 4 Dec 2026). Was: ready. Mode: agent. Owner: design systems, content. Milestone: M-JR. Size: M.
 - Severity: major. Raised by: design (10 findings). Steps: J01-03, J01-04, J01-05, J01-10, J01-13, J02-02, J02-03, J02-04, J03-03.
 - Satisfies: DESIGN_LANGUAGE type ramp (display 34/41).
 - Scope: "The book is open" uses the display token with balanced wrap. Line art offsets so its edge sits on the gutter. The two promise cards share one fill and a neutral icon. "Add another child" moves below the date block. The signature helper sits under its field at subhead. The stop screen anchors where the age gate does and the 24-hour way back does not move the heading.
@@ -1627,7 +1629,7 @@ Note on D-051: `docs/DECISIONS.md` on `develop` has D-051 "Standard over custom"
 - Test: Journeys J01 (J01-06, J01-09), J03 (J03-01); unit tests with emoji, ZWJ and Devanagari names.
 
 #### BL-428 The reminders switch shows the true state, and absence behaviour is stated
-- Status: partly done (reminders switch and notifications-off card built; point 1 is not met as worded, the long-absence planner test is missing). Mode: agent. Owner: reminders owner, design systems. Milestone: M-JR. Size: S.
+- Status: done (PR #2212 merged as `69d0b2604`, with PRs #2227, #2235, #2249 and #2257; status sync of 4 Dec 2026). Was: partly done (reminders switch and notifications-off card built; point 1 is not met as worded, the long-absence planner test is missing). Mode: agent. Owner: reminders owner, design systems. Milestone: M-JR. Size: S.
 - Severity: minor. Raised by: design, quality (2 findings). Steps: J13-02.
 - Satisfies: BL-151; BL-157.
 - Scope: Show the switch off until the OS permission exists (or a status row "Waiting for permission"). State that reminders are planned about 3 weeks ahead and refresh when the app opens, or use repeating triggers for the evening pattern.
@@ -1649,6 +1651,7 @@ Note on D-051: `docs/DECISIONS.md` on `develop` has D-051 "Standard over custom"
 - Scope: A failed StoreKit product load shows "We could not reach the App Store. Try again in a moment." with a retry, distinct from "not available on this device".
 - Done when: A failed load has its own state and a retry. Device evidence is in BL-222.
 - Test: Journeys J03 (J03-08), J12 (J12-02); `apps/mobile/test/billing-plan.test.ts`.
+- Note: 4 Dec 2026, product, status sync. The words for the failed product-load state are BL-2305, in review in PR #2300.
 
 #### BL-431 A letter's date can be corrected and warns before the child's birth
 - Status: partly done (letter date change built in `apps/mobile/src/components/book/date-sheet.tsx`; the calm warning for a date before birth is missing). Mode: agent. Owner: mobile engineer. Milestone: M-JR. Size: S.
@@ -1805,7 +1808,7 @@ Found in the PR reviews of 28 Oct 2026 (#311, #312, #358, #359, #360, #361, #362
 - Done when: each of the three has a test in `account-view.logic` or the screen test; the button is absent when the reason is not `user` and when the view says closing.
 
 #### BL-452 Sign-in error words match the cause
-- Status: partly done (PR #1518: points 1 and 2; point 3 is already pinned by `build12-untrue-copy.test.ts`; point 4 the close-sheet scan and point 5 the VOICE.md Error row remain). Mode: agent. Owner: auth owner (S01: `errors.logic.ts`), content (the words, `VOICE.md`), qa engineer (the scan). Milestone: M5. Size: M (one PR per point is fine). Depends on: none.
+- Status: partly done (PR #1518: points 1 and 2; point 3 is pinned by `build12-untrue-copy.test.ts`; PR #2225 merged as `25b355e38`: point 4; PR #2259 is open; left: point 5, the VOICE.md Error row, which needs exec words; status sync of 4 Dec 2026). Was: partly done (PR #1518: points 1 and 2; point 3 is already pinned by `build12-untrue-copy.test.ts`; point 4 the close-sheet scan and point 5 the VOICE.md Error row remain). Mode: agent. Owner: auth owner (S01: `errors.logic.ts`), content (the words, `VOICE.md`), qa engineer (the scan). Milestone: M5. Size: M (one PR per point is fine). Depends on: none.
 - Priority: Low.
 - Satisfies: none given.
 - Why and where (from the #360 reviews, the review reports and not the posted PR comments; #360 merged as 925a67f). Points 1 and 2 are true in code:
@@ -1960,7 +1963,7 @@ Found in the independent reviews of 28 Oct 2026 (#370, #373, #375, #380, #381, #
 - Done when: a lowercase "read together" in the scanned Plus copy fails the guard; counsel's answer on `en.plus.legal` is recorded here; the listed documents no longer name keys or files that do not exist, or are marked as dated.
 
 #### BL-464 Find the cause of the web e2e boot flake `local_db_migration_failed:1`, then harden the seeded flows
-- Status: partly done (scope 1 done in PR #1293, ccac54d08: the report now names the error; scope 5 done in #382; cause not found and not reproduced, so scopes 2 to 4 are open and unsupported: the web build's sync cap is 30 s of wall time, so `Sync operation timeout` is unlikely; see the PR). Mode: agent. Owner: qa engineer, sync owner (S03: the migration). Milestone: M12. Size: M. Depends on: none.
+- Status: partly done (PR #2220 merged as `a6bf7b224`; left: the 50 loaded boots, and removing the pool copy once expo-sqlite refills; status sync of 4 Dec 2026). Was: partly done (scope 1 done in PR #1293, ccac54d08: the report now names the error; scope 5 done in #382; cause not found and not reproduced, so scopes 2 to 4 are open and unsupported: the web build's sync cap is 30 s of wall time, so `Sync operation timeout` is unlikely; see the PR). Mode: agent. Owner: qa engineer, sync owner (S03: the migration). Milestone: M12. Size: M. Depends on: none.
 - Priority: Medium.
 - Gate: none.
 - Satisfies: none given.
@@ -2119,7 +2122,7 @@ Found in the merged PR bodies of #372 (the sign-in code step), #387 (the spec as
 - Done when: each point has a test in `apps/mobile/test/account-view.test.ts` or `auth-machine.test.ts` that fails on its mutant: a late `done` after a cancel and a second sign-out ends nothing; a gate answer after a drained queue shows no early-end line; a revocation during a wait is acted on after "Stay signed in" or at the wait's end.
 
 #### BL-479 The Account page's sign-out wait: the early-end line's home and words, accessibility, and the 22-character rule's reach
-- Status: partly done (announce on early end and the live region built; signOutEarly wording, the held flag and the AUTH_BUTTONS test are missing). Mode: agent. Owner: mobile engineer (P8a: account view), content (point 2: the words), qa engineer (point 4). Milestone: M5. Size: M (one PR per point is fine). Depends on: none.
+- Status: in-review (PR #2256, PR #2259 and PR #2301; PR #2239 (`75983333c`) and PR #2224 (`13fd36d35`) merged; status sync of 4 Dec 2026). Was: partly done (announce on early end and the live region built; signOutEarly wording, the held flag and the AUTH_BUTTONS test are missing). Mode: agent. Owner: mobile engineer (P8a: account view), content (point 2: the words), qa engineer (point 4). Milestone: M5. Size: M (one PR per point is fine). Depends on: none.
 - Priority: Medium for point 3 (a screen-reader gap), Low for the rest.
 - Gate: none. A build 2 follow-up to BL-451 (shipped in #388).
 - Satisfies: none given.
@@ -2263,7 +2266,7 @@ Found in the P8a critics' pass of 28 Oct (its Later table, `docs/design/reviews/
 - Left open (not in PR #402; no new BL id): `authCopy.errors.network` ("Sign in once you are back online") still reaches signed-in people in `apps/mobile/src/app/settings/account.tsx:155` and `:174` (add and remove a passkey) and in `apps/mobile/src/lib/auth/session-provider.tsx:462` and `:476` (consent turn-on and record); `docs/prd/v2/features/F02-account.md:125` and ADRs 0023 and 0024 still quote the old label "Keep them here" (the spec owner's); and the S52 table in `docs/design/EXPERIENCE_PASS_2026-10.md` has no row for the new gate line.
 
 #### BL-489 The sign-in code step and Account: notes VoiceOver does not hear, a Not now that sends no event, and a safe line that skips hidden books
-- Status: partly done (point 1 partly built; the Trouble signing in and Account notes are unchecked, point 2 waits on the analytics owner). Mode: agent. Owner: mobile engineer (P8a: points 1 and 3), analytics engineer (point 2), qa engineer. Milestone: M5. Size: S. Depends on: none.
+- Status: in-review (PR #2273: points 1 and 3; point 2 waits on the analytics owner; status sync of 4 Dec 2026). Was: partly done (point 1 partly built; the Trouble signing in and Account notes are unchecked, point 2 waits on the analytics owner). Mode: agent. Owner: mobile engineer (P8a: points 1 and 3), analytics engineer (point 2), qa engineer. Milestone: M5. Size: S. Depends on: none.
 - Priority: Low. Point 1 is a screen-reader gap, Medium for a VoiceOver parent.
 - Gate: none; build 2.
 - Satisfies: none given. Cited for point 2: PRD-REQ-016 (`docs/prd/PRD.md:279`, the typed event catalogue).
@@ -2288,7 +2291,7 @@ Found in the P8a critics' pass of 28 Oct (its Later table, `docs/design/reviews/
 - Done when: (1) the ruling is recorded here and S52's Motion line or the two calls change; (2) and (4) have phone results recorded; (3) a label that wraps keeps the radius the owner names, with a test on the button's logic.
 
 #### BL-491 Delete account: decisions the 30 Oct critics' pass left open (re-authentication, the held intro, a warning on Export, four spec rows, the failed Cancel line, and the letters' door)
-- Status: ready (RULED by council (batch 6): points 1, 2, 4 and 6 as ruled; points 3 and 5 are PROPOSED words for counsel; see RULINGS batch 6). Mode: pair. Owner: design systems (point 4), content (point 5), legal (relay). Milestone: M9. Size: M. Depends on: none.
+- Status: partly done (PR #2123 (merged with `d1e95f8a4`) and PR #2166 (`0386435ee`) did point 5; the other points were not reread in this sync; status sync of 4 Dec 2026). Was: ready (RULED by council (batch 6): points 1, 2, 4 and 6 as ruled; points 3 and 5 are PROPOSED words for counsel; see RULINGS batch 6). Mode: pair. Owner: design systems (point 4), content (point 5), legal (relay). Milestone: M9. Size: M. Depends on: none.
 - Priority: Medium.
 - Gate: points 1 and 3 before the first store build with sign-in on; build 2 ships as ruled.
 - Satisfies: none given. Cited: LEGAL-REQ-029 and C-REQ-019 (`docs/legal/ENGINEERING_REQUIREMENTS.md:224`) and DATA-REQ-053 (`docs/legal/DELETION_AND_EXPORT_SPEC.md:374`).
@@ -2346,6 +2349,7 @@ Found in the P8a critics' pass of 28 Oct (its Later table, `docs/design/reviews/
   6. Residuals the points above leave out (all from #393's and #394's bodies and the reviews, not re-opened on a phone: unverified). (a) The signed-out screens: `open.restoringBody` is drawn while the phone is signed out, and the executing screen signed out offers Sign in, which cannot cancel; `void d.signOut()` drops a `waiting` result (`apps/mobile/src/components/settings/open-deletion.tsx:78`). (b) A co-parent's stale note is refreshed only where the gate mounts, on the Delete account page and by the 48-hour rule. (c) The `/invite` deep link on the phone side: BL-486 covers the server only. (d) The iOS back gesture on the open-deletion screen was not observed. (e) #394's residuals: `live` is never reset under StrictMode, and the 500 ms beat timer is not cleared on unmount (`apps/mobile/src/lib/resilience/`).
 - Scope: (1) a body or a parameter for this entry point, the owner picks and says why; (2) a live-region node for each spoken line, or `announce` plus a note on Android; (3) a `loading` on the primary action with a test, then the screen uses it; (4) S03 writes the test on the real SQL and merge path: after a purge, what a phone's pull says for the account's letters; if it says nothing, the line on step 1 changes or the phone is given the signal; (5) the phone checks run and recorded; (6) each residual gets a test or a recorded reason.
 - Done when: each point has a test or a recorded phone result, or is recorded here as left as it is; point 4 has the answer recorded and the line on step 1 true.
+- Note: 4 Dec 2026, product, status sync. PR #2090 merged as `18a2087ac`: the test half of point 4.
 
 #### BL-495 Launch recovery after #394: a render that opens the store again, the journey record, large text, hook tests, a stale comment and the README line
 - Status: partly done (PR #1505 merged as `c0766bf24`, point 1, and PR #1765 merged as `fb5a8dbf6`, points 4, 5 and 6 and the j20-crash note of point 3; point 2 is BL-467 point 4; CDesO-50 accepts the inline layout from AX1; left: point 3, regenerating J20-02 in the journey record (with BL-410), which waits on the CI owner's journey-record job, BL-2286 (CR-236 item 4), and point 7, the `errors.launch.readme` words CDesO-49 rules, not yet in `strings.en.ts`; status sync of 27 Nov 2026). Was: ready. Mode: agent. Owner: mobile engineer (P6c: the recovery screen), qa engineer (points 3 and 5), design systems (points 4 and 7). Milestone: M11. Size: M (one PR per point is fine). Depends on: none.
@@ -2432,6 +2436,7 @@ Found in the independent reviews of four PRs of 30 Oct 2026: #408 (BL-485 option
   7. `packages/content/src/pages.en.ts:199` and `:223` say Settings, then Your data, then Delete account. In the app the row is its own section (`apps/mobile/src/app/settings/index.tsx:116-122`), so this is wrong with the row on or off. Nothing in this repo renders these pages (`apps` holds only `mobile`); the live site is unverified. LEGAL-REQ-029 (`docs/legal/ENGINEERING_REQUIREMENTS.md:225`) also says "Settings > Your data > Delete account"; a requirement is not edited here, so a change goes in the PR body for the founder.
 - Scope: counsel rules per line: stand, drop while the row is hidden, or words that are true either way. The purge worker cannot read a build variable (my reading: unverified), so a conditional email is unlikely; the likely forms are dropping the sentence or counsel's either-way words. Content then edits, and the pinned lines in the test move in the same PR.
 - Done when: each line has counsel's ruling recorded here; the files and the pinned test match it; the "Your data" slip in `pages.en.ts` is fixed in that PR even if counsel leaves the rest.
+- Note: 4 Dec 2026, product, status sync. The `pages.en.ts` file this row names was deleted by PR #2056 (`171ca7dfb`), so the path fix has no file to change.
 
 #### BL-502 Settings > Privacy's sync row follows the consent, not whether letters upload: five cases where it reads On or Off and the phone does something else
 - Status: blocked (BL-485). Mode: agent. Owner: auth owner (S01), mobile engineer, content (words for any new status). Milestone: M5. Size: M. Depends on: BL-485.
@@ -2908,7 +2913,7 @@ Severity: **S0** blocks build 2 or can lose a word or break a promise now; **S1*
 - Extends: LEGAL-REQ-002; next to BL-551 but a different path.
 
 #### BL-581 Remove accounts that never accepted Terms or never verified their email (COMP-06)
-- Status: deferred (after the 9 Nov go/no-go, CR-47). Mode: agent. Owner: data architect. Severity: S1.
+- Status: in-review (PR #2272; status sync of 4 Dec 2026). Was: deferred (after the 9 Nov go/no-go, CR-47). Mode: agent. Owner: data architect. Severity: S1.
 - Who: `data-architect`.
 - Problem: "Not now" at the Terms step records nothing (`consent.tsx:288`); email sign-in uses `shouldCreateUser: true` (`email.ts:37`), which creates an auth user before verification (engineering reading); no cleanup exists. LEGAL-REQ-001 says no server account exists without a Terms acceptance row.
 - Acceptance:
@@ -3069,7 +3074,7 @@ Severity: **S0** blocks build 2 or can lose a word or break a promise now; **S1*
 - Extends: OQ-5.
 
 #### BL-587 A rehearsed plan, or a decision, for alpha data when production opens (DATA-09)
-- Status: deferred (after the 9 Nov go/no-go, CR-47). Mode: agent. Owner: platform, data architect. Severity: S2. The founder decides move or delete (ENVIRONMENTS.md:75).
+- Status: in-review (PR #2295, the plan document only; CR-266, Karma, 4 Dec 2026, in open PR #2325, sets this row ready for the plan document only and lifts CR-47's deferral for that document and nothing else; moving or deleting alpha data needs its own ruling, with a written way back and the CISO and CDO challenge, and any hosted step goes to FOUNDER_QUEUE.md; status sync of 4 Dec 2026). Was: deferred (after the 9 Nov go/no-go, CR-47). Mode: agent. Owner: platform, data architect. Severity: S2. The founder decides move or delete (ENVIRONMENTS.md:75).
 - Who: `ops`, `data-architect`.
 - Acceptance:
   - Given the Asha fixture on one project, when moved to another, then letter counts, `raw_sha256` and consent rows match, and each phone resyncs with no duplicates.
@@ -3089,7 +3094,7 @@ Written 9 Nov 2026 by `product`, from `develop` at d4b8f5f1. These changes merge
 Source: CCO-6 in `docs/agents/exec/RULINGS.md` (merged with PR #520), CR-60 in `docs/agents/cto/RULINGS.md`, and the founder's answers in D-144. CCO-6 says its three open points are "not yet in the backlog (Karma adds the rows after the merge)"; they are BL-775 to BL-777. BL-778 to BL-781 come from CR-60 and D-144. BL-387 (the row PR #520 builds) is done in code since #520 merged (73fcc1ea), so BL-775 and BL-781 are `ready`. BL-782 comes from the review of the BL-387 follow-up. BL-783 (written 9 Nov 2026) comes from reading the 0.9.0 texts against the Settings regroup of #614; it points at BL-448 and BL-501 for the strings they already own. Written 8 Nov 2026 by the docs lane; severities are proposals for `product` to confirm. Files named for BL-775 to BL-777 were first read at the head of PR #520 (3ae9eab2) or on `develop` (6ca2491a) and are checked on `develop` at 25daad04 (9 Nov 2026), now that #520 is merged; the one reference that had moved is corrected in BL-776.
 
 #### BL-775 A failed Erase everything that the person keeps using erases only what existed when it began
-- Status: ready (BL-387 is done in code). Mode: agent. Owner: mobile engineer. Milestone: M-JR. Size: S. Severity: S1. Area: front. Why S1: it can lose a word, which the legend puts at S0, but the failed line warns the person first, it needs a failed erase that the person chose to start, and CCO-6 rules it not blocking.
+- Status: partly done (PR #2102 merged as `ba6a3a793`: bullets 1 and 2; left: bullet 3, as `copy.settings.erase.failed` still says "erases anything you add before then" (`packages/content/src/strings.en.ts` line 1039), and the D-144 approval; status sync of 4 Dec 2026). Was: ready (BL-387 is done in code). Mode: agent. Owner: mobile engineer. Milestone: M-JR. Size: S. Severity: S1. Area: front. Why S1: it can lose a word, which the legend puts at S0, but the failed line warns the person first, it needs a failed erase that the person chose to start, and CCO-6 rules it not blocking.
 - Satisfies: DATA-REQ-024 (Erase everything on a phone that never signed in); DATA-REQ-014 and F17-REQ-080 (the Delete this book half of BL-387, same wipe path). Also cited: D-144, CCO-6. No requirement yet says that a retry spares what is written after a failed erase; the Requirement line below is that rule (CCO-6 rules the gap not blocking, and the CPO's 9 Nov council answer, which is outside the repository and in no executive-log entry, lists it among the things to build next). Who must rule: nobody before the work starts; the founder approves any new failed-line words before they merge (D-144).
 - Who: `mobile`; review `privacy`, `data-steward`.
 - Problem: PR #520, which is BL-387's work, is merged. In #520, `eraseEverythingLocal` (`apps/mobile/src/lib/store.ts:1030`) writes the pending mark `erase.everything.pending` (a time) and, when a recording file will not go, returns `incomplete` with the rows and the mark still there. The person can then keep using the app. The next launch (`resumeEraseAtLaunch`, `apps/mobile/src/lib/erase-everything.ts:124`) and a retry from the screen both call `eraseEverythingLocal` again, which removes every row then present, so a letter written after the failure goes too. The failed line tells the person so (it ends "and that erases anything you add before then", D-144), so the screen is true, but new words are lost with no way back. `apps/mobile/test/erase-all.test.ts:588` pins today's behaviour. CCO-6 lists it as open and not blocking.
@@ -3114,7 +3119,7 @@ Source: CCO-6 in `docs/agents/exec/RULINGS.md` (merged with PR #520), CR-60 in `
 - Extends: PR #520, BL-387, CCO-6, CPO-10, D-085.
 
 #### BL-777 The VoiceOver line after Erase everything says no more than the screen
-- Status: ready (RULED by council (batch 6): wording "Your books, letters, recordings and settings are erased from this phone." is PROPOSED and replaceable by the founder). Mode: agent. Owner: content, mobile engineer. Milestone: M-JR. Size: XS. Severity: S2. Area: front. PR #520 (BL-387) is merged, so the build waits only for the ruling.
+- Status: in-review (PR #2060; its ruling is in PR #2281; status sync of 4 Dec 2026). Was: ready (RULED by council (batch 6): wording "Your books, letters, recordings and settings are erased from this phone." is PROPOSED and replaceable by the founder). Mode: agent. Owner: content, mobile engineer. Milestone: M-JR. Size: XS. Severity: S2. Area: front. PR #520 (BL-387) is merged, so the build waits only for the ruling.
 - Satisfies: LEGAL-REQ-051 (WCAG 2.2 AA across the app; its manual VoiceOver script covers deletion), LEGAL-REQ-044 (a spoken line is a claim in app content). Also cited: D-144, CCO-6. Who must rule: the CPrivO and the CDesO on the line, then the founder approves the wording (D-144); the CPO's 9 Nov council answer, outside the repository, asks for this to be taken in one note with BL-776.
 - Who: the CPrivO and the CDesO rule; `content` and `mobile` build; review `design-systems`, `privacy`.
 - Problem: `copy.settings.erase.doneA11y` is "Everything on this phone is erased." and is announced as the app returns to the start (`apps/mobile/src/app/settings/erase.tsx:84`). The screen before it says the spoken language stays ready (`speechStays`) and that saved exports and device backups are not changed (`backups`). CCO-6 adds that plan reminders stay too (not re-checked here). So the announcement says more than the screen did. The string comes from the account-security proposal, `content.md` 4.11 (a Project document, in no registered map), word for word.
@@ -3509,6 +3514,7 @@ Each row adds a `Plan:` line: phase (P0 to P4b of NX-39 v2 section 3), whether i
 - Fails on old code: `[NX-39-R37] each phase switch removes its screens and reads and leaves export and erase working`.
 - Done when: that title passes and the drill is recorded.
 - Plan: all; install yes; the drill needs the founder's TestFlight device.
+- Note: 4 Dec 2026, product, status sync. PR #2242 merged as `db612150e`: the switches are written off in the store profiles.
 
 #### BL-859 The moment engine: a pure function from {day, cityKey} to moments with reason codes (NX-39-R15, R5)
 - Status: superseded (by BL-1432 PRs 1 to 5, NS-53 Moments; founder ruling that the first Moments release reads the library). Mode: agent. Owner: mobile engineer. Milestone: M15. Size: M.
@@ -3638,7 +3644,7 @@ Each row adds a `Plan:` line: phase (P0 to P4b of NX-39 v2 section 3), whether i
 - Plan: gates P2c; needs a native background-task module (BL-878 review first) so an install and a dev build; needs three phones and 14 days (F12).
 
 #### BL-873 Content keys: fixed reminder lines for typed days, and the new parent words
-- Status: ready. Mode: agent. Owner: content. Milestone: M15. Size: S.
+- Status: in-review (PR #2061; status sync of 4 Dec 2026). Was: ready. Mode: agent. Owner: content. Milestone: M15. Size: S.
 - Who: `content`, `design-systems`.
 - Satisfies: NX-39-R17, NX-39-R25, NX-39-R26. Also cited: CMO O5, O9.
 - Scope: a small set of fixed neutral reminder lines for days the parent typed, with no waiting, missed, still, forgot or don't, no place, photo, count or occasion name by default, passing the content rules; a glossary proposal for the new words in #751 section 9 (look, list, forget, hide, a stretch) with a note to test whether "look" reads as surveillance; replace the pre-sheet clause that offers the parent "a few words about it" with a clause that offers the parent a chance to speak. Not live strings until BL-842.
@@ -3830,7 +3836,7 @@ Written 19 Nov 2026 by Karma with the CPO role, docs only. Source: `docs/roadmap
 - Done when: the check passes and the BL-928 device row covers the page.
 
 #### BL-938 Book header calm: one bar for Find, the lens row and the month jump (N-04)
-- Status: ready (Find slices 1 to 7 and the Photos lens are merged; design-systems writes the one-page delta first). Mode: agent. Owner: mobile engineer. Milestone: M15. Size: M. Depends on: none.
+- Status: done (PR #2128 merged as `9f39ce5af`; it also changed the AX5 test and the device plan; status sync of 4 Dec 2026). Was: ready (Find slices 1 to 7 and the Photos lens are merged; design-systems writes the one-page delta first). Mode: agent. Owner: mobile engineer. Milestone: M15. Size: M. Depends on: none.
 - Satisfies: NS-22-R1 to NS-22-R4 (`docs/product/prd/10-reading-and-family.md`).
 - Who: `design-systems` writes the one-page delta first; `mobile` builds.
 - Scope: the header order at every text size is title, age, switcher, Read together, lens row, Find, Go to a month; the gear leaves the Book header; nothing is added. Every control is 44 pt or more at AX5.
@@ -3865,7 +3871,7 @@ Written 19 Nov 2026 by Karma with the CPO role, docs only. Source: `docs/roadmap
 - Done when: R1 to R9 pass, including the P0 row R8; journey J-N8 is in the device run sheet.
 
 #### BL-943 Reminders proven on a phone, with back-off and stop (NS-13)
-- Status: partly done (PR #1248 is PR 1, the planner half: anchor, back-off, stop after day 35, `onSince`; remains: the other scope lines it does not cover, such as cancelling today's reminder after a letter, the time zone and skipped-hours rule and the J-N3 to J-N5 run-sheet rows [U]; BL-966 is itself partly done). Mode: agent. Owner: reminders owner. Milestone: M15. Size: M. Depends on: BL-966, BL-967.
+- Status: in-review (PR #2315: the scheduler half, the time zone and the quiet hours, with the device rows named as DJ-N3 to DJ-N5; the DST test is BL-1191; status sync of 4 Dec 2026). Was: partly done (PR #1248 is PR 1, the planner half: anchor, back-off, stop after day 35, `onSince`; remains: the other scope lines it does not cover, such as cancelling today's reminder after a letter, the time zone and skipped-hours rule and the J-N3 to J-N5 run-sheet rows [U]; BL-966 is itself partly done). Mode: agent. Owner: reminders owner. Milestone: M15. Size: M. Depends on: BL-966, BL-967.
 - Satisfies: NS-13-R1 to NS-13-R33 as locked 20 Nov (the back-off plan is card section 3a), including NS-13-R11 (no reminder names Plus, a price or the Keep step) and NS-13-R12 (no reminder for a quieted or hidden book, P0 journey J-N19) (`docs/product/prd/09-capture.md`). Also cited: #680, BL-770 (repeat), S1-135.
 - Scope: the back-off is pre-scheduled in the plan (NS-13 section 3a): day 0 is the later of the newest made letter (kept, or a draft waiting at Keep or held) and `reminders.onSince`; days 1 to 7 follow the chosen cadence; days 8 to 35 at most one nudge per 7-day block; nothing after day 35, month and birthday notes included; times clamped to 07:00 to 21:30; smart quiet counts drafts (R27); cancel today's reminder after a letter is made (saved in any state, kept or waiting at Keep); the hour follows the phone's time zone and never fires in skipped hours; no name or letter text by default. Fold in or supersede the repeat work already open rather than duplicate it.
 - Fails on old code: `[NS-13-R3]`, `[NS-13-R4]` and `[NS-13-R8]`.
@@ -3898,6 +3904,7 @@ Written 19 Nov 2026 by Karma with the CPO role, docs only. Source: `docs/roadmap
 - Scope: from the Book, start Read together at the first letter of a chosen year of {child}'s life and end at its last; skip the other parent's private letters; no summary or count page.
 - Fails on old code: `[NS-24-R1]`.
 - Done when: R1 to R3 pass.
+- Note: 4 Dec 2026, product, status sync. From the review of PR #2312 (BL-418): End of book now keeps the last two words of `endOfYearLine` together. At the largest text size on a 375 pt phone with Display Zoom (a 280 pt line), "second year." and "fourth year." are wider than the line, so iOS breaks inside the word ("second yea" over "r."). Not blocking; check it on such a phone before this row closes.
 
 #### BL-948 Speed and accessibility rows in the device run sheet for every new card (NS-33, NS-34)
 - Status: done (PR #1549: `DJ-N` rows in `docs/qa/DEVICE_TEST_PLAN.md` Part 5, each naming its NS card id). Mode: agent. Owner: qa engineer. Milestone: M15. Size: S. Depends on: none.
@@ -3935,7 +3942,7 @@ How the harness reads this section: a row is eligible when its Status is `ready`
 - Done when: R37a to R37c pass; the export golden fixture for Asha still matches.
 
 #### BL-954 Undo windows wait for VoiceOver and never leave a dead button (NS-01, NS-06, NS-33)
-- Status: partly done (PR #1581: the shared helper `apps/mobile/src/lib/photos/undo-window.ts` and the photos undo use it; the other undos, such as the book undo toast and quiet day, do not, so 'every undo uses the helper' is not met). Mode: agent. Owner: mobile engineer. Milestone: M15. Size: S.
+- Status: partly done (PR #1581: the shared helper and the photos undo; PR #2317 is in review and moves the Book's two Undos and the quiet-day Undo onto the helper; CR-262, in open PR #2325, keeps the row partly done when it merges and rules that Put back's Undo (MA-34) meets 'every undo'; left: the letter page's Undo, BL-2342; status sync of 4 Dec 2026). Was: partly done (PR #1581: the shared helper `apps/mobile/src/lib/photos/undo-window.ts` and the photos undo use it; the other undos, such as the book undo toast and quiet day, do not, so 'every undo uses the helper' is not met). Mode: agent. Owner: mobile engineer. Milestone: M15. Size: S.
 - Satisfies: NS-01-R38a to R38c, NS-06-A2b, NS-33-R15; ruling T4.
 - Problem: the photo Undo toast never times out, but `undoPhotoChange` stops working after 10 seconds, so a dead Undo stays on screen.
 - Scope: one shared undo-window helper: open for its stated seconds, or until VoiceOver has finished reading the undo line plus that many seconds, whichever is later; with Switch Control on, until the parent moves on. The toast and the action expire together.
@@ -4025,7 +4032,7 @@ How the harness reads this section: a row is eligible when its Status is `ready`
 - Done when: merged as PROPOSED, and the founder's word approvals are listed in one founder step.
 
 #### BL-966 One notification budget, with plan notices outside it (NS-32)
-- Status: partly done (PRs #1088, #1089, #1174, #1172 and #1075 merged: `apps/mobile/src/lib/reminders/budget.ts:18` `TOTAL_MAX` 60 with plan notices kept first, five classes at `budget.ts:23`; there is no Memory Library class, but `libraryDay` still rides as a ranked source inside the `typedDay` class (`budget.ts:9` and `:50`, NS-46-R29); tests `[NS-32-R1]` `reminders-budget.test.ts:149`, `[NS-32-R4]` :192, `[NS-32-R4b]` `reminders-total-ceiling.test.ts:70`, `[NS-32-R12]` `reminders-categories.test.ts:95`; read in code, tests not run in this pass; remains: the P0 row `[NS-32-R11]` (bodies come from content keys) and the P1 row `[NS-32-R9]` have no test title in `apps/mobile` (`docs/ops/trace-ns-baseline.txt:198` lists R11 open; `docs/product/prd/14-test-plan.md` section 7), filed as BL-1876). Mode: agent. Owner: reminders owner. Milestone: M15. Size: M.
+- Status: done (the remainder was done as BL-1876 in PR #1670, merged as `2ab13576e`; status sync of 4 Dec 2026). Was: partly done (PRs #1088, #1089, #1174, #1172 and #1075 merged: `apps/mobile/src/lib/reminders/budget.ts:18` `TOTAL_MAX` 60 with plan notices kept first, five classes at `budget.ts:23`; there is no Memory Library class, but `libraryDay` still rides as a ranked source inside the `typedDay` class (`budget.ts:9` and `:50`, NS-46-R29); tests `[NS-32-R1]` `reminders-budget.test.ts:149`, `[NS-32-R4]` :192, `[NS-32-R4b]` `reminders-total-ceiling.test.ts:70`, `[NS-32-R12]` `reminders-categories.test.ts:95`; read in code, tests not run in this pass; remains: the P0 row `[NS-32-R11]` (bodies come from content keys) and the P1 row `[NS-32-R9]` have no test title in `apps/mobile` (`docs/ops/trace-ns-baseline.txt:198` lists R11 open; `docs/product/prd/14-test-plan.md` section 7), filed as BL-1876). Mode: agent. Owner: reminders owner. Milestone: M15. Size: M.
 - Satisfies: NS-32-R1 to NS-32-R16, including R1b (one notification a day across all books) and R4 (64 pending on iOS).
 - Problem: the planner keys notes by kind and date (`planner.ts:313-316`), so a birthday for one child and a month note for another on one day schedule two notifications. #758 is a Memory Library test PR whose registry includes `occasion` (parked NS-31).
 - Scope: rework #758 into `lib/reminders/budget.ts` with classes evening, monthAge, birthday, typedDay, plan; plan notices sit outside the budget; at most one notification per local day across books, priority typed day, birthday, month note, evening; at most 60 pending, plan notices kept first; no Memory Library classes.
@@ -4049,7 +4056,7 @@ How the harness reads this section: a row is eligible when its Status is `ready`
 - Test: `apps/mobile/test/` firsts tests (new), `apps/mobile/test/sync-two-phone.test.ts` (extend).
 
 #### BL-2143 Firsts: the server columns, the content trigger and the view (from BL-968)
-- Status: ready. Mode: agent. Owner: sync owner, data architect. Milestone: M15. Size: S. Depends on: none.
+- Status: in-review (PR #2141; status sync of 4 Dec 2026). Was: ready. Mode: agent. Owner: sync owner, data architect. Milestone: M15. Size: S. Depends on: none.
 - Gate: nothing reaches a person until BL-968's flag `EXPO_PUBLIC_FIRSTS` is on; the migration is applied to a hosted database only by the founder's console act (a migration is never applied by an agent).
 - Satisfies: NS-06-A1 to NS-06-A25 (the server rows only: consent-gated write and the other parent's read).
 - Scope: one new migration after the latest in `supabase/migrations/` (opens with purpose, rollback and ordering): `first_mark` and `first_label` on `entries` (at most 40 graphemes and a 200 code point ceiling as CHECK constraints, in the style of `20261123210000_entry_length_checks_960_480.sql`); both columns added to the `entries` content trigger tuple so a non-consented write is refused; `book_entries` recreated from its latest definition, `20261123200000_book_entries_no_engine_version.sql` (not `20261015030000`: that one still selected `engine_version`), so the view keeps no `engine_version` and gains the two columns; the sync pull row carries them to the other parent; grants for anything new in the same file and in `supabase/tests/grants.mjs`.
@@ -4110,7 +4117,7 @@ How the harness reads this section: a row is eligible when its Status is `ready`
 - Done when: the readiness note is merged and the founder has the seven conditions with evidence for each.
 
 #### BL-977 Let it go always finishes: the remaining rows (NS-09)
-- Status: partly done (PR #1835 merged as `67234ac11`: the counter `discard.failures.<draft id>` survives a restart, and `[NS-09-R13]` and `[NS-09-R15]` are in `apps/mobile/test/ns09-let-go-failures.test.ts`; left: the `sync` report on the card and the D7 server purge once the discard is acknowledged, a `supabase/` migration PR; status sync of 27 Nov 2026). Was: ready (BL-926 code is merged, PR #1556; its only remainder is a device row, BL-1864, which this row does not need. The server purge test is in, PR #1074, and the held-draft rows R7 to R12 and R16 are in `apps/mobile/test/ns09-let-go-*.test.ts`, PRs #1140 and #1141. What is not built: the persisted failure counter, `discard.failures` has no match in `apps/mobile/src`; `[NS-09-R13]` and `[NS-09-R15]` have no test title in `apps/mobile`, and they are in this row's scope). Mode: agent. Owner: mobile engineer, sync owner. Milestone: M15. Size: S. Depends on: none.
+- Status: partly done (the D7 server purge proof is in review in PR #2316; left: the `sync` report on the card; status sync of 4 Dec 2026). Was: partly done (PR #1835 merged as `67234ac11`: the counter `discard.failures.<draft id>` survives a restart, and `[NS-09-R13]` and `[NS-09-R15]` are in `apps/mobile/test/ns09-let-go-failures.test.ts`; left: the `sync` report on the card and the D7 server purge once the discard is acknowledged, a `supabase/` migration PR; status sync of 27 Nov 2026). Was: ready (BL-926 code is merged, PR #1556; its only remainder is a device row, BL-1864, which this row does not need. The server purge test is in, PR #1074, and the held-draft rows R7 to R12 and R16 are in `apps/mobile/test/ns09-let-go-*.test.ts`, PRs #1140 and #1141. What is not built: the persisted failure counter, `discard.failures` has no match in `apps/mobile/src`; `[NS-09-R13]` and `[NS-09-R15]` have no test title in `apps/mobile`, and they are in this row's scope). Mode: agent. Owner: mobile engineer, sync owner. Milestone: M15. Size: S. Depends on: none.
 - Satisfies: NS-09-R9 to NS-09-R17; ruling D7.
 - Scope: the failure counter survives a restart (`discard.failures.<draft id>`, R6); a test titled for each of `[NS-09-R13]` and `[NS-09-R15]` (`docs/ops/trace-ns-baseline.txt:122` lists R15 open); `sync` reports what the server does with a let-go held draft, then the server copy is purged once the discard is acknowledged (D7).
 - Done when: the rows pass, R13 and R15 each have a test title, and the `sync` report is on the card.
@@ -4337,7 +4344,7 @@ Written by `product` for Step 0.2 of `docs/product/prd/24-engineering-handoff.md
 - Source: `24-engineering-handoff.md` section 1.7 and step 2.6.
 
 #### BL-1009 Notification categories with a preview placeholder, opaque identifiers, neutral strings (step 2.7, Drop B)
-- Status: partly done (#1172 merged: category, previewPlaceholder, names-off lock screen; remains: identifier source check, publicTitleOk allowlist, day-names switch off under App lock, dismiss at sign-out; the G4 device row is the founder's phone). Mode: agent. Owner: mobile engineer, security engineer. Milestone: M15. Size: M. Depends on: BL-1002.
+- Status: partly done (PR #2215 (`9fb479504`) and PR #2235 (`57ef249e8`) merged; left: the G4 device row on the founder's phone; the failed-dismiss case is BL-2314; status sync of 4 Dec 2026). Was: partly done (#1172 merged: category, previewPlaceholder, names-off lock screen; remains: identifier source check, publicTitleOk allowlist, day-names switch off under App lock, dismiss at sign-out; the G4 device row is the founder's phone). Mode: agent. Owner: mobile engineer, security engineer. Milestone: M15. Size: M. Depends on: BL-1002.
 - Refines: BL-296. Drop: B.
 - Satisfies: NS-47-R12, NS-47-R13, NS-46-R36, NS-47-R36.
 - Scope: every scheduled note carries a category with one neutral `previewPlaceholder`; one neutral title and body per tone; day names only behind their own switch (forced off under App lock, stored value cleared); a `publicTitleOk` allowlist; delivered notes dismissed at sign-out. Hard prerequisite of NS-47-R12.
@@ -4546,7 +4553,7 @@ Every row is `proposed`: the dispatcher skips it until Karma or the founder sets
 - Source: `docs/tdd/new-scope/12-first-run-5.md` section 2 (PR breakdown) and section 3 (sequencing); map id FP-10b, first-run drop D (E43).
 
 #### BL-1032 NS-39: lock offer removed, no-prompt and offline tests, stub kit (R9, R1, R2, R12, R14) (FP-12)
-- Status: proposed (docs/tdd/new-scope/12-first-run-5.md; Karma or the founder sets it to ready). Mode: agent. Owner: mobile engineer. Milestone: M15. Size: M.
+- Status: ready (CR-266, Karma, 4 Dec 2026, in open PR #2325; next-rows plan; stream 8; status sync of 4 Dec 2026). Was: proposed (docs/tdd/new-scope/12-first-run-5.md; Karma or the founder sets it to ready). Mode: agent. Owner: mobile engineer (stream 8). Milestone: M15. Size: M.
 - Satisfies: NS-39-R1, NS-39-R2, NS-39-R9, NS-39-R12, NS-39-R14.
 - Scope: NS-39: lock offer removed, no-prompt and offline tests, stub kit (R9, R1, R2, R12, R14). Lane mobile; review principal-architect / design-systems; design wave 3; about 330 lines, 12 files changed. Waits on: none (reads `lib/first-run/*`, edits `onboarding.tsx` only). Founder, counsel or word steps: none.
 - Done when: the PR merges inside CODE-R02 (about 330 lines, 12 files) with the tests its rows need red on old code and green after; nothing a parent reads ships without an approved word.
@@ -4612,7 +4619,7 @@ Every row is `proposed`: the dispatcher skips it until Karma or the founder sets
 - Source: `docs/tdd/new-scope/12-first-run-5.md` section 2 (PR breakdown) and section 3 (sequencing); map id FP-18, first-run drop D (E43).
 
 #### BL-1040 NS-42: sensitive-data withdrawal in Me, Privacy (FR-CMP-16, card row NS-42-R17, E46) (FP-19)
-- Status: proposed (docs/tdd/new-scope/12-first-run-5.md; Karma or the founder sets it to ready). Mode: pair. Owner: mobile engineer. Milestone: M15. Size: M. Depends on: BL-1022, BL-1044.
+- Status: in-review (PR #2278; no ready was recorded before the PR; status sync of 4 Dec 2026). Was: proposed (docs/tdd/new-scope/12-first-run-5.md; Karma or the founder sets it to ready). Mode: pair. Owner: mobile engineer. Milestone: M15. Size: M. Depends on: BL-1022, BL-1044.
 - Satisfies: FR-CMP-16, NS-42-R17.
 - Scope: NS-42: sensitive-data withdrawal in Me, Privacy (FR-CMP-16, card row NS-42-R17, E46). Lane mobile; review principal-architect / compliance-engineer; design wave 3; about 300 lines, 8 files changed. Waits on: `data-architect` adds `withdraw_sensitive_data`, including deletion of what is on our servers when the person asks on the sheet (migration task); FP-2 builder. Founder, counsel or word steps: counsel Q48 and the withdraw semantics; words (founder); must ship before anyone outside the family signs in (D-128).
 - Done when: the PR merges inside CODE-R02 (about 300 lines, 8 files) with the tests its rows need red on old code and green after; nothing a parent reads ships without an approved word.
@@ -4640,21 +4647,21 @@ Every row is `proposed`: the dispatcher skips it until Karma or the founder sets
 - Source: `docs/tdd/new-scope/12-first-run-5.md`; map id DA-2.
 
 #### BL-1044 withdraw_sensitive_data function (DA-3)
-- Status: proposed (docs/tdd/new-scope/12-first-run-5.md; Karma or the founder sets it to ready). Mode: pair. Owner: data architect. Milestone: M15. Size: M.
+- Status: in-review (PR #2271; its ruling is in PR #2279; no ready was recorded before the PR; status sync of 4 Dec 2026). Was: proposed (docs/tdd/new-scope/12-first-run-5.md; Karma or the founder sets it to ready). Mode: pair. Owner: data architect. Milestone: M15. Size: M.
 - Satisfies: none claimed: design rows of 12-first-run-5.md (FP-19 needs it, OQ-F9).
 - Scope: withdraw_sensitive_data function. Waits on: nothing in this map.
 - Done when: the PR merges with its tests green; the founder applies nothing hosted from this PR.
 - Source: `docs/tdd/new-scope/12-first-run-5.md`; map id DA-3.
 
 #### BL-1045 modules/REVIEWED.sha256 manifest (NSC-01)
-- Status: proposed (docs/tdd/new-scope/security.md section 2; Karma or the founder sets it to ready). Mode: agent. Owner: security engineer. Milestone: M15. Size: S.
+- Status: partly done (PR #1953 merged as `bbfaabbe`; left: the security architect's read that the Done when requires, not yet recorded; status sync of 4 Dec 2026). Was: proposed (docs/tdd/new-scope/security.md section 2; Karma or the founder sets it to ready). Mode: agent. Owner: security engineer. Milestone: M15. Size: S.
 - Satisfies: none claimed: security-architect design row NSC-01.
 - Scope: modules/REVIEWED.sha256 manifest. Waits on: nothing in this map.
 - Done when: the PR merges with its tests green; security-architect has read it.
 - Source: `docs/tdd/new-scope/security.md section 2`; map id NSC-01.
 
 #### BL-1046 Entitlement allowlist in preflight (NSC-02)
-- Status: proposed (docs/tdd/new-scope/security.md section 2; Karma or the founder sets it to ready). Mode: agent. Owner: security engineer. Milestone: M15. Size: S.
+- Status: partly done (PR #1953 merged as `bbfaabbe`; left: the security architect's read that the Done when requires, not yet recorded; status sync of 4 Dec 2026). Was: proposed (docs/tdd/new-scope/security.md section 2; Karma or the founder sets it to ready). Mode: agent. Owner: security engineer. Milestone: M15. Size: S.
 - Satisfies: none claimed: security-architect design row NSC-02.
 - Scope: Entitlement allowlist in preflight. Waits on: nothing in this map.
 - Done when: the PR merges with its tests green; security-architect has read it.
@@ -5773,7 +5780,7 @@ Ids. The dispatcher reads three-digit ids only. Collision check on 20 Nov 2026: 
 - Source: split from BL-162, catalogue A, NS-33 section.
 
 #### BL-163 The pending-notification ceiling test at 60 in total (NS-32-R4b)
-- Status: proposed (docs/engineering/readiness-20nov/quality catalogue A, row marked GAP; Karma or the founder sets it to ready). Mode: agent. Owner: reminders owner. Milestone: M15. Size: S. Depends on: BL-966.
+- Status: done (PR #1075 merged as `2e3911f7`; the failing mutant was not run in this sync; status sync of 4 Dec 2026). Was: proposed (docs/engineering/readiness-20nov/quality catalogue A, row marked GAP; Karma or the founder sets it to ready). Mode: agent. Owner: reminders owner. Milestone: M15. Size: S. Depends on: BL-966.
 - Closes the test-design gap of 1 P0 row: NS-32-R4b, whose text now says 60 in total with plan notices first (E13, applied in card 11 on 20 Nov).
 - Scope: fill 60 budgeted notes, add 4 plan notices, assert all 4 are kept first, the budgeted notes give way, and the total is at most 60; the old 64 expectation is gone from BL-966's title and scope.
 - Done when: `[NS-32-R4b] plan notices at the iOS ceiling` passes and a mutant that lets the total reach 64 turns it red.
@@ -5865,7 +5872,7 @@ Written 21 Nov 2026 by the product agent, docs only. Every row is `proposed`: Ka
 - Done when: the counts reach a place a person can read before the flag is on; the late-file case has a test showing the sidecar is excluded within the same session or at background; the privacy lens has read the diff.
 
 #### BL-1152 Reminder planner follow-ups from the BL-966 reviews
-- Status: proposed (reviews of PR #1088 and #1089, https://github.com/thesaurabhpareek/earlyletters/pull/1088; Karma or the founder sets it to ready). Mode: agent. Owner: mobile engineer. Milestone: M15. Size: S. Depends on: BL-966.
+- Status: in-review (PR #2319: three of its four items were already on develop, the PR pins the fourth; set ready by CR-266, Karma, 4 Dec 2026, in open PR #2325; stream 16; status sync of 4 Dec 2026). Was: proposed (reviews of PR #1088 and #1089, https://github.com/thesaurabhpareek/earlyletters/pull/1088; Karma or the founder sets it to ready). Mode: agent. Owner: mobile engineer (stream 16). Milestone: M15. Size: S. Depends on: BL-966.
 - Satisfies: NS-32-R1b, NS-32-R4 (the rows BL-966 meets; this row changes none of them).
 - Problem: four loose ends in `apps/mobile/src/lib/reminders/`. (1) `chooseOnePerDay` groups by the raw date string, so `2026-12-8` and `2026-12-08` count as two days. (2) `pendingCeiling` always returns `TOTAL_MAX`, so its R15 test compares a constant with itself and proves nothing. (3) Priorities are stored twice, in the registry rows and in `SOURCE_RANK`. (4) `index.ts` exports more than its callers use.
 - Scope: normalise the date key before grouping, with a test for `2026-12-8` against `2026-12-08`; make the R15 test fail when the ceiling is wrong (or make the function earn its argument); keep one source for the priorities and derive the other; trim `index.ts` to what other modules import.
@@ -5970,7 +5977,7 @@ Written 21 Nov 2026 by the product agent, docs only. Every row is `proposed`: Ka
 - Source: post-merge review B of PR #1176, item 6, https://github.com/thesaurabhpareek/earlyletters/pull/1176.
 
 #### BL-1189 Reminder scheduler reads pending notifications before checking reminders are off
-- Status: proposed (review of PR #1174, https://github.com/thesaurabhpareek/earlyletters/pull/1174; Karma or the founder sets it to ready). Mode: agent. Owner: mobile engineer. Milestone: M15. Size: S.
+- Status: ready (CR-266, Karma, 4 Dec 2026, in open PR #2325; next-rows plan; stream 11; status sync of 4 Dec 2026). Was: proposed (review of PR #1174, https://github.com/thesaurabhpareek/earlyletters/pull/1174; Karma or the founder sets it to ready). Mode: agent. Owner: mobile engineer (stream 11). Milestone: M15. Size: S.
 - Satisfies: none (hardening of BL-966; the rows BL-966 meets are NS-32-R4b and NS-32-R7, which this row changes none of).
 - Blocks: None.
 - Scope: in `apps/mobile/src/lib/reminders/scheduler.ts` check that reminders are off before the pending-notification read, so an off state reads nothing.
@@ -5978,7 +5985,7 @@ Written 21 Nov 2026 by the product agent, docs only. Every row is `proposed`: Ka
 - Source: review of PR #1174, https://github.com/thesaurabhpareek/earlyletters/pull/1174.
 
 #### BL-1190 Plan reminders set `lastSignature` before the re-plan awaits
-- Status: proposed (review of PR #1174, https://github.com/thesaurabhpareek/earlyletters/pull/1174; Karma or the founder sets it to ready). Mode: agent. Owner: mobile engineer. Milestone: M15. Size: S.
+- Status: ready (CR-266, Karma, 4 Dec 2026, in open PR #2325; next-rows plan; stream 11; status sync of 4 Dec 2026). Was: proposed (review of PR #1174, https://github.com/thesaurabhpareek/earlyletters/pull/1174; Karma or the founder sets it to ready). Mode: agent. Owner: mobile engineer (stream 11). Milestone: M15. Size: S.
 - Satisfies: none (hardening of BL-966; the rows BL-966 meets are NS-32-R4b and NS-32-R7, which this row changes none of).
 - Blocks: None.
 - Scope: in `apps/mobile/src/lib/billing/plan-reminders.ts` (line 94, to verify against the file when picked up) `lastSignature = signature` is set before `await rescheduleReminders()`; move it to after the re-plan has completed, so a failed re-plan is tried again on the next call. The evening scheduler in `reminders/scheduler.ts` already sets it after its work.
@@ -5986,7 +5993,7 @@ Written 21 Nov 2026 by the product agent, docs only. Every row is `proposed`: Ka
 - Source: review of PR #1174, https://github.com/thesaurabhpareek/earlyletters/pull/1174.
 
 #### BL-1191 No DST test for the reminder planner
-- Status: proposed (review of PR #1174, https://github.com/thesaurabhpareek/earlyletters/pull/1174; Karma or the founder sets it to ready). Mode: agent. Owner: mobile engineer, qa engineer. Milestone: M15. Size: S.
+- Status: ready (CR-266, Karma, 4 Dec 2026, in open PR #2325; next-rows plan; stream 11; status sync of 4 Dec 2026). Was: proposed (review of PR #1174, https://github.com/thesaurabhpareek/earlyletters/pull/1174; Karma or the founder sets it to ready). Mode: agent. Owner: mobile engineer, qa engineer (stream 11). Milestone: M15. Size: S.
 - Satisfies: NS-32-R1, NS-32-R6 (one budgeted notification a local day; time zone change).
 - Blocks: None.
 - Scope: add planner tests across a spring-forward and a fall-back day so a reminder keeps its local clock time and the one-per-day rule holds.
@@ -6018,7 +6025,7 @@ Written 21 Nov 2026 by the product agent, docs only. Every row is `proposed`: Ka
 - Source: review of PR #1166, https://github.com/thesaurabhpareek/earlyletters/pull/1166.
 
 #### BL-1195 No test pins the Apple revoke watch wiring in `session-provider.tsx`
-- Status: proposed (review of PR #1125, https://github.com/thesaurabhpareek/earlyletters/pull/1125; Karma or the founder sets it to ready). Mode: agent. Owner: mobile engineer. Milestone: M15. Size: S.
+- Status: ready (CR-266, Karma, 4 Dec 2026, in open PR #2325; stream 7; status sync of 4 Dec 2026). Was: proposed (review of PR #1125, https://github.com/thesaurabhpareek/earlyletters/pull/1125; Karma or the founder sets it to ready). Mode: agent. Owner: mobile engineer (stream 7). Milestone: M15. Size: S.
 - Satisfies: NS-45-R4.
 - Blocks: None.
 - Scope: add a test that the Apple revoke path in `apps/mobile/src/lib/auth/session-provider.tsx` (`startAppleRevocationWatch`, lines 275 to 283) is reached from the foreground gate (`onAppActive`) and from the revoke listener (`onAppleRevoked: watchAppleRevocation`, which calls `AppleAuthentication.addRevokeListener` in `apps/mobile/src/lib/auth/apple.ts` line 94).
@@ -6051,7 +6058,7 @@ Written 21 Nov 2026 by the product agent, docs only. Every row is `proposed`: Ka
 - Source: review of PR #1169, https://github.com/thesaurabhpareek/earlyletters/pull/1169.
 
 #### BL-1199 Backup: a session blob without a string user id reads as no session
-- Status: proposed (review of PR #1169, https://github.com/thesaurabhpareek/earlyletters/pull/1169; Karma or the founder sets it to ready). Mode: agent. Owner: mobile engineer. Milestone: M15. Size: S.
+- Status: ready (CR-266, Karma, 4 Dec 2026, in open PR #2325; stream 7; status sync of 4 Dec 2026). Was: proposed (review of PR #1169, https://github.com/thesaurabhpareek/earlyletters/pull/1169; Karma or the founder sets it to ready). Mode: agent. Owner: mobile engineer (stream 7). Milestone: M15. Size: S.
 - Satisfies: BRIEF B5, CR-71 B5.
 - Blocks: None.
 - Scope: make a stored session blob with no string user id a distinct, content-free unknown state in the backup code rather than no session, so it cannot trigger an end-of-session delete.
@@ -6363,13 +6370,13 @@ Every row was filed `proposed`; Karma or the founder sets `ready`, and the statu
 - Done when: every id above has a passing test whose title starts with its id in brackets, or its Satisfies line sits on a row that does; `python3 -I docs/product/prd/tools/review/p0.py <repo-root> --gaps` no longer lists them.
 
 #### BL-1161 Sign out: unsent letters, a session ended elsewhere, servers off
-- Status: proposed (docs/product/P0-SPLIT-PLAN-21nov.md, part 1 of 3 of BL-294; Karma or the founder sets it to ready). Mode: agent. Owner: mobile engineer, privacy engineer. Milestone: M15. Size: S. Depends on: BL-237, BL-961.
+- Status: in-review (PR #2332; set ready by CR-266, Karma, 4 Dec 2026, in open PR #2325; stream 6; status sync of 4 Dec 2026). Was: proposed (docs/product/P0-SPLIT-PLAN-21nov.md, part 1 of 3 of BL-294; Karma or the founder sets it to ready). Mode: agent. Owner: mobile engineer, privacy engineer (stream 6). Milestone: M15. Size: S. Depends on: BL-237, BL-961.
 - Satisfies: NS-45-R2, NS-45-R3, NS-45-R16.
 - Scope: tests first, then code or words only where a test fails, for the 3 rows above: Sign out with unsent letters, the phone signing out once after a session ends elsewhere, and no account rows when servers are off (the flag-off case: store builds ship with servers on under D-157 and D-170, so this test pins the flag, not the shipped build). One PR. The card (NS-45) is the source of truth; nothing here changes a row. The rest of BL-294 is in the other rows of this split.
 - Done when: every id above has a passing test whose title starts with its id in brackets, or its Satisfies line sits on a row that does; `python3 -I docs/product/prd/tools/review/p0.py <repo-root> --gaps` no longer lists them.
 
 #### BL-1162 Delete account: the request, the scheduled screen, Cancel, offline, no Terms needed
-- Status: proposed (docs/product/P0-SPLIT-PLAN-21nov.md, part 2 of 3 of BL-294; Karma or the founder sets it to ready). Mode: agent. Owner: mobile engineer, privacy engineer. Milestone: M15. Size: S. Depends on: BL-237, BL-961.
+- Status: in-review (PR #2329; set ready by CR-266, Karma, 4 Dec 2026, in open PR #2325; stream 6; status sync of 4 Dec 2026). Was: proposed (docs/product/P0-SPLIT-PLAN-21nov.md, part 2 of 3 of BL-294; Karma or the founder sets it to ready). Mode: agent. Owner: mobile engineer, privacy engineer (stream 6). Milestone: M15. Size: S. Depends on: BL-237, BL-961.
 - Satisfies: NS-45-R6, NS-45-R7, NS-45-R9, NS-45-R10, NS-45-R15.
 - Scope: tests first, then code or words only where a test fails, for the 5 rows above: request_account_deletion limits, Delete account without agreeing to new Terms, the scheduled screen on any phone, Cancel within 30 days, and the offline line. One PR. The card (NS-45) is the source of truth; nothing here changes a row. The rest of BL-294 is in the other rows of this split.
 - Done when: every id above has a passing test whose title starts with its id in brackets, or its Satisfies line sits on a row that does; `python3 -I docs/product/prd/tools/review/p0.py <repo-root> --gaps` no longer lists them.
@@ -6453,7 +6460,7 @@ Every row was filed `proposed`; Karma or the founder sets `ready`, and the statu
 - Done when: every id above has a passing test whose title starts with its id in brackets, or its Satisfies line sits on a row that does; `python3 -I docs/product/prd/tools/review/p0.py <repo-root> --gaps` no longer lists them.
 
 #### BL-1174 Capture and doorway stragglers: a kept letter takes no new audio, two takes, every doorway lands on Home or a reading screen
-- Status: ready. Mode: agent. Owner: mobile engineer. Milestone: M15. Size: S. Depends on: none.
+- Status: done (PR #2092 merged as `4fea40aa1`; status sync of 4 Dec 2026). Was: ready. Mode: agent. Owner: mobile engineer. Milestone: M15. Size: S. Depends on: none.
 - Satisfies: NS-19-R1, NS-19-R4, NS-35-R1, NS-35-R3, NS-35-R4.
 - Note: Scoped by product. NS-37-R2 (no picture decoded during a recording) moved to BL-2100 because pictures are off in every store build. The old dependencies on BL-931, BL-952 and BL-947 are dropped: they build photo, Find and year-reading surfaces that none of these five ids needs.
 - Scope: (1) A test per id, written first: NS-19-R1 no control anywhere records new audio into a kept letter (a source scan of the capture and letter routes for a record start on a kept letter); NS-19-R4 two takes each keep their own immutable raw transcript and their own `verifyEdits` pass, and no machine edit spans two takes (a core test through `packages/core/src/verify.ts` plus the take store); NS-35-R1 no screen outside Home starts a new letter or take; NS-35-R3 a doorway from outside the app (a notification tap, later a widget or shortcut) lands on Home or a reading screen, and only the parent's tap on Home starts a letter (read `apps/mobile/src/app/+native-intent.tsx` and `deep-link.allowlist.test.ts`); NS-35-R4 a share extension, notification action or Siri intent counts as a doorway and never records or keeps on its own. (2) Where the surface for an id does not exist yet, the test pins its absence and the PR says so. (3) Change code only where a test fails. A refusal or reason line that a test finds missing goes to the content owner as a PROPOSED key (packages/content/WRITING-GUIDE.md); the builder writes no customer-facing word. The cards (NS-19, NS-35) are the source of truth; nothing here changes a requirement row.
@@ -6505,7 +6512,7 @@ Every row was filed `proposed`; Karma or the founder sets `ready`, and the statu
 - Done when: every id above has a passing test whose title starts with its id in brackets, or its Satisfies line sits on a row that does; `python3 -I docs/product/prd/tools/review/p0.py <repo-root> --gaps` no longer lists them.
 
 #### BL-1181 Let it go: the launch sweep, a failing delete, the line shown once
-- Status: proposed (docs/product/P0-SPLIT-PLAN-21nov.md, part 1 of 2 of BL-181; Karma or the founder sets it to ready). Mode: agent. Owner: mobile engineer. Milestone: M15. Size: S. Depends on: BL-925, BL-926, BL-977, BL-941.
+- Status: in-review (PR #2280; no ready was recorded before the PR; status sync of 4 Dec 2026). Was: proposed (docs/product/P0-SPLIT-PLAN-21nov.md, part 1 of 2 of BL-181; Karma or the founder sets it to ready). Mode: agent. Owner: mobile engineer. Milestone: M15. Size: S. Depends on: BL-925, BL-926, BL-977, BL-941.
 - Satisfies: NS-09-R1, NS-09-R2, NS-09-R3, NS-09-R4a.
 - Scope: tests first, then code or words only where a test fails, for the 4 rows above: a draft marked discarding with its file, a delete that throws on the sweep, on Listen and in Review, and the line shown once per take (BL-923 and BL-924 are done: add the ids first, then test). One PR. The card (NS-09, NS-14) is the source of truth; nothing here changes a row. The rest of BL-181 is in the other rows of this split.
 - Done when: every id above has a passing test whose title starts with its id in brackets, or its Satisfies line sits on a row that does; `python3 -I docs/product/prd/tools/review/p0.py <repo-root> --gaps` no longer lists them.
@@ -6658,7 +6665,7 @@ Source: `docs/analytics/instrumentation/ENGINEERING-REQUIREMENTS-21nov.md` (#120
 - Source: `ENGINEERING-REQUIREMENTS-21nov.md`, ER-A14.
 
 #### BL-1250 Global properties build_kind and is_internal, hidden tester switch (ER-A15)
-- Status: partly done (PR #2106 merged as `ba6341774`: the package half, `build_kind` and `is_internal` on every event, tested in `packages/analytics/test/build-kind.test.ts`; left: the app half (pass `buildKind` and the tester switch, unreachable in a store install) and the DATA_CLASSIFICATION row, which is legal-gate's (the BL-1239 route); status sync of 27 Nov 2026). Was: ready. Mode: agent. Owner: analytics engineer. Milestone: before the production readiness build. Size: S. Depends on: BL-1238.
+- Status: partly done (PR #2106 (`ba6341774`): the package half; PR #2194 merged as `209380b0c`: the app half; left: the DATA_CLASSIFICATION row, which is legal-gate's; status sync of 4 Dec 2026). Was: partly done (PR #2106 merged as `ba6341774`: the package half, `build_kind` and `is_internal` on every event, tested in `packages/analytics/test/build-kind.test.ts`; left: the app half (pass `buildKind` and the tester switch, unreachable in a store install) and the DATA_CLASSIFICATION row, which is legal-gate's (the BL-1239 route); status sync of 27 Nov 2026). Mode: agent. Owner: analytics engineer. Milestone: before the production readiness build. Size: S. Depends on: BL-1238.
 - Satisfies: none claimed: build work for D-163, not a P0 row.
 - Scope: build_kind and is_internal on every event; one local switch, off and unreachable in a store install (FH-10). Never: entry text, transcript, audio, child name, autocapture, replay.
 - Done when: both present on every event; the switch is unreachable in a store build. DATA_CLASSIFICATION.md row for the persisted tester switch (on-device flag, no content; privacy confirms class and level), in the same PR or the founder-merged row of BL-1239.
@@ -8056,6 +8063,7 @@ Founder ruling of 21 Nov: the first Moments release ships with the photo library
 - Scope: the door and host-sheet strings for the one-picture door: one key family, a verb, no digit or count word, a heading that is not the tab name; no limit line (a cap of one needs none). Words PROPOSED in the PR body for approval (CR-176).
 - Done when: the keys exist and the content rules and the Moments claim test pass.
 - Test: `packages/content/test/rules.test.ts`.
+- Note: 4 Dec 2026, product, status sync. The title of the open PR #2169 names this row; its ruling was not read in this sync.
 
 #### BL-1452 NS-53 Moments: the analytics decision (PR 7)
 - Status: done (PR #2072 merged as `d1910907d`: the no-change decision is section 11 of `docs/analytics/moments-measurement-note.md`, guarded by `packages/analytics/test/moments-no-change.test.ts`; status sync of 27 Nov 2026). Was: ready (PR 6 of BL-1433 merged as #1482; the default is a no-change note, and any addition needs the founder's O-49). Mode: agent. Owner: analytics engineer. Milestone: M15. Size: S. Depends on: none.
@@ -8172,7 +8180,7 @@ Written 21 Nov 2026 by the product agent, docs only. Six gaps that merged tests 
 - Test: `apps/mobile/test/ns39-first-launch.test.ts`.
 
 #### BL-1469 The store-build Welcome names Plus, against the first-run rule and for the F5 line
-- Status: ready (RULED by council (batch 6): option (b): the Welcome line drops the Plus sentence (the "servers-off" premise is stale: D-157 and D-170 put servers on in store builds; Karma re-rules whether the line still shows); F5 test and source change in the same PR; the new words are PROPOSED). Mode: agent. Owner: content, mobile engineer. Milestone: M12. Size: XS once ruled. Depends on: none.
+- Status: in-review (PR #2270; status sync of 4 Dec 2026). Was: ready (RULED by council (batch 6): option (b): the Welcome line drops the Plus sentence (the "servers-off" premise is stale: D-157 and D-170 put servers on in store builds; Karma re-rules whether the line still shows); F5 test and source change in the same PR; the new words are PROPOSED). Mode: agent. Owner: content, mobile engineer. Milestone: M12. Size: XS once ruled. Depends on: none.
 - Priority: Medium. Gate: the ruling.
 - Satisfies: NS-44-R1.
 - Problem and evidence: the store-build Welcome (written when servers were off; D-157 and D-170 now put them on, not re-checked) shows `copy.onboarding.welcome.freeLine`, "Your first two letters are free. After that, Plus keeps the book growing. Reading, listening and your copy stay free." (`packages/content/src/strings.en.ts:75`, rendered through `plusLineFor(PLUS_ALPHA, ...)` at `apps/mobile/src/app/onboarding.tsx:399`; in an alpha build the line is replaced). Two things written on purpose disagree: card NS-44-R1 says no price, trial or Plus name at any step of first run, and `apps/mobile/test/billing-f5-lines.test.ts:26,39,41` pins that exact line as founder decision F5 ("Plus, gently", 1 Nov 2026: one honest line at setup). The test cited by F5 passes; the NS-44 test is `it.fails`.
@@ -8325,7 +8333,7 @@ Written 21 Nov 2026 by the product agent, docs only. Six gaps that merged tests 
 - Test: a test beside the adopt code.
 
 #### BL-1490 The no-words card has logic tests only: a mounted test at default size and AX5, and the VoiceOver line, once BL-278 lands
-- Status: proposed (hygiene after BL-272 was found done in code). Mode: agent. Owner: QA engineer. Milestone: M15. Size: S. Depends on: BL-278.
+- Status: in-review (PR #2322; set ready by CR-266, Karma, 4 Dec 2026, in open PR #2325; stream 9; status sync of 4 Dec 2026). Was: proposed (hygiene after BL-272 was found done in code). Mode: agent. Owner: QA engineer (stream 9). Milestone: M15. Size: S. Depends on: BL-278.
 - Priority: Medium. Gate: none.
 - Satisfies: the same ids as BL-272 and BL-269 (not copied); D-086 (the card never says nobody spoke).
 - Problem and evidence: `apps/mobile/test/words-state.test.ts` and `apps/mobile/test/p5-critics.test.ts` test the pure card (`wordsCard`, `wordsCardKind`). Nothing mounts `WordsStatus` in `apps/mobile/src/app/review.tsx` or the letter page card, so the stacked layout at AX5 and the spoken title that `WordsStatus` sends to VoiceOver on a change of state are not tested. BL-269 covers this but waits on BL-278.
@@ -8431,7 +8439,7 @@ Each row below cites its PR or review. A row that waits for an open PR is `propo
 - Done when: the two tests exist; removing each clear, and the owner check, fails one of them.
 
 #### BL-1502 The new-device report fails closed when a session has a token but no user id
-- Status: proposed (waits for PR #1455 to merge). Mode: agent. Owner: mobile engineer. Milestone: M15. Size: XS. Depends on: none.
+- Status: ready (CR-266, Karma, 4 Dec 2026, in open PR #2325; stream 7; status sync of 4 Dec 2026). Was: proposed (waits for PR #1455 to merge). Mode: agent. Owner: mobile engineer (stream 7). Milestone: M15. Size: XS. Depends on: none.
 - Priority: Medium. Gate: none.
 - Satisfies: CISO-3 (docs/agents/exec/RULINGS.md; not re-read here).
 - Problem and evidence: follow-up on PR #1455 (F8, CISO-3).
@@ -8439,7 +8447,7 @@ Each row below cites its PR or review. A row that waits for an open PR is `propo
 - Done when: a test with a token and no user id sends nothing; it fails on the old code.
 
 #### BL-1503 A same-user sign-out and sign-in while a new-device report is in flight can miss the new sign-in's email
-- Status: proposed (PR #1455 merged on 22 Nov 2026, so nothing waits; Karma sets it to ready). Mode: agent. Owner: mobile engineer. Milestone: M15. Size: S. Depends on: none.
+- Status: in-review (PR #2318; set ready by CR-266, Karma, 4 Dec 2026, in open PR #2325; stream 9; status sync of 4 Dec 2026). Was: proposed (PR #1455 merged on 22 Nov 2026, so nothing waits; Karma sets it to ready). Mode: agent. Owner: mobile engineer (stream 9). Milestone: M15. Size: S. Depends on: none.
 - Priority: Low. Gate: none.
 - Satisfies: CISO-3 (not re-read here).
 - Problem and evidence: follow-up on PR #1455 (share of a resolved no-token promise).
@@ -8479,7 +8487,7 @@ Each row below cites its PR or review. A row that waits for an open PR is `propo
 - Done when: the decision is recorded and a test pins it.
 
 #### BL-1508 Hardening: run forgetAppleUser first in the SIGNED_OUT branch
-- Status: proposed (waits for PR #1439 to merge). Mode: agent. Owner: security engineer. Milestone: M15. Size: XS. Depends on: none.
+- Status: ready (CR-266, Karma, 4 Dec 2026, in open PR #2325; stream 7; status sync of 4 Dec 2026). Was: proposed (waits for PR #1439 to merge). Mode: agent. Owner: security engineer (stream 7). Milestone: M15. Size: XS. Depends on: none.
 - Priority: Low. Gate: none.
 - Satisfies: audit F2 (not re-read here).
 - Problem and evidence: follow-up on PR #1439 (a sync throw from dispatch would skip it; not reachable now).
@@ -8719,7 +8727,7 @@ Each row below cites its PR or review. A row that waits for an open PR is `propo
 - Done when: a test per ending (failed, unreadable, no_space) shows the chosen outcome; it fails on the old code.
 
 #### BL-1536 Docs sweep of the old lock-screen reminder string, starting at notification-catalogue.md line 190
-- Status: partly done (PR #1469 (`fd2f09d50`) and PR #1773 (`60ac649e7`) merged; what remains: the items (a) to (c) named under Also left in this row, then a grep that finds no hit outside the listed records). Mode: agent. Owner: content. Milestone: M15. Size: XS. Depends on: none.
+- Status: done (PR #2206 merged as `5992cafe3`; the closing grep was not rerun in this sync; status sync of 4 Dec 2026). Was: partly done (PR #1469 (`fd2f09d50`) and PR #1773 (`60ac649e7`) merged; what remains: the items (a) to (c) named under Also left in this row, then a grep that finds no hit outside the listed records). Mode: agent. Owner: content. Milestone: M15. Size: XS. Depends on: none.
 - Remaining: PR #1469 (`fd2f09d50`) changed `docs/product/prd/functions/notification-catalogue.md` line 190; its body names hits it left (`DESIGN-AUDIT-RULINGS-21nov.md`, the e2e `D-family-sharing-reminders` `WORDS.md` line 779 and `PROTOTYPE.html`, lifecycle-playbook 01 and 04, `21-days-cultural-photos-home.md` line 601), so the grep in Done when still finds more than the two history quotes.
 - Priority: Low. Gate: none.
 - Satisfies: F-08d (not re-read here).
@@ -8907,7 +8915,7 @@ Each row cites its PR. Rows are `proposed` until Karma or the founder sets `read
 - Done when: the key exists, the test names the fourth tab, the content rules pass.
 
 #### BL-1545 Moments tab: iPad horizontal-label sizing counts the hidden route (Tabs.Protected later)
-- Status: proposed (review of PR #1482; before the flag is on). Mode: agent. Owner: mobile engineer. Milestone: M15. Size: S. Depends on: none.
+- Status: done (PR #2230 merged as `5a63d3c54`; status sync of 4 Dec 2026). Was: proposed (review of PR #1482; before the flag is on). Mode: agent. Owner: mobile engineer. Milestone: M15. Size: S. Depends on: none.
 - Priority: Low. Gate: none.
 - Satisfies: NS-53 (not re-read here).
 - Problem and evidence: review of PR #1482: with the flag off the hidden route may still count in the iPad tab-bar label sizing.
@@ -9156,7 +9164,7 @@ Each row cites its PR. Rows are `proposed` until Karma or the founder sets `read
 - Done when: the check result is recorded, or a founder task is filed to set them.
 
 #### BL-1596 Moments companion docs and spec G3-x row still show old counts
-- Status: proposed (review of PR #1487). Mode: agent. Owner: product. Milestone: M15. Size: XS. Depends on: none.
+- Status: done (PR #2207 merged as `bea9863bb`; a grep on develop `b08af4877` finds the old counts only in history records; status sync of 4 Dec 2026). Was: proposed (review of PR #1487). Mode: agent. Owner: product. Milestone: M15. Size: XS. Depends on: none.
 - Priority: Low. Gate: none.
 - Satisfies: none new (review follow-up, not re-read here).
 - Problem and evidence: Review A (N2) and Review B on PR #1487: HARNESS-REPLAN-HYBRID.md (lines 14 and 60), FREEZE-CHECKLIST.md (line 297) and ARCHITECTURE-BRIEF.md (lines 497 and 593) say 41 items and about 10,130 lines; docs/product/prd/28-moments-tab.md G3-x row (about line 1067) says 'not one of the 43 PRs'. Spec 19.4 now says 44 items and about 10,880 lines.
@@ -9302,7 +9310,7 @@ Each row cites its PR. Rows are `proposed` until Karma or the founder sets `read
 - Done when: a mutant where `finish()` calls an imported `openFirstLetter()` fails.
 
 #### BL-1616 First-run test 5 proves a conditional shape, not that a new book has no card
-- Status: proposed (review of PR #1538). Mode: agent. Owner: qa engineer. Milestone: M15. Size: S. Depends on: none.
+- Status: in-review (PR #2327; set ready by CR-266, Karma, 4 Dec 2026, in open PR #2325; stream 8; status sync of 4 Dec 2026). Was: proposed (review of PR #1538). Mode: agent. Owner: qa engineer (stream 8). Milestone: M15. Size: S. Depends on: none.
 - Priority: Low. Gate: none.
 - Satisfies: none new (review follow-up, not re-read here).
 - Problem and evidence: Review A and B on PR #1538: test 5 checks the shape of the cards conditional and a string; `showPlusLine` can put a Plus line above Speak and is not covered.
@@ -9366,7 +9374,7 @@ Each row cites its PR. Rows are `proposed` until Karma or the founder sets `read
 - Done when: the proposed job name and summary carry that sentence.
 
 #### BL-1624 AX5 checks C1 and C2 are name-only: state it as a floor and list what they do not cover
-- Status: partly done (PR #1590: the header of `apps/mobile/test/a11y-controls.test.ts` says C1 and C2 are a floor; `docs/ops/proposed/ax5-evidence.md` does not yet list the gaps). Mode: agent. Owner: qa engineer. Milestone: M15. Size: XS. Depends on: none.
+- Status: in-review (PR #2336: the gap list in the test header and the doc; status sync of 4 Dec 2026). Was: partly done (PR #1590: the header of `apps/mobile/test/a11y-controls.test.ts` says C1 and C2 are a floor; `docs/ops/proposed/ax5-evidence.md` does not yet list the gaps). Mode: agent. Owner: qa engineer. Milestone: M15. Size: XS. Depends on: none.
 - Priority: Low. Gate: none.
 - Satisfies: none new (review follow-up, not re-read here).
 - Problem and evidence: Review A and B on PR #1539: C1 treats any Text in a control body as its name, the body ends at the first closing tag, wrapper components are not scanned, and value or state, label in name, duplicate labels and decorative icons are not checked.
@@ -9675,7 +9683,7 @@ Each row cites its PR. Rows are `proposed` until Karma or the founder sets `read
 - Test: `apps/mobile/test/photos-conformance.test.ts` (extend) or a new `apps/mobile/test/letter-photo-missing.test.ts`.
 
 #### BL-2145 The second phone's photo line: confirm the words and add the key (from BL-1660)
-- Status: ready. Mode: agent. Owner: content. Milestone: M15. Size: XS. Depends on: none.
+- Status: in-review (PR #2083; status sync of 4 Dec 2026). Was: ready. Mode: agent. Owner: content. Milestone: M15. Size: XS. Depends on: none.
 - Priority: Low. Gate: none.
 - Satisfies: Refines BL-852; NX-39-R33; NX-33-R16 (cited).
 - Scope: BL-852 already names the line "The photo is on the other phone." and no key holds it. Read it against `packages/content/WRITING-GUIDE.md` and the BRAND.md glossary; keep it or propose a replacement in the PR body; add one key in the photos feature file under `packages/content/src/features/`. The exec team approves the final words (CR-176) before they merge.
@@ -9683,7 +9691,7 @@ Each row cites its PR. Rows are `proposed` until Karma or the founder sets `read
 - Test: `packages/content/test/rules.test.ts`.
 
 #### BL-1661 Born-early row: pin what the screen passes, and check letters across the new birthday
-- Status: partly done (PR #1598: the test slice only, in `apps/mobile/test/children-settings.test.ts`; the row-hint read-aloud check and the question to sync owner about contributors remain). Mode: agent. Owner: qa engineer. Milestone: M4. Size: XS. Depends on: none.
+- Status: in-review (PR #2314: the row-hint read-aloud check and the contributors answer; status sync of 4 Dec 2026). Was: partly done (PR #1598: the test slice only, in `apps/mobile/test/children-settings.test.ts`; the row-hint read-aloud check and the question to sync owner about contributors remain). Mode: agent. Owner: qa engineer. Milestone: M4. Size: XS. Depends on: none.
 - Priority: Low. Gate: none.
 - Satisfies: Refines BL-472 (PR #1511).
 - Problem and evidence: Review notes on #1511: the call in `[id].tsx` that decides the row (hiddenFor, today) is pinned by a regex on the line only, so one mutant survived; no test shows `isBeforeBirth` for a letter dated before and one after the new birthday; the row hint after a question label needs a read-aloud check; a contributor's change stays on the phone (hand to sync, unverified that Settings is reachable).
@@ -10034,7 +10042,7 @@ Queue order (the dispatcher takes the first `ready` row an agent owns, in file o
 - Done when: the tokens and tests exist and pass.
 
 #### BL-1752 Missing tokens exist and screens use them
-- Status: partly done (PR #2154 merged as `acc4f2800`: the hairline and the three progress lines come from tokens, and Read together's place line is drawn at full accent; left: icon sizes, gutters and tab tops, press opacity, the web date field, the cover band button, Review's progress line and the speech card download bar (which fail 1.4.11), the `StyleSheet.hairlineWidth` files, and a per-screen progress token pin; status sync of 27 Nov 2026, afternoon). Was: ready (BL-1751 is ruled, CDESO-7, and done in PR #1808, so nothing is waited for). Mode: agent. Owner: design systems, mobile engineer. Milestone: M15. Size: M. Depends on: none.
+- Status: partly done (PR #2154 (`acc4f2800`) and PR #2253 (`7505e885f`) merged; icon sizes are in review in PR #2267; left: gutters and tab tops, press opacity, the web date field and the cover band button; status sync of 4 Dec 2026). Was: partly done (PR #2154 merged as `acc4f2800`: the hairline and the three progress lines come from tokens, and Read together's place line is drawn at full accent; left: icon sizes, gutters and tab tops, press opacity, the web date field, the cover band button, Review's progress line and the speech card download bar (which fail 1.4.11), the `StyleSheet.hairlineWidth` files, and a per-screen progress token pin; status sync of 27 Nov 2026, afternoon). Mode: agent. Owner: design systems, mobile engineer. Milestone: M15. Size: M. Depends on: none.
 - Priority: P2. Gate: none. Lane: design-systems (tokens), mobile (swap).
 - Satisfies: DSR-006, DSR-007, DSR-008, DSR-026, DSR-027, CDO-B-003, CDO-B-048, CDO-B-051, CDO-A-016 (all P2).
 - Problem and evidence: no tokens for gutter, hairline, progress bar, icon sizes, scrim or press opacity.
@@ -10828,7 +10836,7 @@ Rows for notes the reviews of these pull requests left open. Rows BL-1918 to BL-
 - Test: `packages/api/test/` (a closed-shape case), `apps/mobile/test/sync-two-phone.test.ts`, a Family-screen logic test.
 
 #### BL-2146 Sync consent gate: the gate-before-reads source test and the rate-limit case (from BL-1919)
-- Status: ready. Mode: agent. Owner: data architect. Milestone: M15. Size: S. Depends on: none.
+- Status: in-review (PR #2079; status sync of 4 Dec 2026). Was: ready. Mode: agent. Owner: data architect. Milestone: M15. Size: S. Depends on: none.
 - Satisfies: FR-PRV-20 (`docs/product/prd/functions/privacy.md`); the consent gate of #1676; SECURITY-OPEN-QUESTIONS.md row S-1.
 - Scope: in `supabase/tests/sync_pull_consent.test.mjs`: (5) the order "gate before reads" is held only by a comment: read the function with `pg_get_functiondef` and fail if a read of a book table comes before the gate call in source order (mutant: move the gate below the first read); (6) the rate-limit case (121 closed pulls) has no test: add one that shows the 121st closed pull is limited and that a limited pull returns no content.
 - Done when: both tests exist, each fails under its mutant, and `npm run test:db` passes.
@@ -10841,20 +10849,21 @@ Rows for notes the reviews of these pull requests left open. Rows BL-1918 to BL-
 - Done when: counsel's reading is recorded on this row and, if it asks for the tighter shape, a new row is filed for it.
 
 #### BL-1921 Server read surface: engine_version in sync_pull, and a test of what `authenticated` can read or run (follow-up to #1676, merged 29ea7945)
-- Status: ready (item 1 is done: `supabase/migrations/20261123200000_book_entries_no_engine_version.sql` removes engine_version from the view, via BL-1952; item 2 is what is left). Mode: agent. Owner: security engineer. Milestone: M15. Size: S. Depends on: none.
+- Status: in-review (PR #2117; status sync of 4 Dec 2026). Was: ready (item 1 is done: `supabase/migrations/20261123200000_book_entries_no_engine_version.sql` removes engine_version from the view, via BL-1952; item 2 is what is left). Mode: agent. Owner: security engineer. Milestone: M15. Size: S. Depends on: none.
 - Satisfies: FR-AIS-04 and FR-AIS-08 (the other parent sees no raw data); BL-1852 (`coparent_no_raw`); `supabase/tests/grants.mjs`.
 - Scope: item 2 only. Add `supabase/tests/authenticated_surface.test.mjs`: list every table, view and function the `authenticated` role can read or execute (from `information_schema` and `pg_proc` with `has_function_privilege`), compare with a written allowlist file in `supabase/tests/` (start from what `grants.mjs` already lists, do not copy it twice), and fail on any entry not on the list. First read the non-author branch of `sync_pull` and confirm it returns no `engine_version` after the 20261123200000 view change; if it still does, that fix is a new migration with its grants in the same file, and the PR body says so.
 - Done when: the enumeration test passes on develop and fails under a mutant (a SECURITY DEFINER function that returns `raw_transcript`, granted to `authenticated`); the non-author pull holds no `engine_version`; `npm run test:db` passes.
 - Test: `supabase/tests/authenticated_surface.test.mjs` (new); `supabase/tests/coparent_no_raw.test.mjs` (unchanged, must still pass).
 
 #### BL-1922 Invite claim: a two-connection test on the local stack (follow-up to #1686; extends BL-1885 part 1)
-- Status: proposed (review of #1686). Mode: agent. Owner: qa engineer, data architect. Milestone: M15. Size: M. Depends on: none.
+- Status: in-review (PR #2313; set ready by CR-266, Karma, 4 Dec 2026, in open PR #2325; stream 5; status sync of 4 Dec 2026). Was: proposed (review of #1686). Mode: agent. Owner: qa engineer, data architect (stream 5). Milestone: M15. Size: M. Depends on: none.
 - Satisfies: `supabase/migrations/20261123000000_invite_redeem_retry_live_role.sql`; `supabase/tests/invite_redeem_retry_live_role.test.mjs`; BL-1885 part 1.
-- Scope: run on the local Supabase stack (two real connections, not embedded Postgres) with three cases: (1) the same subjects from both callers: both are accepted, one member row; (2) two different people and one single-use code: one is accepted, one gets unusable; (3) two overlapping subject lists in opposite orders: no deadlock (`40P01`). Mutant: remove the `order by s` in the lock query and case 3 fails.
-- Done when: the three cases pass, the mutant fails case 3, and the run is named in `docs/qa/` or the test header with the command.
+- Scope: run on the local Supabase stack (two real connections, not embedded Postgres) with three cases: (1) the same subjects from both callers: both are accepted, one member row; (2) two different people and one single-use code: one is accepted, one gets unusable; (3) two overlapping subject lists in opposite orders: no deadlock (`40P01`). Mutant: take the locks in the caller's order (`select s from unnest(...) s loop`), and case 3 fails. Removing only `order by s` is not a usable mutant: on today's plan Postgres runs the `select distinct` as Sort plus Unique, so the locks are still taken in sorted order and no behaviour test can catch it (PR #2313's body). The PGlite check that reads `order by s` from the function body (`supabase/tests/invite_redeem_retry_live_role.test.mjs` section 4) is what catches that removal.
+- Done when: the three cases pass; a mutant that takes the locks in the caller's order fails case 3; the test header records the `order by s` removal as an equivalent mutant, with the reason, and the body-reading check still pins `order by s`; and the run is named in `docs/qa/` or the test header with the command.
+- Note: 4 Dec 2026, product, status sync. Scope and Done when reworded: the old mutant, remove `order by s`, cannot fail case 3 on today's plan, as PR #2313's body shows.
 
 #### BL-1923 Invite claim lock tests: names that say more than they check, a half-done join, row-lock order (follow-up to #1686)
-- Status: blocked (BL-1922; parts 1, 3 and 4 are in `supabase/tests/invite_redeem_retry_live_role.test.mjs` on develop, tagged BL-1923; part 2 is what is left). Mode: agent. Owner: data architect. Milestone: M15. Size: S. Depends on: BL-1922.
+- Status: in-review (PR #2335: part 2, the half-done join; parts 1, 3 and 4 are on develop; status sync of 4 Dec 2026). Was: blocked (BL-1922; parts 1, 3 and 4 are in `supabase/tests/invite_redeem_retry_live_role.test.mjs` on develop, tagged BL-1923; part 2 is what is left). Mode: agent. Owner: data architect. Milestone: M15. Size: S. Depends on: BL-1922.
 - Satisfies: `supabase/tests/invite_redeem_retry_live_role.test.mjs`; `accept_child_invite_by_code`.
 - Scope: part 2 only: a half-done join (the first write done, the second failing) is not tested. Add it with a mutant, using the local-stack harness BL-1922 provides. Parts 1 (check names say what they prove), 3 (full set of audit rows written by one accepted claim) and 4 (row-lock order traced in the test header) are already in the file; the PR re-reads each against its original wording and says so in the body.
 - Done when: the half-done join has a test that fails when the second write is made to succeed alone, and `npm run test:db` passes.
@@ -10983,7 +10992,7 @@ Rows for notes the reviews of these pull requests left open. Rows BL-1918 to BL-
 - Done when: the six are in the spike, each with evidence or an [UNVERIFIED] mark, and the card line is drafted.
 
 #### BL-1944 Geo-block alignment #1693: corrections and the local-stack run (follow-up to #1693)
-- Status: proposed (review of #1693, merged in 54c304061). Mode: agent. Owner: security architect. Milestone: M15. Size: M. Depends on: none.
+- Status: in-review (PRs #2334 and #2326; their bodies say item 6 and the GEO-1 local-stack result are still to do; set ready by CR-266, Karma, 4 Dec 2026, in open PR #2325; stream 7; status sync of 4 Dec 2026). Was: proposed (review of #1693, merged in 54c304061). Mode: agent. Owner: security architect (stream 7). Milestone: M15. Size: M. Depends on: none.
 - Satisfies: NS-54-R29; NS-40-R9 to R12; `docs/regulatory/signup-geo-block-alignment.md` (cited, not copied).
 - Scope: (1) change "own `db.Transaction`" to "outside any Auth transaction": the caller passes a nil transaction, so `statement_timeout` may not apply: say so and prove it in the local-stack run (item 4); (2) the hook must alert on errors and on a `geo_unknown` spike (GEO-3) before it is enabled: state that as a condition, with the alert owner; (3) the region seed rows carry a `checked_on` date and no refresh window is defined, so "test 8 is red today" is unproven: define the window or reword the claim; (4) run the hook test GEO-1 on the local stack (Asha only) and record its result; (5) mark the Auth log "remote address" [UNVERIFIED]; (6) the cites point at master and not at the hosted version: cite the version we run; (7) read the comment in `apps/mobile/src/lib/auth/errors.logic.ts` against the doc: the real range is lines 49 to 52 (the FP-6 comment; the code it explains is line 53), and the doc disagrees with itself and with the file: `docs/regulatory/signup-geo-block-alignment.md` says `:46-52` once and `:50-51` twice, so correct each to 49-52; (8) the header of the applied migration `supabase/migrations/20261121030000_compliance_gates.sql` (lines 34 to 36) says the `block` count is lost if GoTrue rolls back its transaction, which is the opposite of the corrected claim (the hook runs outside any Auth transaction): do not edit an applied migration; the fix is a note in the alignment doc that says the header's rollback claim is superseded and why. No ADR is needed: nothing is decided, one claim is corrected. This row routes to the security architect because the GEO-1 run and the hook claims are his; sync does not own them.
 - Done when: items 1 to 3 and 5 to 8 read true in the doc, and the GEO-1 result is recorded with the command that produced it.
@@ -11179,7 +11188,7 @@ Source: review notes on PRs #1869, #1871 and #1872, passed to the product agent 
 - Note: 24 Nov 2026, product. Done-when read against the PR and develop: (1) 18 lines (R6, R8, R10, R11, R13, R15, R16, R18, R19, R21, R24, R25, R27, R31, R34, R35, R38, R40) are in `docs/ops/trace-ns-baseline.txt` as a one-time seed under CR-227, and Review A ran `node scripts/trace.mjs --no-write --check` at the head: 0 NS-54 FAIL lines; (2) the PR body lists the 18 with the quoted ruling; (3) BL-1869 already reads `Depends on: BL-2030` on develop, added by the same PR after Review B asked for it. The plain `--check` still exits 1 on 176 other NS rows: that is BL-2238, not this row. Not verified: R10, R11 and R21 may be honestly testable now (CR-227 marks that unverified); the NS-54 tests were not written, the rows are carried, not covered.
 
 #### BL-2031 F16-REQ-029a to c and F14-REQ-043b: map the tests that exist, and write the ones that do not
-- Status: partly done (PR #2039 merged as `d221bf684`: the work-package cells of WP-F16-14, WP-F16-15 and WP-F16-17 are mapped; remainder: the F14-REQ-043b answer is not recorded and its test is missing, and one WP-F16-17 sentence is wrong; status sync of 24 Nov 2026). Mode: agent. Owner: product manager. Milestone: M15. Size: XS. Depends on: none.
+- Status: partly done (PR #2039 (`d221bf684`) and PR #2041 (`abee16af6`) merged; left: the F14-REQ-043b answer and its test; status sync of 4 Dec 2026). Was: partly done (PR #2039 merged as `d221bf684`: the work-package cells of WP-F16-14, WP-F16-15 and WP-F16-17 are mapped; remainder: the F14-REQ-043b answer is not recorded and its test is missing, and one WP-F16-17 sentence is wrong; status sync of 24 Nov 2026). Mode: agent. Owner: product manager. Milestone: M15. Size: XS. Depends on: none.
 - Priority: Low. Gate: the product owner confirms the F14-REQ-043b mapping (below). Lane: product.
 - Satisfies: F16-REQ-029a, F16-REQ-029b, F16-REQ-029c; F14-REQ-043b (cited, not changed).
 - Problem and evidence: the review note on PR #1869 says (1) the client half of F16-REQ-029a (phone 1 shows the newer words) maps to WP-F16-15 when a test for it is written; (2) WP-F16-14 and WP-F16-17 show Built but carry no tests for 029a, 029b or 029c; (3) the F14-REQ-043b mapping to WP-F14-15b needs product owner confirmation.
@@ -12386,7 +12395,7 @@ Source: reviewer findings on #1956, #1977 and #1980, and the NS-17 and FR-LOC ro
 - Source: reviewer finding on #1977, 24 Nov 2026. Not verified: the workflow was read, not run; no macOS runner was used.
 
 #### BL-2194 Listen: ban the other speech-pack calls in the first-run wait test (test only, follow-up to #1956)
-- Status: proposed (reviewer finding on #1956, merged as BL-1999; Karma sets `ready`). Mode: agent. Owner: mobile engineer. Milestone: M15. Size: S. Depends on: none.
+- Status: in-review (PR #2283; no ready was recorded before the PR; status sync of 4 Dec 2026). Was: proposed (reviewer finding on #1956, merged as BL-1999; Karma sets `ready`). Mode: agent. Owner: mobile engineer. Milestone: M15. Size: S. Depends on: none.
 - Priority: Low. Gate: none; test only.
 - Satisfies: D-087 (nothing downloads without an explicit choice).
 - Problem and evidence: `apps/mobile/test/first-run-wait.test.ts` line 86 bans `startSpeechDownload|requestWords|retryWords|setSpeechDownloadChoice` in `listen.tsx`, so Listen could call `requestSpeechFor` (`transcription-queue/index.ts:282`), `ensureSpeechFor` (`apps/mobile/src/lib/models/speech-packs.ts:150`), `startTranscriptionQueue` (`index.ts:163`) or `removeSpeechPack` (`index.ts:360`) and the test stays green. Two other pins the first draft of this row asked for already exist: `photos-surfaces.test.ts` lines 417 to 418 ([NS-01-R20b]) pin the `listen.photo.type` label and testID, and `first-letter-no-model.test.ts` lines 56 to 57 pin `speechOnThisPhone` to one occurrence. Read from source only; nothing was run.
@@ -12531,7 +12540,7 @@ Source: reviews of PRs #1999, #2006 and #2011, and the exec-reading rule of D-17
 - Source: draft PR #2011, 24 Nov 2026.
 
 #### BL-2223 Review quiet default: a failing mutant for each of [QD-01] to [QD-11], run the tests green, and record the result
-- Status: proposed (BL-1984's Done-when asks for a failing mutant per test, and `review-quiet-default.test.ts` has none; Karma sets `ready`). Mode: agent. Owner: qa engineer. Milestone: M15. Size: S. Depends on: none, the tests are on develop.
+- Status: in-review (PR #2284; no ready was recorded before the PR; status sync of 4 Dec 2026). Was: proposed (BL-1984's Done-when asks for a failing mutant per test, and `review-quiet-default.test.ts` has none; Karma sets `ready`). Mode: agent. Owner: qa engineer. Milestone: M15. Size: S. Depends on: none, the tests are on develop.
 - Priority: Medium. Gate: none; test only. Lane: mobile.
 - Satisfies: BL-1984 (its Done-when clauses on mutants and green tests); NEU-010 and PER1-004, cited and not changed.
 - Problem and evidence: `apps/mobile/test/review-quiet-default.test.ts` carries the eleven titles [QD-01] to [QD-11] (read on develop `c2f4f29f6`) and no mutant for any of them; nothing in the status audit ran it.
@@ -12780,7 +12789,7 @@ Filed on develop `e42d673de` (27 Nov 2026, 17:18 UTC) from the second split of 2
 - Source: second split of 27 Nov 2026 (stream 6); rulings CDesO-58 and CDesO-59 (PR #2167). Not verified: read from the PR body; the tests were not run here.
 
 #### BL-2255 Book: a refused Undo says what is true, and a closed book shows the Write to us line (FU-6b)
-- Status: ready (PR #2128 merged as `9f39ce5af`, so `(tabs)/book.tsx` is free; read the Book file as it is on develop before the change; status sync of 27 Nov 2026, evening). Was: blocked (the open PR #2128 edits `(tabs)/book.tsx`). Mode: agent. Owner: mobile engineer, content (stream 6). Milestone: M15. Size: S. Depends on: none.
+- Status: blocked (waits on BL-954 for `(tabs)/book.tsx`, on BL-2304, in review in PR #2299, for the key, and on the open PR #2267 for `letter/[id].tsx`; status sync of 4 Dec 2026). Was: ready (PR #2128 merged as `9f39ce5af`, so `(tabs)/book.tsx` is free; read the Book file as it is on develop before the change; status sync of 27 Nov 2026, evening). Mode: agent. Owner: mobile engineer, content (stream 6). Milestone: M15. Size: S. Depends on: none.
 - Priority: Medium. Gate: none; the ruling CDesO-60 is merged (PR #2167).
 - Satisfies: CDesO-60.
 - Problem and evidence: a refused Undo of a delete shows success when the letter is already live, and a closed book or a missing row shows no `restoreFailedToast` with "Write to us" (a review Should on PR #2144, ruled as CDesO-60).
@@ -12933,7 +12942,7 @@ Filed on develop `e42d673de` (27 Nov 2026, 17:18 UTC) from the second split of 2
 - Source: review of PR #2124. Not verified: callers of `setPhotosForTest` outside tests were not searched.
 
 #### BL-2275 Phase switch closure: the Settings rows and layouts that reach Export and Erase (FU-858d)
-- Status: ready (PR #2124, BL-858, merged as `a44b5a18c` with the R37 test this row extends). Mode: agent. Owner: mobile engineer, security engineer (stream 1). Milestone: M15. Size: S. Depends on: none.
+- Status: in-review (PR #2309; status sync of 4 Dec 2026). Was: ready (PR #2124, BL-858, merged as `a44b5a18c` with the R37 test this row extends). Mode: agent. Owner: mobile engineer, security engineer (stream 8; reassigned from stream 1 on 4 Dec 2026). Milestone: M15. Size: S. Depends on: none.
 - Priority: Medium. Gate: none (PR #2124 merged as `a44b5a18c`).
 - Satisfies: NX-39-R37; LEGAL-REQ-050 (data rights are never gated).
 - Problem and evidence: the R37 data-right closure in PR #2124 starts at the Export and Erase screens, not at the rows and layouts that reach them, so wrapping the Export row of `apps/mobile/src/app/settings/index.tsx` in a phase switch passes every test (Review A note L2, round 7).
@@ -12942,7 +12951,7 @@ Filed on develop `e42d673de` (27 Nov 2026, 17:18 UTC) from the second split of 2
 - Source: PR #2124 body and Review A (BL-858). Not verified: that the R37 closure starts at the Export and Erase screens (`startFilesFor`, `apps/mobile/test/media-switches.test.ts`) was read on develop `a44b5a18c`; the L2 mutant was not run here.
 
 #### BL-2276 id-collisions: three-digit CR ids and the exec ruling ids are not checked (FU-1a)
-- Status: ready. Mode: agent. Owner: platform (stream 1). Milestone: M15. Size: S. Depends on: none.
+- Status: in-review (PR #2304; status sync of 4 Dec 2026). Was: ready. Mode: agent. Owner: platform (stream 17; reassigned from stream 1 on 4 Dec 2026). Milestone: M15. Size: S. Depends on: none.
 - Priority: Medium. Gate: none.
 - Satisfies: refines the id-collision check of #108, #122 and #128.
 - Problem and evidence: `scripts/agents/id-collisions.mjs` checks CR ids with `/^#{2,4} +CR-(\d{2})\b(?!-)/` (two digits only), while `docs/agents/cto/RULINGS.md` now has 90 three-digit `### CR-` headings (CR-230 to CR-241 among them); and `KINDS` has no exec ruling family, though `docs/agents/exec/RULINGS.md` holds CPO, CPrivO, CDesO, CLO, CCO, CISO, CDO, CMO, CAIO and CFO headings that open PRs add in parallel (CPrivO-62 in open PR #2169, for one). Read on develop.
@@ -12951,7 +12960,7 @@ Filed on develop `e42d673de` (27 Nov 2026, 17:18 UTC) from the second split of 2
 - Source: stream 1 follow-ups of 27 Nov 2026 (coordinator brief), checked by code reading. Not verified: the full test suite was not run.
 
 #### BL-2277 Agents check: a backlog Status word outside the vocabulary fails (FU-1b)
-- Status: ready. Mode: agent. Owner: platform (stream 1). Milestone: M15. Size: XS. Depends on: none.
+- Status: in-review (PR #2303; status sync of 4 Dec 2026). Was: ready. Mode: agent. Owner: platform (stream 17; reassigned from stream 1 on 4 Dec 2026). Milestone: M15. Size: XS. Depends on: none.
 - Priority: Low. Gate: none.
 - Satisfies: ADR 0011 (status values).
 - Problem and evidence: `scripts/agents/check.mjs` reads every backlog row through `parseBacklog` (`scripts/agents/lib.mjs` line 92 takes the first word as the status) but never checks the word. On develop two rows start with words outside the status values of ADR 0011 and this file's header: BL-348 (`decided`) and BL-2177 (`next`). The dispatcher reads neither as ready or blocked.
@@ -12969,7 +12978,7 @@ Filed on develop `e42d673de` (27 Nov 2026, 17:18 UTC) from the second split of 2
 - Source: stream 1 follow-ups of 27 Nov 2026 (coordinator brief), checked by running the tool. Not verified: which CI step runs `check.mjs` was not read.
 
 #### BL-2279 BL-373 Done-when test: aliased billing imports, the family folders, and the second home of the allowance bounds (FU-5b)
-- Status: ready. Mode: agent. Owner: payments engineer, qa engineer (stream 5). Milestone: M-JR. Size: S. Depends on: none.
+- Status: in-review (PR #2293; status sync of 4 Dec 2026). Was: ready. Mode: agent. Owner: payments engineer, qa engineer (stream 14; reassigned from stream 5 on 4 Dec 2026). Milestone: M-JR. Size: S. Depends on: none.
 - Priority: Medium. Gate: none.
 - Satisfies: LEGAL-REQ-050; D-082, D-083; refines BL-373.
 - Problem and evidence: reviews of PR #2069 found regressions `apps/mobile/test/bl373-done-when.test.ts` says it catches but does not: `import { hasPlus as plusNow }` passes because `BILLING_IMPORT` takes the name before `as`; `lib/family` and `components/family` (share, invite create, accept and leave) are not on the surface list, so a `hasPlus` stop in `acceptInvite` passes; a local constant (`const FREE = 2`) or a clamp with a local name passes the literal rule. Also, `packages/analytics/src/registry.ts` lines 221 and 231 write `allowance: int(2, 100)`, a second copy of `DEFAULT_FREE_LETTERS` and `MAX_FREE_LETTERS` (`packages/core/src/plan.ts` lines 68 and 70).
@@ -13014,7 +13023,7 @@ Filed on develop `e42d673de` (27 Nov 2026, 17:18 UTC) from the second split of 2
 - Source: PR #2180 (BL-2008, CR-236 item 1). Not verified: the run's trace and screenshot were not opened (the PR read the job log only).
 
 #### BL-2284 e2e-web: check on develop whether the store build still opens its root error page with `?seed=asha` (CR-240 option d, from BL-2009)
-- Status: ready. Mode: agent. Owner: qa engineer, mobile engineer (stream 14). Milestone: M15. Size: S. Depends on: none.
+- Status: in-review (PR #2308; the diagnostic draft PR #2290 is not for merging; status sync of 4 Dec 2026). Was: ready. Mode: agent. Owner: qa engineer, mobile engineer (stream 14). Milestone: M15. Size: S. Depends on: none.
 - Priority: Low (CR-240: J25 does not need it, and J06e and J07d already reach the Keep gate on the store build). Gate: none for a fix in web preview code only; nothing may reach a store bundle.
 - Satisfies: CR-240 (the seed crash gets its own row); refines BL-2009 and BL-1991.
 - Problem and evidence: CR-240 (`docs/agents/cto/RULINGS.md` line 1659): "The store-build seed crash (option d) is not needed for J25; if its cause is small and only in web preview code, fix it in BL-2009, otherwise it gets its own row." PR #2193 (BL-2009) says the crash "is not understood yet". Diagnostic draft PR #2185 (closed unmerged) ran web journeys (run 46017443862, job 140568088649, a pull_request run at `e4e57dc79`), and its closing comment says: "The store build shows the root error page "This page didn't open" both with ?seed=asha and with no query; the only console message captured was an expo-notifications warning, so the thrown error is not in the log." That run predates the fix for the store web build not opening: PR #2143 (BL-2243, merged as `724a460a1`) is not an ancestor of `e4e57dc79`. So the one run behind the seed crash also showed the page with no query, before that fix, and no run since has shown a crash with the seed alone. The comment PR #2193 put in `apps/mobile/e2e-web/support/builds.ts` (lines 31 to 34: "every `?seed=` shows "This page didn't open" there, so no flow seeds it (CR-240)") rests on the same run. The store build is the production-env web export (`store` in `support/builds.ts`, line 35).
@@ -13032,7 +13041,7 @@ Filed on develop `e42d673de` (27 Nov 2026, 17:18 UTC) from the second split of 2
 - Source: CR-241; PR #2192; the header of `router-memory-history.js`. Not verified: expo-router releases after 57.0.24 were not read; nothing was run.
 
 #### BL-2286 CI: the journey-record job builds the record and uploads it as a workflow artifact (CR-236 item 4)
-- Status: ready. Mode: human (applying a workflow file: the app cannot write `.github/workflows`, as BL-1881 says). Owner: platform (the CI owner), security engineer. Milestone: M15. Size: S. Depends on: none.
+- Status: in-review (PR #2302: the proposal step; applying the workflow stays the CI owner's; status sync of 4 Dec 2026). Was: ready. Mode: human (applying a workflow file: the app cannot write `.github/workflows`, as BL-1881 says). Owner: platform (the CI owner), security engineer. Milestone: M15. Size: S. Depends on: none.
 - Priority: Medium (BL-495 point 3 and the journey step files of BL-410 wait on it). Gate: a `.github/**` change, so two counted reviews, one from the security lens (CR-236 item 4). The job is not a required check.
 - Satisfies: CR-236 item 4; unblocks BL-495 point 3 and part of BL-410.
 - Problem and evidence: CR-236 item 4 (`docs/agents/cto/RULINGS.md` line 1701): "The journey record (BL-495 point 3): not a person and not the founder's hours. It comes from the CI job in `docs/ops/proposed/journey-artifact-ci.md`, which is a `.github/**` change, so it goes to the CI owner as a row through the usual two reviews, one of them from the security lens. Point 3 waits on that job." The proposal (status: proposal, 15 Oct 2026, never run in Actions) is one `journey` job outside `required`, on `workflow_dispatch` and the nightly schedule and never on pull requests, that runs `npm run e2e:web:journey -w @scribe/mobile`, rebuilds `INDEX.md` and the PDF, and uploads the record as a workflow artifact.
@@ -13041,7 +13050,7 @@ Filed on develop `e42d673de` (27 Nov 2026, 17:18 UTC) from the second split of 2
 - Source: CR-236 item 4; `docs/ops/proposed/journey-artifact-ci.md`. Not verified: the proposal's commands and timings are from 15 Oct 2026 and were not run here.
 
 #### BL-2287 Erase this phone only: the screen, with the session item removed and the three tests the reviews of PR #2222 asked for (BL-559 part 3)
-- Status: ready. Mode: agent. Owner: mobile engineer, privacy engineer (stream 5). Milestone: M12. Size: M. Depends on: none.
+- Status: in-review (PR #2289: the first half; PR #2331: the signed-in words, CDesO-67; the two notes of Review B on PR #2325 are BL-2346; status sync of 4 Dec 2026). Was: ready. Mode: agent. Owner: mobile engineer, privacy engineer (stream 10; reassigned from stream 5 on 4 Dec 2026). Milestone: M12. Size: M. Depends on: none.
 - Priority: High. Gate: before sign-in is switched on for anyone (D-121, as BL-559). The screen ships only after the exec team approves the `settings.erase.*` words PROPOSED in PR #2222's body and the CPO answers its open question (refuse, confirm, or export first when recordings or pictures are only on this phone); the session item, the tests and the comment do not wait on either and may land first. New words go through content (stream 4 owns `packages/content/src/strings.en.ts`).
 - Satisfies: F17-REQ-026, F17-U38, BL-559 part 3 (the screen); WP-F17-15 (signed-in half); refines BL-2262.
 - Problem and evidence: PR #2222 (merged as `a0293d0a7`) built the logic only: nothing in `apps/mobile/src` calls `eraseThisPhoneOnly` or `eraseThisPhone`, and the Settings row still shows only when `localDeletionAllowed()` (`apps/mobile/src/app/settings/index.tsx` line 190; `app/settings/erase.tsx` line 62). Both reviews at `d03c62b1a` passed with notes that bind the screen PR. (1) The wipe never removes the Supabase session item `scribe.auth` (`SESSION_STORAGE_KEY`, `apps/mobile/src/lib/supabase/client.ts` line 42): `SIGN_IN_LEFTOVERS` (`apps/mobile/src/lib/erase-everything.ts` line 131) does not hold it, and the provider dispatches `SIGNED_OUT` even when `signOut({ scope: 'local' })` throws (`apps/mobile/src/lib/auth/session-provider.tsx` lines 355 to 362), so a failed Keychain delete would leave a session that pulls the letters back onto the wiped phone at the next launch (Review A finding 4, a must-fix for the screen PR; Review B finding 4). (2) Recordings and pictures count in Recently deleted too (`apps/mobile/src/lib/db/repos/wipe.ts` lines 58 and 59), but every recording and picture fixture in `apps/mobile/test/erase-this-phone.test.ts` (from line 321) is on a live letter, so limiting either term to live letters survives (Review A N1, Review B mutants D and E). (3) A live letter whose book row is missing (`c.id IS NULL`, `wipe.ts` line 53) has no test (Review A N3). (4) Nothing holds that a refused `eraseThisPhone` keeps the picture held in memory (`erase-everything.ts` line 178; Review A N2, Review B mutant F). Review B finding 2 adds that `apps/mobile/src/lib/erase-this-phone.logic.ts` lines 11 and 12 promise that everything on the phone is also in the account, while the sign-out removes the days and moments files, which never sync.
@@ -13050,7 +13059,7 @@ Filed on develop `e42d673de` (27 Nov 2026, 17:18 UTC) from the second split of 2
 - Source: PR #2222 body (its Not verified line: the wipe does not itself remove `scribe.auth`, "open for the screen PR") and its Reviews A and B at `d03c62b1a`; the lines above were read on develop `52329e707`. Not verified: nothing was run; whether a local sign-out can leave `scribe.auth` behind on a real phone was not checked (both reviews list it as not verified).
 
 #### BL-2288 Account deletion: wipe the stored analytics ids on the phone when none of them is forgettable (FU-5a follow-up)
-- Status: ready. Mode: agent. Owner: privacy engineer, analytics engineer (stream 5). Milestone: M15. Size: S. Depends on: none.
+- Status: in-review (PR #2286; status sync of 4 Dec 2026). Was: ready. Mode: agent. Owner: privacy engineer, analytics engineer (stream 5). Milestone: M15. Size: S. Depends on: none.
 - Priority: Medium. Gate: none. Whether pending consent acts go too is a separate decision (PR #2219's body names it); this row drops the stored ids unless the analytics owner records otherwise in the PR.
 - Satisfies: PRD-REQ-018, ER-A04; refines BL-2259 and BL-2239.
 - Problem and evidence: on develop, `ConsentStore.allIds()` (`packages/analytics/src/consent.ts` lines 248 and 249) passes the stored ids through `cleanRetiredIds`, so a phone whose current and retired ids are all malformed gets `[]`. `forgetAnalytics` (`apps/mobile/src/lib/account-deletion/api.ts` lines 246 to 250) then removes `accountDeletion.forgetPending` and returns `'nothing'` without calling `analytics.forget()`, the only path to `forgetAllIds` (`consent.ts` line 383, through `forgetIds` at `packages/analytics/src/client.ts` line 320). The malformed strings, and the pending acts, disclosure and consent meta, stay on the phone, and with the flag gone nothing tries again. The gap already existed before PR #2219: at its first parent `90642bad9`, `allIds()` returned the stored list unchecked (`consent.ts` line 242), the function refuses a whole body with any non-UUID id (`supabase/functions/analytics-forget/handler.ts` line 117), so the same phone stayed `pending` for ever and `forgetAllIds` never ran either. The PR body's "a malformed-only list is still cleaned by the next `settleRetired`" holds only for retired entries and only on a later `revoke()` (`client.ts` line 232 is its only call), which a deletion that already withdrew consent may never reach (finding 1 of Reviews A and B of PR #2219).
@@ -13075,3 +13084,414 @@ Filed on develop `e42d673de` (27 Nov 2026, 17:18 UTC) from the second split of 2
 - Scope: when a field's helper becomes its limit line (`nearLimit` turns true while the person types), announce that line once, the way the field announces its error (`announce()` from `apps/mobile/src/lib/a11y.ts`), and not again on each keystroke while it stays; once it has gone and comes back, once more. The smaller note from the same ruling: a helper that ends with a full stop and an error join without a doubled stop.
 - Done when: a component test types a child name to within 10 characters of the limit and sees one announcement of the limit line, none on the next keystroke, and one more after it went away and came back, and the test fails on develop; a helper ending in "." with an error gives a hint with no doubled stop; `text-field-hint.test.ts` passes, or the PR says which line of it changed for the stop and why.
 - Source: CR-235; PR #2159 (merged as `429e7699b`) and its Review B. Not verified: nothing was run; not checked on a device, as CR-235 says.
+
+## Follow-ups and status sync of 4 Dec 2026 (BL-2304 to BL-2348; filed in stream 1's backlog sync, docs only)
+
+Filed on the head of PR #2228 (`93a039d36`, merge base develop `b08af4877`) from the stream reports of 27 Nov 2026 (late), the next-rows plan of 4 Dec 2026 (the FU rows), the CPO-103 follow-up (open PR #2169 holds the ruling) and the NS-46-R36 timeout. Ids: `node scripts/agents/next-id.mjs` printed BL-2304 at this head; open PR #2282 files BL-2296 to BL-2303, so this section starts at BL-2304 and BL-2291 to BL-2295 stay free. A row whose PR is open says `in-review`; open PRs were read at about 12:40 UTC. Rows that Karma has not set ready are `proposed`. Statuses of older rows changed in the same sync carry "status sync of 4 Dec 2026"; nothing merged on develop after `b08af4877`, so every status change here comes from PRs merged before that base or from open PRs. "Owner" names the roster owner, then the stream that holds the work.
+
+#### BL-2304 Content: the toast for an Undo the phone could not restore, `restoreFailedToast` (FU-4a)
+- Status: in-review (PR #2299). Mode: agent. Owner: content (stream 4). Milestone: M15. Size: XS. Depends on: none.
+- Priority: Medium (BL-2255 waits on it). Gate: the words are CDesO-60's, approved word for word; no other new words.
+- Satisfies: CDesO-60; unblocks BL-2255.
+- Problem and evidence: CDesO-60 (`docs/agents/exec/RULINGS.md` line 2821) rules that a refused Undo on a just-deleted letter shows the left-book toast only for a left book. Today every refusal shows `restoreRefusedToast`, "That letter wasn't restored. Its book is one you left." (`packages/content/src/strings.en.ts` line 959 on develop `b08af4877`), which is false for a book closed as deleted or a letter no longer on the phone. Stream 6 asked stream 4 for the key on 27 Nov; BL-2255 cannot wire the toasts without it.
+- Scope: `copy.settings.delete.restoreFailedToast`, "That letter wasn't restored.", next to `restoreRefusedToast`, with a content-map row and a rules test. No screen change: BL-2255 wires it.
+- Done when: the key exists with CDesO-60's words, the content map lists it, a rules test pins it, and `npm test -w packages/content` passes.
+- Source: stream 6's report of 27 Nov 2026; the next-rows plan of 4 Dec 2026 (FU-4a); PR #2299's body. Not verified: nothing was run.
+
+#### BL-2305 Content: PROPOSED words for Plus plans that did not load, so BL-430 can be built (FU-4b)
+- Status: in-review (PR #2300). Mode: agent. Owner: content (stream 4). Milestone: M-JR. Size: XS. Depends on: none.
+- Priority: Medium (BL-430 waits on it). Gate: the words are PROPOSED and need exec approval (D-172, D-168) before a screen shows them; nothing reads the key until BL-430.
+- Satisfies: BL-430 (the words half); D-082, D-083.
+- Problem and evidence: BL-430 is partly done: `billingCopy.restoreFailed` exists (`packages/content/src/features/billing.en.ts` line 156 on develop `b08af4877`), but there is no key for a failed product load with a retry, so stream 14 cannot build BL-430's own calm state.
+- Scope: a PROPOSED key for the failed product-load state (title, body, retry label), distinct from `gate.unavailable` and `plan.restoreFailed`; no price, trial or count; a content-map row and a rules test.
+- Done when: the key exists marked PROPOSED, the content rules pass on it, and the PR names who approves the words.
+- Source: the next-rows plan of 4 Dec 2026 (FU-4b); PR #2300's body. Not verified: nothing was run.
+
+#### BL-2306 Store listing word tests: the FU-7b and FU-7d leftovers each fail on a mutant (FU-7f)
+- Status: in-review (PR #2330: the FU-7d half; the FU-7b half waits on PR #1782, which holds its file; status sync of 4 Dec 2026). Was: ready. Mode: agent. Owner: content, qa engineer (stream 7). Milestone: M15. Size: S. Depends on: none.
+- Priority: Medium. Gate: tests only; no listing words change.
+- Satisfies: refines BL-2263 and BL-2265.
+- Problem and evidence: stream 7's report of 27 Nov lists what PR #2226 (FU-7b, merged as `83382027d`) and PR #2211 (FU-7d, merged as `ff5c1c47`) left. In `packages/content/test/store-listing-words.test.ts`: the `ON_THE_PHONE` comment claims more than the check does; "voice notes on this phone" is refused; "our cloud", a brand-name subject, past tense and a later sentence pass; no test pins the closers, "remote" or the optional word. In `packages/content/test/store-listing.test.ts`: a Latin language name against Han, an invisible character before a Chinese word, the `SAFE_BEFORE` comment and the yiwai and guowai case. The claims checks rest on a hand-made phrase list.
+- Scope: one test per item, each failing on its mutant; correct the two comments to say what the checks do; no change to `packages/content/src/store.en.ts` (open PR #2275 edits files nearby).
+- Done when: each item has a test that fails on its mutant and passes on the fixed check, and `npm test -w packages/content` passes.
+- Source: stream 7's report of 27 Nov 2026; the next-rows plan of 4 Dec 2026 (FU-7f). Not verified: the items were read from the report, not reread in the two test files.
+
+#### BL-2307 Sync: a book in Recently deleted is never sent again by an epoch reset, a restore or a refused-book retry (FU-10e)
+- Status: in-review (PR #2328; status sync of 4 Dec 2026). Was: ready. Mode: agent. Owner: sync owner, mobile engineer (stream 10). Milestone: M15. Size: S. Depends on: none.
+- Priority: High (a deleted book could reach the server again). Gate: none.
+- Satisfies: refines BL-2260 and BL-2261; DATA-REQ-014.
+- Problem and evidence: on develop `b08af4877`, the epoch reset queues `entry.reupload` for every synced letter of this author (`apps/mobile/src/lib/sync/merge.ts` lines 945 to 959) with no check of the book's state; `entry.restore` is queued at `apps/mobile/src/lib/sync/outbox.ts` line 418 with the same gap; and `retryRefusedBook` (`apps/mobile/src/lib/sync/ownership.ts` lines 164 to 181) re-sends a refused book and its letters without skipping a book in Recently deleted. Stream 10's report of 27 Nov names all three.
+- Scope: each of the three paths skips a book in Recently deleted, with a test per path that fails on the old code. The shared "book not deleted" helper is BL-2261 and follows this row (same files).
+- Done when: the three tests fail on develop and pass; `npm test -w apps/mobile` passes.
+- Source: stream 10's report of 27 Nov 2026; the next-rows plan of 4 Dec 2026 (FU-10e); the lines above read on develop `b08af4877`. Not verified: nothing was run.
+
+#### BL-2308 Export: tests for orphan recordings with no owner, an unreadable owner and an unreadable list, and the dead `byName.clear()` goes (FU-13f)
+- Status: in-review (PR #2294). Mode: agent. Owner: export owner (stream 13). Milestone: M-JR. Size: S. Depends on: none.
+- Priority: Medium. Gate: none.
+- Satisfies: LEGAL-REQ-034; refines BL-388 (orphan recordings).
+- Problem and evidence: the reviews of PRs #2243 and #2251 (both merged) found `orphanRecordings()` in `apps/mobile/src/lib/export/device.ts` tested only signed out, signed in as the owner and signed in as another account; the catch at line 176 calls `byName.clear()`, which can never matter.
+- Scope: tests for a phone no account owns yet (signed in), an owner setting that cannot be read, and an orphan list that cannot be read; remove the dead line.
+- Done when: each new test fails on its mutant and passes, and line 176's `byName.clear()` is gone.
+- Source: stream 13's report of 27 Nov 2026; the next-rows plan of 4 Dec 2026 (FU-13f); PR #2294's body. Not verified: the "last-segment guard" stream 13 also called dead code is not in this row's Done when; nothing was run.
+
+#### BL-2309 Export: a sign-out during an export cannot put the consent copy back, and an unreadable owner does not throw (FU-13g)
+- Status: in-review (PR #2298, stacked on PR #2294). Mode: agent. Owner: export owner, privacy engineer (stream 13). Milestone: M-JR. Size: S. Depends on: BL-2308.
+- Priority: High (a consent copy written back for an account that left the phone). Gate: none.
+- Satisfies: BL-528 (CPrivO-21); LEGAL-REQ-034.
+- Problem and evidence: on develop `b08af4877`, `withServerRecords` (`apps/mobile/src/lib/export/device.ts` line 263) reads the owner with no guard, so an unreadable owner setting rejects the whole server step; and stream 13's report of 27 Nov names a race in which a sign-out lands while the export's server read is in flight and the read then writes the consent copy back.
+- Scope: the copy store checks the session as well as the deletion note on every read and write; `withServerRecords` survives an unreadable owner; a test for each.
+- Done when: the race test and the unreadable-owner test fail on develop and pass.
+- Source: stream 13's report of 27 Nov 2026; the next-rows plan of 4 Dec 2026 (FU-13g); PR #2298's body. Not verified: nothing was run.
+
+#### BL-2310 Support: custody and family disputes are logged as `dispute_or_third_party`, with the pointer to help first (FU-15b)
+- Status: in-review (PR #2296). Mode: agent. Owner: platform (stream 15). Milestone: M15. Size: XS. Depends on: none.
+- Priority: Medium. Gate: the CLO and CCO roles read `docs/ops/runbooks/safety-removal.md` (stream 15's report); no new user-facing words.
+- Satisfies: FR-POL-05, IAM-R09.
+- Problem and evidence: `docs/ops/runbooks/safety-removal.md` line 32 on develop `b08af4877` says to log a dispute as kind `safety`, or `other` with no safety claim, and macro M14 (`docs/support/macros.md` line 23) says the same, while `docs/ops/runbooks/data-requests-by-email.md` lines 53 and 54 make a custody or family dispute a `dispute_or_third_party` row. PR #2148 merged without the change.
+- Scope: both files name `dispute_or_third_party` with or without a safety claim; when someone is in danger, the first message is the pointer to help, logged on that row; a test pins the kind in both files.
+- Done when: both files say so, the test passes, and the CLO and CCO read is recorded in the PR.
+- Source: stream 15's report of 27 Nov 2026; the next-rows plan of 4 Dec 2026 (FU-15b); PR #2296's body. Not verified: nothing was run.
+
+#### BL-2311 Underage account runbook names `ops_open_account_deletion` as the step, with its ticket and reason limits (FU-15c)
+- Status: blocked (BL-551). Mode: agent. Owner: platform (stream 15). Milestone: M15. Size: XS. Depends on: BL-551.
+- Priority: Medium. Gate: only if PR #2268 (BL-551) does not add the step itself; check its merged files first.
+- Satisfies: FR-BKO-09; refines BL-551.
+- Problem and evidence: `docs/ops/runbooks/underage-account.md` section 3 sends the reader to "open the account deletion (step 4)", and line 53 still describes `ops_open_account_deletion` as a fix to build. The function is built in open PR #2268 (BL-551).
+- Scope: once BL-551 merges, step 4 names the function, the ticket and reason it requires, and what it refuses; no new words for families.
+- Done when: the runbook names the function and its limits as merged, or the PR says PR #2268 already did and closes the row.
+- Source: the next-rows plan of 4 Dec 2026 (FU-15c). Not verified: PR #2268's runbook changes were not read.
+
+#### BL-2312 Reminders: the planner uses BL-873's typed-day lines (FU-16a)
+- Status: blocked (BL-873). Mode: agent. Owner: reminders owner (stream 16). Milestone: M15. Size: XS. Depends on: BL-873.
+- Priority: Low. Gate: the lock-screen allowlist in `apps/mobile/src/lib/reminders/payload.ts` lists the new lines in the same PR (PR #2061's body).
+- Satisfies: CDesO-53; refines BL-873.
+- Problem and evidence: PR #2061 (BL-873, open) adds `reminderCopy.neutral.typedDayLines`, four approved pairs (CDesO-53, `docs/agents/exec/RULINGS.md` line 2654), and leaves the live planner on the single pair: `typedDayCopy` reads `reminderCopy.neutral.typedDay` (`apps/mobile/src/lib/reminders/planner.ts` lines 364 and 365 on develop `b08af4877`). Stream 4's report says two mobile tests also need the new array shape.
+- Scope: `typedDayCopy` picks from `typedDayLines`; the allowlist and the two tests follow; whether the old pair goes now is Karma's call (Review A of PR #2061, finding 1), and the PR says which.
+- Done when: a planned typed-day note carries one of the four pairs, the allowlist test passes with them, and the two tests use the array.
+- Source: stream 4's report of 27 Nov 2026; the next-rows plan of 4 Dec 2026 (FU-16a); PR #2061's body. Not verified: the two mobile tests were not identified here.
+
+#### BL-2313 Core fuzz test: the R-01 floors scale with `SCRIBE_FUZZ_RUNS`, so the coverage run passes (FU-17d)
+- Status: in-review (PR #2305). Mode: agent. Owner: qa engineer (stream 17). Milestone: M15. Size: XS. Depends on: none.
+- Priority: Medium (the core coverage run is red). Gate: `packages/core` test only; no change to `verify.ts`.
+- Satisfies: refines BL-443.
+- Problem and evidence: `packages/core/test/verify.r01.fuzz.test.ts` line 701 holds every shape count above 50, a floor set for the default 10000 runs (line 67); `packages/core/vitest.coverage.config.ts` line 19 runs 2000, where `name_word_case` reaches 45 (stream 17's report).
+- Scope: each floor scales with the run count; the checks at 10000 runs do not change.
+- Done when: `npm run test:coverage -w packages/core` gets past the fuzz test, and the default run is unchanged.
+- Source: stream 17's report of 27 Nov 2026; the next-rows plan of 4 Dec 2026 (FU-17d); PR #2305's body. Not verified: nothing was run.
+
+#### BL-2314 Reminders: a failed dismiss keeps the names-off latch unset, so the next apply tries again (CPO-103)
+- Status: in-review (PR #2291). Mode: agent. Owner: reminders owner, privacy engineer (stream 11). Milestone: M15. Size: S. Depends on: none.
+- Priority: High (a child's name can stay in Notification Center). Gate: CPO-103 is in open PR #2169; the code does not wait on its merge, the row's done-when does not either. The device step is the founder's phone (G4).
+- Satisfies: CPO-103 gap 1; FR-NTC-11, NS-48-R11; refines BL-2267 and BL-1009.
+- Problem and evidence: on develop `b08af4877`, `dismissDelivered` swallows a failed dismiss (`.catch(() => {})`, `apps/mobile/src/lib/reminders/scheduler.ts` line 278) and `settleDelivered` then sets the latch anyway (lines 300 to 302), so a note whose dismiss failed keeps a child's name, or a typed day's words, until names go on and off again.
+- Scope: a failed dismiss leaves that rule's latch unset, so the next apply reads Notification Center again and retries; once every note found has gone, the latch is set and later re-plans read nothing, as today. A test per rule.
+- Done when: the tests fail on develop and pass; and on the G4 device (the founder's phone), with names on, a delivered month note that names the child is dismissed after names go off, recorded as a device row with the build number.
+- Source: CPO-103 (open PR #2169); the coordinator's note of 4 Dec 2026; PR #2291's body. Not verified: nothing was run; the device step has not been done.
+
+#### BL-2315 Reminders test: `[NS-46-R36]` asserts once, so it fits the 5 s limit on a loaded runner
+- Status: in-review (PR #2262). Mode: agent. Owner: reminders owner (stream 11). Milestone: M15. Size: XS. Depends on: none.
+- Priority: High (it timed out in the required check). Gate: test only; do not raise the timeout and do not drop a checked string.
+- Satisfies: NS-46-R36 (unchanged in substance).
+- Problem and evidence: `[NS-46-R36]` in `apps/mobile/test/reminders-lock-screen-public.test.ts` (line 137) made one `expect` per note and banned string; it timed out at vitest's 5000 ms under CI load (stream 13's report names runs on PRs #2243 and #2252, run 46059334847; PR #2262 names job 140710809665 at 5651 ms). Review B of PR #2228 saw the same at 2.6 s alone in a 25-file run.
+- Scope: collect every hit and assert once that the list is empty and the plan is not; the same notes and strings are checked.
+- Done when: the test passes in the required check on a loaded runner and still fails on a planted day name.
+- Source: stream 13's report of 27 Nov 2026; PR #2262's body. Not verified: nothing was run here.
+
+#### BL-2316 packages/api: coverage below its floors (branches and functions)
+- Status: proposed (stream 17's report of 27 Nov 2026; Karma sets ready). Mode: agent. Owner: qa engineer (stream 17). Milestone: M15. Size: S. Depends on: none.
+- Priority: Low (no workflow runs coverage yet, BL-2317). Gate: tests only; do not lower a floor.
+- Satisfies: refines BL-443.
+- Problem and evidence: `packages/api/vitest.coverage.config.ts` line 18 sets branches 90 and functions 93; stream 17 measured 87.38 and 92.98, the gaps in `subscription-status.ts`, `family.ts`, `envelope.ts`, `bytes.ts` and `sync.ts` (the first, second and fifth under `packages/api/src/server/`).
+- Scope: tests for the uncovered branches and functions of those files, each naming the contract it holds; no source change unless a test finds a bug, which then gets its own row.
+- Done when: `npm run test:coverage -w packages/api` passes its floors.
+- Source: stream 17's report of 27 Nov 2026. Not verified: the numbers were not rerun here.
+
+#### BL-2317 CI: apply the advisory coverage job from `docs/ops/proposed/coverage-ci.md`
+- Status: proposed (stream 17's report of 27 Nov 2026; Karma sets ready). Mode: human (applying a workflow file: the app cannot write `.github/workflows`, as BL-1881 says). Owner: platform (the CI owner). Milestone: M15. Size: S. Depends on: none.
+- Priority: Low. Gate: a `.github/**` change, so two counted reviews, one from the security lens. The job is advisory and not a required check (the proposal's own sequence).
+- Satisfies: refines BL-443.
+- Problem and evidence: `npm run test:coverage` exists at the root (`package.json` line 12, `scripts/coverage/run.mjs`) and in each workspace, but no file under `.github/workflows/` runs it (grep on develop `b08af4877`), so a floor can fall silently. The proposal (refreshed 21 Nov 2026) pins actions by sha and says the floors are 16 Oct numbers.
+- Scope: an agent may first refresh the proposal in a docs-only PR; the CI owner then adds the job as proposed, or says in the PR what changed and why.
+- Done when: a run of the job on develop has its run id in the PR body, and the job is not in the required set.
+- Source: stream 17's report of 27 Nov 2026; `docs/ops/proposed/coverage-ci.md`. Not verified: the proposal was not run.
+
+#### BL-2318 Merge queue: the hardening leftovers after PR #2248
+- Status: proposed (stream 17's report of 27 Nov 2026; Karma sets ready). Mode: agent. Owner: platform (stream 17). Milestone: M15. Size: S. Depends on: none.
+- Priority: Low. Gate: a `scripts/agents/**` change, so two counted reviews, one of them from the security lens (CR-73).
+- Satisfies: CR-70, CR-149; refines BL-2257.
+- Problem and evidence: after PR #2248 (merged as `a3e6e39fb`), stream 17 lists in `scripts/agents/merge-queue.mjs`: no `core.commitGraph=false` on its local git reads; `--json` output (line 11) not cleaned and with no length cap; a ready line spelled mid-line in a note; the names in the hidden-character check; the `GIT_TERMINAL_PROMPT` wording (line 26); `GIT_NO_LAZY_FETCH` needs git 2.45; `/nonexistent` (line 447) on Windows; the header does not mention shallow clones or alternates; no test with a non-default-ignorable format character.
+- Scope: each item fixed or answered in the PR, with a test where behaviour changes.
+- Done when: each behaviour change has a test that fails on the old code, and `node --test scripts/agents/merge-queue.test.mjs` passes.
+- Source: stream 17's report of 27 Nov 2026. Not verified: only lines 11, 26 and 447 were reread on develop `b08af4877`.
+
+#### BL-2319 Journey record test: the zip test says when it skips, and the file check has no race
+- Status: proposed (stream 17's report of 27 Nov 2026; Karma sets ready). Mode: agent. Owner: qa engineer (stream 17). Milestone: M12. Size: XS. Depends on: none.
+- Priority: Low. Gate: none.
+- Satisfies: refines BL-466.
+- Problem and evidence: `apps/mobile/test/journey-index.test.ts` lines 282 and 283 skip the packed-zip test when `zip` or `unzip` is missing, with no line saying so, so a runner without them passes it silently; stream 17 also names an `existsSync` then `statSync` race in the same area (PR #2204, merged as `885760ae2`).
+- Scope: the skip names its reason in the output (or the test fails where CI is expected to have zip); one stat call replaces the check-then-stat pair.
+- Done when: a run without zip prints why the test skipped, and the race is gone.
+- Source: stream 17's report of 27 Nov 2026. Not verified: the race's line was not found here.
+
+#### BL-2320 Content rules: the RV-3 glossary rows once the G3 words exist (from BL-1003)
+- Status: blocked (waits on the G3 words for days and reminders). Mode: agent. Owner: content (stream 4). Milestone: M15. Size: XS. Depends on: none.
+- Priority: Low. Gate: no words are written here; they come from G3.
+- Satisfies: RV-3 (`docs/product/prd/21-days-cultural-photos-home.md` line 149); NS-48-R28.
+- Problem and evidence: BL-1003 is done; its status says "the RV-3 rows still to be added wait on the G3 words". RV-3 names BRAND.md glossary and internal-terms rows for "days you chose", "library day", "days store", "catalogue key" and "slip".
+- Scope: add the rows once the words are approved, with a `[NS-48-R28, RV-3]` test per row as PR #2205 did.
+- Done when: each RV-3 row is in `packages/content/BRAND.md` and pinned by a test.
+- Source: stream 17's report of 27 Nov 2026; BL-1003's status. Not verified: nothing was run.
+
+#### BL-2321 BL-373's wording: `decideKeepLetter`, the Plus tag under D-083, the counter, the journeys and the held letter
+- Status: proposed (an exec ruling is needed before BL-373's lines change, as BL-373's Note says; Karma sets ready). Mode: agent. Owner: product (stream 14). Milestone: M-JR. Size: XS. Depends on: none.
+- Priority: Low (BL-373's Done-when is proven; this is the row's text). Gate: one exec ruling, recorded before the edit.
+- Satisfies: D-083; refines BL-373.
+- Problem and evidence: `docs/qa/BL-373-free-letters-check.md` (PR #2183, Gaps, lines 52 to 57) asks that BL-373 name `decideKeepLetter` where it says `decide()`; drop the "Plus" tag on Add a child or reopen D-083 (starting another book is free); point its Test line at J07d and J06e or add a third-letter step to J12; say what J03-08 is (no step carries that id); say the held letter saves on the person's Keep tap; and say the counter is the ledger and the Tonight line, or decide a visible counter the content rules allow.
+- Scope: the ruling answers the Plus tag and the counter; then one docs PR rewrites BL-373's Scope, Done when and Test lines to match, with the old text kept in a Note.
+- Done when: the ruling is recorded and BL-373's lines match it.
+- Source: stream 14's report of 27 Nov 2026; `docs/qa/BL-373-free-letters-check.md`. Not verified: nothing was run.
+
+#### BL-2322 Phone run: third letter, held letter and lapsed member on the store build
+- Status: proposed (stream 14's report of 27 Nov 2026; Karma sets ready). Mode: human (a phone). Owner: qa engineer. Milestone: M-JR. Size: S. Depends on: none.
+- Priority: Medium. Gate: a store-profile build.
+- Satisfies: BL-373 (device evidence); D-082, D-083.
+- Problem and evidence: `docs/qa/BL-373-free-letters-check.md` line 59: "nothing here ran on a device"; the web journeys J06e, J07d and J12 were read, not run (PR #2183's Not verified).
+- Scope: on a phone, keep two letters, then a third (the Plus sheet shows and the letter is held); start Plus and tap Keep on the held letter; then a lapsed member reads, plays and exports every letter and cannot add one.
+- Done when: the run is recorded as a device row with the build number and the result of each step.
+- Source: stream 14's report of 27 Nov 2026; `docs/qa/BL-373-free-letters-check.md`. Not verified: not run.
+
+#### BL-2323 Notification words: FR-NTC-10 for a child's name over 19 to 21 characters
+- Status: needs-decision (FR-NTC-10 caps a title at 40 characters, and a child's name may be up to 60; the CPO and CDesO roles pick truncation, another line or a lower name limit). Mode: agent. Owner: reminders owner, content (stream 14). Milestone: M15. Size: S. Depends on: none.
+- Priority: Medium. Gate: the ruling first; any new words are PROPOSED until approved.
+- Satisfies: FR-NTC-10; refines BL-1323.
+- Problem and evidence: BL-1323 is partly done; its status says "FR-NTC-10 for names over 19 to 21 characters needs a ruling". FR-NTC-10 (`docs/product/prd/BACKLOG-GAPS.md` line 1029) says a title is at most 40 characters and a body at most 110; stream 14 reports the month and birthday titles pass that only for names up to 19 to 21 characters, while `CHILD_NAME_MAX` is 60.
+- Scope: the ruling, then the change and a test with a 60-character name for each title that names the child.
+- Done when: the ruling is recorded and every title holds FR-NTC-10 with a 60-character name, or the ruling says why not.
+- Source: stream 14's report of 27 Nov 2026; BL-1323's status. Not verified: the character counts were not rerun here.
+
+#### BL-2324 Moments docs: CDesO-18's two reason lines in the spec and in P6
+- Status: proposed (stream 4's report of 27 Nov 2026; Karma sets ready). Mode: agent. Owner: product (stream 4). Milestone: M15. Size: XS. Depends on: none.
+- Priority: Low. Gate: docs only; the words are CDesO-18's, already shipped (BL-1557, PR #2084).
+- Satisfies: CDesO-18; refines BL-1557.
+- Problem and evidence: BL-1557 is done in `moments-tab.en.ts`, but `docs/product/prd/28-moments-tab.md` line 297 and `docs/product/moments-tab/P6-grouping-and-recommendation.md` lines 164 and 166 still say "From a month day for {child}" and "Pictures you hearted" (read on develop `b08af4877`); CDesO-18 (`docs/agents/exec/RULINGS.md` line 944) ruled "The day of the month {child} was born" and "Pictures you marked as favorites".
+- Scope: the three lines take CDesO-18's words, marked as an erratum with the ruling id; no other change.
+- Done when: a grep for the two old lines in `docs/product` finds only dated history.
+- Source: stream 4's report of 27 Nov 2026; BL-1557's status. Not verified: nothing was run.
+
+#### BL-2325 NS-16 errata: the remote pause key, a typed name over 30 characters, and the ADR 0029 key row
+- Status: proposed (stream 10's report of 27 Nov 2026; Karma sets ready). Mode: agent. Owner: product (stream 10). Milestone: M15. Size: XS. Depends on: none.
+- Priority: Low. Gate: docs only; errata rows are PROPOSED text beside the locked card.
+- Satisfies: NS-16; refines BL-980.
+- Problem and evidence: PR #2179 (merged as `b267fb3ff`) added the remote pause `killSwitches.signAsOther`, while the RR-5 row at `09-capture.md` line 703 says "no remote key" (stream 10's report). Stream 10 also reports that a typed name over 30 characters signs as the parent while paused, and that ADR 0029's key table has no `signAsOther` row.
+- Scope: an erratum row in `18-errata-after-lock.md` for the remote key and the 30-character case, and the `signAsOther` row in ADR 0029's key table.
+- Done when: both are in place and cite PR #2179.
+- Source: stream 10's report of 27 Nov 2026. Not verified: the cited lines were not reread here.
+
+#### BL-2326 Data classification rows for `signAs.draft`, `signAs.recent` and `entries.author_base`
+- Status: proposed (stream 10's report of 27 Nov 2026; Karma sets ready). Mode: pair. Owner: privacy engineer (the legal gate, the BL-1239 route). Milestone: M15. Size: XS. Depends on: none.
+- Priority: Medium. Gate: `docs/legal/**` stays behind a recorded exec-team read and the D-168 route.
+- Satisfies: PRIV-R20; refines BL-980 and BL-413.
+- Problem and evidence: the From name (BL-980) stores `signAs.draft` and `signAs.recent` settings on the phone, and BL-413 added `entries.author_base`; stream 10 reports that DATA_CLASSIFICATION has no row for any of them (proposed levels: L3 for the two settings, L4 for `author_base`).
+- Scope: the three rows, class and level confirmed by privacy.
+- Done when: the rows are in the data classification with the exec read recorded.
+- Source: stream 10's report of 27 Nov 2026. Not verified: the data classification file was not read here.
+
+#### BL-2327 Terms: the sign-a-letter-as-someone-else clause (FR-LEG-15) before the From control ships
+- Status: proposed (stream 10's report of 27 Nov 2026; Karma sets ready). Mode: pair. Owner: legal. Milestone: M15. Size: XS. Depends on: none.
+- Priority: Low while `EXPO_PUBLIC_SIGN_AS_OTHER` is off in every store profile. Gate: legal text, so the exec-team read (D-172) and the D-168 route; Karma merges.
+- Satisfies: FR-LEG-15; refines BL-1344.
+- Problem and evidence: `apps/mobile/test/sign-as-other-terms.test.ts` (lines 3 to 15) checks only the gate: no store profile turns the flag on while the Terms lack the clause, and says the clause "is not there today (Terms 4.1.0, section 5.5 covers recordings of other adults only)". `docs/legal/terms-of-service.md` is version 4.1.0.
+- Scope: the clause's three parts (agreement of the person signed as; they are not a user and the letter is the parent's; never record or sign as a child) in the next Terms version, and the test's patterns follow the words.
+- Done when: the Terms carry the clause and the test finds all three parts in one sentence each.
+- Source: stream 10's report of 27 Nov 2026; the test header. Not verified: nothing was run.
+
+#### BL-2328 From name: the reads on Review's first render cannot throw
+- Status: proposed (stream 10's report of 27 Nov 2026; Karma sets ready). Mode: agent. Owner: mobile engineer (stream 10). Milestone: M15. Size: S. Depends on: none.
+- Priority: Low while the flag is off. Gate: none.
+- Satisfies: NS-16; refines BL-980.
+- Problem and evidence: `useFromName` (`apps/mobile/src/lib/capture/sign-as-other.ts` line 143) reads `getEntry` (line 153) and the stored settings (lines 154 and 155, through `typedFor` and `recentFromNames`) inside `useState` initialisers with no guard, so a failed read throws during Review's render. Stream 10 also lists three iOS spoken-update gaps and live-region pin gaps from the reviews of PR #2216 (merged as `e930c8671`).
+- Scope: each read falls back to no name when it fails, with a test per read; the spoken-update and live-region items are checked and either pinned by a test or named in the PR as left.
+- Done when: a failing `getEntry` or `getSetting` leaves Review showing the parent's own signature, and each test fails on the old code.
+- Source: stream 10's report of 27 Nov 2026; lines read on develop `b08af4877`. Not verified: the spoken-update and live-region gaps were not read here.
+
+#### BL-2329 From name: one function reads which draft the stored name belongs to
+- Status: proposed (stream 10's report of 27 Nov 2026; Karma sets ready). Mode: agent. Owner: mobile engineer (stream 10). Milestone: M15. Size: XS. Depends on: none.
+- Priority: Low. Gate: none.
+- Satisfies: refines BL-775 (the erase scope) and BL-980.
+- Problem and evidence: `draftNameOwner` (`apps/mobile/src/lib/capture/sign-as-other.logic.ts` line 114) and `fromNameStays` (`apps/mobile/src/lib/db/repos/wipe.ts` lines 311 to 321) each parse the stored value to find its draft id, in two ways.
+- Scope: `fromNameStays` uses `draftNameOwner`; the existing erase tests stay green.
+- Done when: one parser remains and a test fails if the two disagree.
+- Source: stream 10's report of 27 Nov 2026. Not verified: nothing was run.
+
+#### BL-2330 Help and Book: Write to us with no Mail account, and a removed member told they left
+- Status: proposed (stream 6's report of 27 Nov 2026; Karma sets ready). Mode: agent. Owner: mobile engineer (stream 6). Milestone: M15. Size: S. Depends on: none.
+- Priority: Low. Gate: any new words go through content.
+- Satisfies: none given (review notes).
+- Problem and evidence: stream 6's report lists four review Shoulds. Two are not covered by an open PR: Write to us opens nothing on a phone with no Mail account, and a member removed from a book sees that they "left". The other two, a cancel-failed line that returns after a sign out and in, and a refresh that does not check the user id, are in open PRs #2258 and #2307 (CDesO-64).
+- Scope: read both paths and confirm each; for a confirmed one, a test and a fix (a fallback that shows the address, and the removed member's own line), or the PR says why it is left.
+- Done when: each confirmed path has a test that fails on the old code.
+- Source: stream 6's report of 27 Nov 2026. Not verified: neither path was read here.
+
+#### BL-2331 Export: the metadata exported files carry (picture colour profiles, recorder files) is checked and named
+- Status: proposed (stream 13's report of 27 Nov 2026; Karma sets ready). Mode: agent. Owner: export owner, privacy engineer (stream 13). Milestone: M-JR. Size: S. Depends on: none.
+- Priority: Medium. Gate: any change to the README's privacy note goes through content.
+- Satisfies: LEGAL-REQ-034; PRIV-R02.
+- Problem and evidence: `apps/mobile/src/lib/photos/strip.ts` (lines 6, 7 and 106) keeps a picture's ICC colour profile so colours stay true; stream 13 reports that a profile header may carry a date and a maker, and that the recorder's file metadata is not named in the export's privacy note.
+- Scope: read what the kept profile header and the recorder files can carry; strip what is not needed or name it in the README, with a test.
+- Done when: a test holds what each exported picture and recording may carry, and the README says it.
+- Source: stream 13's report of 27 Nov 2026. Not verified: no file was inspected.
+
+#### BL-2332 Export: print errors keep their cause, and a failed close does not leave the file open
+- Status: proposed (stream 13's report of 27 Nov 2026; Karma sets ready). Mode: agent. Owner: export owner (stream 13). Milestone: M-JR. Size: S. Depends on: none.
+- Priority: Low. Gate: none; no error text with a letter's words is logged.
+- Satisfies: DATA-REQ-056.
+- Problem and evidence: stream 13 reports that errors from expo-print drop their cause, and that when the sink's `close` flush throws, the file handle stays open.
+- Scope: the error keeps its cause (no content in it); `close` releases the handle in a finally; a test for each.
+- Done when: both tests fail on develop and pass.
+- Source: stream 13's report of 27 Nov 2026. Not verified: the code paths were not read here.
+
+#### BL-2333 Export after ZIP64: remove the "too big" path, and the low-space line names the size
+- Status: blocked (waits on PR #2252, ZIP64 under BL-388). Mode: agent. Owner: export owner, content (stream 13). Milestone: M-JR. Size: S. Depends on: none.
+- Priority: Low. Gate: the low-space words are PROPOSED until approved.
+- Satisfies: BL-388; DATA-REQ-056.
+- Problem and evidence: `ExportTooLargeError` (`apps/mobile/src/lib/export/pack.ts` lines 69 to 74) exists for the 4 GB limit; stream 13 reports that after PR #2252 the "too big" branch, its copy, its test and the `too_large` reason are unreachable, and that the low-space line does not say how much space is needed.
+- Scope: after PR #2252 merges, remove the unreachable branch, key and reason (or keep one with a reason in a comment); the low-space line names the size needed, with words from content.
+- Done when: no unreachable "too big" path is left, and the low-space line shows the size in a test.
+- Source: stream 13's report of 27 Nov 2026. Not verified: PR #2252's diff was not read.
+
+#### BL-2334 Export verifier: a size bound on each read, a CRC-32 check, and the missing format tests
+- Status: proposed (stream 13's report of 27 Nov 2026; Karma sets ready). Mode: agent. Owner: export owner, qa engineer (stream 13). Milestone: M-JR. Size: S. Depends on: none.
+- Priority: Medium (the verifier tells a family their export is whole). Gate: none.
+- Satisfies: LEGAL-REQ-034.
+- Problem and evidence: in `apps/mobile/src/lib/export/verify.ts` on develop `b08af4877`, `readEntry` (line 132) reads `compressedSize` bytes with no bound, and the central entry's `crc` (line 120) is parsed but never compared. Stream 13 reports no tests for the 0xFFFE and 0xFFFF field values or for `format:bad_directory` (line 114).
+- Scope: a bound on each read, a CRC-32 check per entry with its own problem code, and the three tests.
+- Done when: a corrupt entry fails on its CRC, an oversized entry is refused, and the three tests pass.
+- Source: stream 13's report of 27 Nov 2026; lines read on develop `b08af4877`. Not verified: nothing was run.
+
+#### BL-2335 Export: split per child and year (DELETION_AND_EXPORT_SPEC 4.2), built or dropped
+- Status: needs-decision (the CPO and legal roles decide whether the 4.2 split is built for 1.0 or the spec changes). Mode: pair. Owner: export owner, legal. Milestone: M-JR. Size: M. Depends on: none.
+- Priority: Medium. Gate: the spec is legal text; a change goes through the exec-team read and the D-168 route.
+- Satisfies: DATA-REQ (the 4.2 split); refines BL-388.
+- Problem and evidence: stream 13 reports that `docs/legal/DELETION_AND_EXPORT_SPEC.md` section 4.2 describes an export split per child and year, and no code builds it; BL-388 offered "ZIP64 or split by year", and ZIP64 is in PR #2252.
+- Scope: the decision first; then either the split with tests or a spec change.
+- Done when: the decision is recorded and the spec and the code agree.
+- Source: stream 13's report of 27 Nov 2026. Not verified: section 4.2 was not read here.
+
+#### BL-2336 Export: check the book may still be shown before the share sheet opens
+- Status: proposed (stream 13's report of 27 Nov 2026; Karma sets ready). Mode: agent. Owner: export owner, privacy engineer (stream 13). Milestone: M-JR. Size: S. Depends on: none.
+- Priority: Medium. Gate: none.
+- Satisfies: LEGAL-REQ-034; refines BL-2251.
+- Problem and evidence: stream 13 reports that nothing checks, between the end of the build and the share sheet, that the account and the book may still be shown on this phone (a sign-out or another account's sign-in can land during a long export).
+- Scope: the export reads the session and book state right before the share sheet and refuses quietly if either moved; a test for each.
+- Done when: a sign-out between build and share opens no share sheet, and the test fails on the old code.
+- Source: stream 13's report of 27 Nov 2026. Not verified: the code path was not read here.
+
+BL-2337 to BL-2348 are the second pass of this sync, filed at about 13:45 UTC from the reviews of PRs #2297, #2312, #2313, #2317 and #2325 and from the CTO rulings CR-262, CR-264 and CR-265 (open PR #2325). `node scripts/agents/next-id.mjs` printed BL-2337 once BL-2304 to BL-2336 were filed, and no open PR's patch uses BL-2337 to BL-2348. Open PRs were read again at about 13:40 UTC for the status lines changed in this pass; nothing had merged on develop after `b08af4877`.
+
+#### BL-2337 Undo scan: pin the `NOT_YET` keys exactly, and catch a type-only import with a variable label
+- Status: proposed (CR-262 names this row, in open PR #2325; Karma sets ready). Mode: agent. Owner: qa engineer, mobile engineer. Milestone: M15. Size: XS. Depends on: BL-954 (PR #2317).
+- Priority: Low. Gate: none.
+- Satisfies: NS-01-R38b; refines BL-954 and BL-1655.
+- Problem and evidence: Review A of PR #2317 (comment 7411903652, notes 4 and 5) added a new hand-made Undo file and its row to the `NOT_YET` table in `apps/mobile/test/undo-window-everywhere.test.ts`, and all five tests stayed green, so the shrink-only table can grow without notice. The scanner also passes a file that imports only a type from `undo-window` and hands an Undo to a toast with a variable label, which is how `letter-photo.tsx` is written.
+- Scope: pin the table's keys exactly (`expect(Object.keys(NOT_YET).sort()).toEqual([...])`), so growth is a second, visible change; make the scanner refuse a type-only import that stands in for the helper. A failing case for each.
+- Done when: adding a key to `NOT_YET` fails a test, a type-only import with a variable label fails the scan, and both tests fail on the PR #2317 head.
+- Source: Review A of PR #2317 (notes 4 and 5); CR-262. Not verified: nothing was run.
+
+#### BL-2338 Undo window, timed path: start on materialise, pause in the background, fall back at 8 s
+- Status: proposed (CR-262 names this row, in open PR #2325; Karma sets ready). Mode: agent. Owner: mobile engineer, design systems. Milestone: M15. Size: S. Depends on: BL-954 (PR #2317).
+- Priority: Medium (before any toast gets stated seconds). Gate: none; no new words.
+- Satisfies: NS-01-R38a, NS-33-R15; A MOTION MA-44 and CG-3 (`docs/design/e2e/A-capture/MOTION.md`).
+- Problem and evidence: Review A of PR #2317 (note 8) found that the timed path in `apps/mobile/src/lib/undo-window.ts` does not start the seconds after the toast has finished materialising, does not pause them while the app is in the background (CG-3), and does not fall back to 8 s when `announcementFinished` never arrives (MA-44). The photo Undo had the same gaps before that PR; no other caller has seconds yet.
+- Scope: the three rules in the window, each with a test on the hand-driven clock used by `apps/mobile/test/undo-window-offer.test.ts`.
+- Done when: each of the three rules has a test that fails on the PR #2317 head and passes.
+- Source: Review A of PR #2317 (note 8); CR-262. Not verified: nothing was run.
+
+#### BL-2339 Quiet-day line: an Undo the store refused stays on screen and does nothing
+- Status: proposed (CR-262 names this row, in open PR #2325; Karma sets ready). Mode: agent. Owner: mobile engineer. Milestone: M15. Size: XS. Depends on: BL-954 (PR #2317).
+- Priority: Low (no visible change from develop today). Gate: any new words go through content.
+- Satisfies: NS-01-R38b, NS-07-C5-6.
+- Problem and evidence: in `apps/mobile/src/app/(tabs)/index.tsx` (`undoNotMuch`, line 274 on develop `b08af4877`), when the store refuses the quiet-day delete (a left book, `store.ts` line 1121), the line stays. After PR #2317 its window is closed after the first tap, so the Undo stays on screen but does nothing: a live-looking control with no effect, which R38b is meant to stop (Review A note 7, Review B note 5 of PR #2317).
+- Scope: when the restore is refused, the Undo leaves with its window (or the line says why), with a test.
+- Done when: a refused quiet-day Undo leaves no Undo on screen, and the test fails on the PR #2317 head.
+- Source: the reviews of PR #2317; CR-262. Not verified: nothing was run.
+
+#### BL-2340 C MOTION section 3: the 0.3 s test vector closes at 10.3 s, not 10.0 s
+- Status: proposed (CR-262 names this row, in open PR #2325; Karma sets ready). Mode: agent. Owner: design systems. Milestone: M15. Size: XS. Depends on: none.
+- Priority: Low. Gate: a design doc edit; the design-systems owner reads it.
+- Satisfies: NS-33-R15; BL-954.
+- Problem and evidence: `docs/design/e2e/C-keeping-and-trust/MOTION.md` line 74 gives the BL-954 vector "VoiceOver read done at 0.3 s, closes at 10.0 s". Its own rule, the later of the stated seconds and the read plus the seconds, gives 10.3 s, and PR #2317's test follows that. Both reviews of PR #2317 agree.
+- Scope: the vector reads "closes at 10.3 s".
+- Done when: the line says 10.3 s and agrees with the test in PR #2317.
+- Source: the body and Review A (note 9) of PR #2317; CR-262. Not verified: nothing was run.
+
+#### BL-2341 Docs: remove the stale `book/undo-toast.tsx` references in F09, F17 and TDD 09
+- Status: proposed (CR-262 names this row, in open PR #2325; Karma sets ready). Mode: agent. Owner: design systems, product. Milestone: M15. Size: XS. Depends on: BL-954 (PR #2317 removes the file).
+- Priority: Low. Gate: none; no words a parent sees.
+- Satisfies: BL-954.
+- Problem and evidence: PR #2317 removes `apps/mobile/src/components/book/undo-toast.tsx`, which nothing imported. Review B of PR #2317 (note 6) found the docs still name it or its UndoToast path: `docs/prd/v2/features/F09-book.md` line 115, `docs/prd/v2/features/F17-settings-privacy.md` line 177 and `docs/tdd/09-accessibility-design-system.md` line 257.
+- Scope: point each reference at `apps/mobile/src/lib/undo-window.ts` and the shared toast, once PR #2317 merges.
+- Done when: no doc names `book/undo-toast.tsx` or a separate UndoToast path.
+- Source: Review B of PR #2317 (note 6); CR-262. Not verified: the three lines were found by a search on develop `b08af4877`; the edit is not drafted.
+
+#### BL-2342 Letter page: the "Letter deleted." Undo goes through the undo window, though its toast outlives the page
+- Status: proposed (CR-262 names this row, in open PR #2325; Karma sets ready). Mode: agent. Owner: mobile engineer. Milestone: M15. Size: S. Depends on: BL-954 (PR #2317).
+- Priority: Medium (the last part of BL-954). Gate: none; existing words only.
+- Satisfies: NS-01-R38b, NS-33-R15; MA-44 ("an Undo is never carried to another screen"); BL-954's Done when; BL-1655 for this file.
+- Problem and evidence: `apps/mobile/src/app/letter/[id].tsx` lines 459 to 469 on develop `b08af4877` hand the "Letter deleted." Undo to the toast by hand, with no window, and the page then goes back, so the toast sits over the next screen. PR #2317 leaves this file in its `NOT_YET` table. Review A of PR #2317 (note 6) found that PR #2267 does not touch these lines; the real problem is that the toast outlives the letter page, so the screen it lands on has to own `leave()`.
+- Scope: the screen the letter page returns to owns the window and closes it when the parent moves on; the file leaves `NOT_YET`; a test.
+- Done when: the letter page's Undo goes through `offerUndo`, `NOT_YET` no longer lists the file, and a test shows the Undo closes when the parent leaves the screen it landed on. Then BL-954 and BL-1655 can close for this file.
+- Source: Review A of PR #2317; CR-262. Not verified: nothing was run.
+
+#### BL-2343 Export: the "Your export is ready." heading keeps its last two words together
+- Status: ready (Karma, 4 Dec 2026, assigned to stream 2 with the review of PR #2312). Mode: agent. Owner: design systems (stream 2). Milestone: M-JR. Size: XS. Depends on: none.
+- Priority: Low. Gate: none; the words do not change.
+- Satisfies: BL-418 ("left-align and balance their headings"); DESIGN_LANGUAGE bottom-action rule.
+- Problem and evidence: the review of PR #2312 found that Export has an in-content heading of its own, "Your export is ready." (`apps/mobile/src/app/settings/export.tsx` lines 270 to 272 on develop `b08af4877`). It is start-aligned but not joined, it is a Text with no font-size cap, and it sits in a row without `flex-1`. PR #2312's screen table counts Export's heading as the system nav title, so it leaves this one out.
+- Scope: the same `joinLastTwoWords` join PR #2312 uses, and room for the heading to wrap in its row; or a recorded ruling that a status line in the ready state is not a screen heading.
+- Done when: a test pins the join on this heading (or the ruling is cited in the row), and the heading wraps at the largest text size without clipping.
+- Source: the review of PR #2312; Karma's notes of 4 Dec 2026. Not verified: nothing was run; not seen on a phone.
+
+#### BL-2344 Email sign-up: hold a refused Send and show the refusal at the code step (CR-265)
+- Status: blocked (waits on PR #2278, which holds the send handler in `session-provider.tsx`; CR-265, in open PR #2325). Mode: agent. Owner: mobile engineer, security architect (stream 7). Milestone: M15. Size: S. Depends on: BL-1040 (PR #2278), BL-1945 (PR #2297).
+- Priority: Medium. Gate: no new words; the refused-region screen's words are approved.
+- Satisfies: BL-1945 (the email path), NS-41-R2, E62; the geo-block alignment doc section 8, test 1, second half.
+- Problem and evidence: PR #2297 maps the sign-up hook's refusal (403, `signup_unavailable_region`) for Apple and Google and on the email code and link screens. Send asks Auth to create the user (`apps/mobile/src/lib/auth/email.ts` line 37, `shouldCreateUser: true`), so the hook most likely answers at Send, which stays the ordinary unknown error. Review A of PR #2297 (comment 7412690671) found the Done when not met for email. CR-265 rules that Send stays unmapped until PR #2278 merges, and that this row maps it then.
+- Scope: the send handler holds a `send` refusal in memory for that attempt, shows the same wait screen as a success (Send must look the same for a new and a known address), and returns `region_refused` at the code step. It calls `isSignupRegionRefusal(e)` directly, or moves the mapper and the three Send assertions together. Pin the link screen's `setError` (Review A survivor A6) in the same change.
+- Done when: a refused new address sees the ordinary wait at Send and the refused-region screen at the code step, with tests that fail on the PR #2297 head; BL-1945 can then close for email.
+- Source: CR-265; Review A of PR #2297. Not verified: the moment the hook answers is marked UNVERIFIED in the alignment doc.
+
+#### BL-2345 Sign-in: a behavioural test for the provider refusal handler in `session-provider.tsx`
+- Status: proposed (from Review A of PR #2297; Karma sets ready). Mode: agent. Owner: qa engineer, mobile engineer (stream 7). Milestone: M15. Size: XS. Depends on: BL-1945 (PR #2297).
+- Priority: Medium (the live Apple and Google path). Gate: none.
+- Satisfies: BL-1945.
+- Problem and evidence: Review A of PR #2297 (comment 7412690671, survivor A9) changed the provider handler (`session-provider.tsx` line 438 at the PR head) to map the refusal and then turn `region_refused` into `unknown`, and the whole test set still passed; the context pin is text only. The same gap was reported in round 2 (S5).
+- Scope: a test that drives `providerSignIn` with a stub that throws `new AuthApiError(SIGNUP_REGION_REFUSED, 403, 'unknown')` and checks the kind it returns and the kind it dispatches.
+- Done when: the A9 mutant fails the new test.
+- Source: Review A of PR #2297. Not verified: nothing was run.
+
+#### BL-2346 Erase this phone only: the erase-anyway input reaches `eraseThisPhoneAllowed`, and the "only here" line fits a book the server lacks
+- Status: proposed (from Review B of PR #2325, notes 1 and 2; Karma sets ready). Mode: agent. Owner: mobile engineer, privacy engineer (stream 10). Milestone: M12. Size: S. Depends on: BL-2287.
+- Priority: High (the first item would show an untrue line on every erase-anyway with a recording). Gate: any change to the words goes through CDesO and content.
+- Satisfies: BL-2287; CPO-106, CDesO-67 (open PR #2325); DATA-REQ-056.
+- Problem and evidence: Review B of PR #2325 (comment 7412331351). Note 1: CPO-106 says `not_drained` is unchanged, but `eraseThisPhoneAllowed` (`apps/mobile/src/lib/store.ts` line 1591 on develop `b08af4877`) requires `onlyOnThisPhone(..., false) === 0`, which counts every recording and picture. Unless the erase-anyway input also reaches that gate, every erase-anyway with a recording ends `not_drained` and shows `notDrained` ("Your newest letters are still on this phone"), which would be untrue. Note 2: the `onlyHere` line (PR #2331) names recordings and letters, but `onlyOnThisPhone` also counts a book the server does not have, which may hold no letter.
+- Scope: `eraseThisPhoneAllowed` takes the erase-anyway input, with a test that an erase-anyway with a recording erases and does not show `notDrained`; for a book the server lacks with no letters, either the line covers it (words from CDesO and content) or the count leaves it out, with a test.
+- Done when: both tests fail on the code before the change and pass, and the line shown matches what is erased in each case.
+- Source: Review B of PR #2325. Not verified: nothing was run.
+
+#### BL-2347 Reminders: `typedDayCopy` reads the four typed-day pairs, `typedDayLines` (CR-264)
+- Status: ready (CR-264, Karma, 4 Dec 2026, in open PR #2325; stream 11; the draft PR #2321, stacked on PR #2061, builds it). Mode: agent. Owner: reminders owner (stream 11). Milestone: M15. Size: S. Depends on: BL-873 (PR #2061).
+- Priority: Medium. Gate: the words are CDesO-53's; no new words.
+- Satisfies: BL-873; CDesO-53 (its sequencing as CR-264 amends it).
+- Problem and evidence: PR #2061 adds `reminderCopy.neutral.typedDayLines` and leaves the single pair `reminderCopy.neutral.typedDay` in place; `typedDayCopy` in `apps/mobile/src/lib/reminders/planner.ts` (line 364 on develop `b08af4877`) still reads the single pair. CR-264 lets the new key land unread and asks for one follow-up mobile change.
+- Scope: `typedDayCopy` picks from `typedDayLines`; the new pairs go into `publicTitles` and `publicBodies` in `apps/mobile/src/lib/reminders/payload.ts`; the old `typedDay` pair is removed; the content map is regenerated.
+- Done when: a typed-day note uses one of the four pairs, the lock-screen allowlist holds them, nothing reads the old pair, and the tests fail on the code before the change.
+- Source: CR-264; Karma's notes of 4 Dec 2026 (stream 11 builds it with FU-16a). Not verified: the draft PR #2321 was not read.
+
+#### BL-2348 Rulings: record the 4 Dec 2026 CPO and CDesO read on BL-2159 as its own entry
+- Status: needs-decision (the read in stream 12's report goes the other way from item 4a of the 27 Nov rulings batch; it needs its own entry in `docs/agents/exec/RULINGS.md` before PR #2310 can be reviewed against it). Mode: agent. Owner: product, design systems (Karma records it with the CPO and CDesO roles). Milestone: M15. Size: XS. Depends on: none.
+- Priority: Medium (BL-2159's three J21 markers wait on it). Gate: an exec ruling; recorded under D-168.
+- Satisfies: BL-2159.
+- Problem and evidence: item 4a of the 27 Nov rulings batch ruled that a joiner who closes the joined sheet before the book arrives sees the welcome's join wait, as BL-2159 and the J21 flows said. PR #2310 cites a CPO and CDesO read of 4 Dec 2026, in stream 12's report, that goes the other way: the joiner sees S17's "Opening your book." and the J21, J21i and J21j flows now assert that. Open PR #2325 did not record item 4a because of this, so neither read is on record.
+- Scope: one ruling entry that settles which screen the joiner sees, cites both reads, and says what BL-2159's Problem line and the J21 flows say after it.
+- Done when: the entry is in `docs/agents/exec/RULINGS.md`, and BL-2159 and PR #2310 cite it.
+- Source: Karma's notes of 4 Dec 2026; PR #2310's body. Not verified: stream 12's report was not read here.
