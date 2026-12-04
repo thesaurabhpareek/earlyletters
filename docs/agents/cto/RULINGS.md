@@ -1818,3 +1818,59 @@ Way back: revert the commit.
 - Door: two-way.
 - Way back: set any row back to proposed in the backlog PR.
 - Revisit when: a row turns out to need a decision it does not have yet. Karma
+
+### CR-267 BL-1923: PR #2335's half-done join test runs on the embedded PGlite harness, not the two-connection local stack (4 Dec 2026, Karma via the backlog thread session)
+- Verdict: RULED. Founder-only: no. Signed: Karma.
+- Question: PR #2335 ("a half-done invite join undoes in full, with mutants", BL-1923) tests on PGlite. Should it wait for BL-1922's two-connection local stack (#2313) instead?
+- Tier and type: T1; clear.
+- Options considered: PGlite now (chosen); move the test to the local stack once #2313 merges; run it on both.
+- Ruling: PGlite is the right harness for this test, as I ruled in PR #2335 comment 7414301920 at `c384949b`. The two-connection race stays with BL-1922 and #2313.
+- Why: the case is one transaction undoing its own writes when the join fails partway. That needs no second connection, and PGlite runs it in CI on every push with no Docker pull.
+- Door: two-way. Way back: move the test to the local stack.
+- Revisit when: the join spans more than one transaction; then this test moves to the local stack, and the row says so. Karma
+
+### CR-268 NS-16-R6: under the signAsOther pause, an over-30 typed From name is refused at Keep and never signs as the parent (4 Dec 2026, Karma via the backlog thread session)
+- Verdict: RULED. Founder-only: no. Signed: Karma.
+- Question: PR #2358 (BL-2325) found that under the signAsOther pause a draft whose typed From name is over 30 characters signs as the parent. Do I refuse it at Keep (a), or warn on Review and let it through (b)?
+- Tier and type: T1; clear.
+- Options considered: (a) refuse at Keep with NS-16-R6's existing calm line (chosen); (b) a warning line on Review; (c) leave it and document it.
+- Ruling: option (a), as I ruled in PR #2358 comment 7415303988 at `f4c7d863`. The draft waits until the name is fixed or the pause lifts. The fix is BL-2350 (PR #2361): `sign-as-other.logic.ts` lines 70 to 74 and the comment at 64 to 66, with a test that fails on the old behaviour in place of `sign-as-other-pause.test.ts:163`. #2361 merges before #2358.
+- Why: signing as the parent changes who the letter says spoke, and the name can't be changed after Keep (NS-16-R17). That adds meaning the person didn't give, which the constitution rules out. Option (a) keeps R6 true in every state and needs no new words; (b) needs new words and still lets the wrong name through.
+- Door: two-way. The feature is in no build (`EXPO_PUBLIC_SIGN_AS_OTHER` is in no `apps/mobile/eas.json` profile).
+- Way back: revert #2361.
+- Revisit when: the pause is lifted or the 30-character limit changes. Karma
+
+### CR-269 NS-50-R11's "no screen shows a count" is scoped to Home; the Settings counts stay (4 Dec 2026, Karma via the backlog thread session)
+- Verdict: RULED. Founder-only: no. Signed: Karma.
+- Question: NS-50-R11 says no screen shows a count of slips waiting. Settings shows `orphansMany`, `orphansOne`, `unplayableMany` and `storageUsed`. Does R11 remove them?
+- Tier and type: T1; clear.
+- Options considered: scope R11 to Home and keep the Settings counts (chosen); remove the Settings counts; leave the conflict open.
+- Ruling: R11 is Home-scoped: no Home slip or screen shows a count of slips waiting. The Settings counts stay, because they report storage and repair state the parent asked to see (FR-DAT-37), not a pile of work waiting. Erratum E102 (PR #2384) carries the wording; card 21 stays locked.
+- Why: removing the Settings counts would hide repair information a parent needs to act on, and R11's intent is to avoid a nagging count on the screens a parent sees every day.
+- Door: two-way. Way back: revert E102.
+- Revisit when: a design review moves any of those counts onto Home. Karma
+
+### CR-270 BL-932: photo derivatives land in two slices, and stream 2 may re-pin modules/REVIEWED.sha256 the way #2095 did (4 Dec 2026, Karma via the backlog thread session)
+- Verdict: RULED. Founder-only: no. Signed: Karma.
+- Question: BL-932 (512 and 1280 px photo copies) can't be built inside `apps/mobile/src`: there is no resizer package, the native `scribe-photo` module's `reencodeUpright` has a fixed 4,032 px cap and reads only from `Caches/ImagePicker`, and any edit under `modules/` fails NSC-01 until `modules/REVIEWED.sha256` is re-pinned. Two slices or one, and may the stream edit the native module?
+- Tier and type: T2 (native code that handles family photos); complicated.
+- Options considered: two slices (chosen); one PR; defer BL-932 past 1.0.
+- Ruling: slice 1 is JS groundwork with no producer: the file names, pure sizing, the launch sweep, the eraser and erase-everything taught the `-512` names (so NS-37-R5's sweep never deletes them), a resizer port in `commitPhoto`, and the copies excluded from backup. Slice 2, stacked on it, is a Swift resize with a long-side argument at quality 0.85, the adapter, and the Photos lens reading the 512 copy with no thumbnail when it is missing (NS-37-R3). The `REVIEWED.sha256` re-pin goes in its own commit with the recorded security read in the PR body, as #2095 did, and one of the two counted reviews comes from the security-architect lens.
+- Why: slice 1 changes nothing on a device, so it can merge on its own; doing the sweep first means no producer can ever write a file the sweep would delete. Photos are off in the store build, so neither slice blocks the release.
+- Door: two-way. Way back: revert either slice; slice 1 has no producer.
+- Revisit when: photos turn on in a store build. Karma
+
+### CR-271 Rows set ready by assignment, three accepted calls and two size exceptions from 4 Dec (4 Dec 2026, Karma via the backlog thread session)
+- Verdict: RULED (D-168). Founder-only: no. Signed: Karma.
+- Question: during the 4 Dec push I assigned rows to streams and settled small calls in PR comments and stream notes. Which of those need a record here?
+- Tier and type: T1; clear.
+- Ruling:
+  - Set ready by assignment, as CR-266 did: BL-2324, BL-2325, BL-2350, BL-2318, BL-2227, BL-2149, BL-1242, BL-1253, BL-1260, BL-1261, BL-1322, BL-1319, BL-932, BL-1348, BL-2329, BL-2339, BL-2342, BL-404 and the allowlisted-hosts test half of BL-414. The speech-model mirror half of BL-414 stays where it is; it needs a host decision.
+  - BL-2338 (PR #2353): the announcement wait is 250 ms, and an `announcementFinished` that arrives after the wait is ignored.
+  - BL-2318 (PR #2360): the 300-character cap stands.
+  - BL-404 (PR #2375): the accessibility statement lands as PROPOSED words under `docs/content/proposed/`. The Settings row ships with the `/legal/accessibility` page (F20), after the CLO's read.
+  - Size exceptions: PR #2359 (BL-1348) at `79a5dced`, comment 7417740917; PR #2370 (BL-2149 with BL-1242) at `0e3ecd3b`, comment 7417879644. Its remainder is BL-2354.
+- Why: the founder's words on 4 Dec 2026 at 11:19 UTC: "Track every single pending work diligently and focus on getting everything in product scope done and merged." The BACKLOG status lines change in the backlog sync PR, not here.
+- Follow-up: BL-2323 (PR #2363) falls back to the existing names-off birthday title when the title would pass 40 characters. That is copy, so the CPO and the Chief Design Officer confirm it before #2363 merges; I have not ruled on the words.
+- Door: two-way. Way back: set any row back to proposed in the backlog PR.
+- Revisit when: a row turns out to need a decision it does not have. Karma
