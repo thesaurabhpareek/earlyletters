@@ -150,7 +150,18 @@ export function useFromName(input: { draftId: string | null; keptEntryId: string
   const draft = draftId !== null && keptEntryId === null && signAsOtherEnabled();
   const offered = draft && !pausedNow;
   const paused = draft && !offered;
-  const [kept] = useState<string | null>(() => (keptEntryId ? (getEntry(keptEntryId)?.authorSignsAs ?? null) : null));
+  // Read during Review's render, so it never throws (BL-2328): a letter that cannot be read here has no stored name, and
+  // Review shows the parent's for that render. Review passes `keptEntryId` only after its own read of the same letter
+  // worked (review.tsx `later`), so this is a read failing straight after one that did not. Nothing is written from it
+  // (NS-16-R17: a kept letter's signature is never changed).
+  const [kept] = useState<string | null>(() => {
+    if (!keptEntryId) return null;
+    try {
+      return getEntry(keptEntryId)?.authorSignsAs ?? null;
+    } catch {
+      return null;
+    }
+  });
   const [typed, setTypedState] = useState<string>(() => (draft && draftId ? typedFor(draftId) : ''));
   const [recent, setRecent] = useState<string[]>(() => (draft ? recentFromNames() : []));
   const [refusals, setRefusals] = useState(0);
