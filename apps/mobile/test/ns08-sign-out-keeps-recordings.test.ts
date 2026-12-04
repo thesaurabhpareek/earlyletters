@@ -240,6 +240,7 @@ describe('[NS-08-R6] sign out never removes a recording', () => {
       'lib/moments/store-file.ts', // sign-out clears the moments file (CDO-23): only its own folder, `moments/` in Application Support
       'lib/packs/app-support.ts', // names the packs folder in Application Support; deletes nothing
       'lib/remote/expo-adapter.ts', // the remote-config cache: remove(name) deletes only that cache file
+      'lib/rescue/store-file.ts', // BL-2377: the rescue folder, `rescue/` in Application Support; sign-out keeps its files
     ]);
     // The backup file's delete names only backup-<uuid>.db and its sidecars (isBackupFileName), never a recording or scribe.db.
     const backupFiles = src('lib/backup/files.ts');
@@ -252,6 +253,10 @@ describe('[NS-08-R6] sign out never removes a recording', () => {
     expect(src('lib/days/store-file.ts')).toMatch(/^(?![\s\S]*(Paths\.cache|recording))[\s\S]*DAYS_FOLDER = 'days'/); // its own folder only
     expect(src('lib/moments/store-file.ts').match(/\.delete\(\)/g)).toHaveLength(1); // one delete, inside the moments folder's `remove`
     expect(src('lib/moments/store-file.ts')).toMatch(/^(?![\s\S]*(Paths\.cache|recording))[\s\S]*MOMENTS_FOLDER = 'moments'/);
+    // BL-2377: two deletes, a file in the rescue folder and the folder itself (Erase everything), never outside it.
+    expect(src('lib/rescue/store-file.ts').match(/\.delete\(\)/g)).toHaveLength(2);
+    expect(src('lib/rescue/store-file.ts')).not.toMatch(/Paths\.cache|recording/);
+    expect(src('lib/rescue/rescue.logic.ts')).toMatch(/RESCUE_FOLDER = 'rescue'/);
   });
 });
 

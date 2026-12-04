@@ -74,9 +74,13 @@ export type NewDraft = Pick<Draft, 'childId' | 'captureMode' | 'promptKey' | 'au
   createdAt?: string;
 };
 
-export function insert(ctx: RepoContext, id: string, input: NewDraft): void {
+/**
+ * `ifAbsent` (BL-2377): INSERT OR IGNORE, for a draft whose id was made before its first save (Write), so a second
+ * insert with that id never replaces the row that is there.
+ */
+export function insert(ctx: RepoContext, id: string, input: NewDraft, ifAbsent = false): void {
   ctx.db.run(
-    `INSERT INTO drafts (id, child_id, capture_mode, prompt_key, created_at, audio_uri, audio_duration_ms, typed_text,
+    `INSERT${ifAbsent ? ' OR IGNORE' : ''} INTO drafts (id, child_id, capture_mode, prompt_key, created_at, audio_uri, audio_duration_ms, typed_text,
        state, audio_sha256, audio_bytes, recovered_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     id, input.childId, input.captureMode, input.promptKey, input.createdAt ?? ctx.now(),

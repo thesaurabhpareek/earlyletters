@@ -230,10 +230,11 @@ describe('[BL-1532] a pending claim becomes a claim only when the person chooses
     // Claim only after adopt resolves true: confirm sits in the .then of adoptDeviceOnlyLocal, guarded by its result.
     expect(handlerText).toMatch(/adoptDeviceOnlyLocal\([^)]*\)\s*\.then\(\s*\(?(\w+)\)?\s*=>\s*\1\s*&&\s*confirmAccountClaim\(/);
     expect(providerCode.replace(handlerText, '')).not.toMatch(/confirmAccountClaim\b(?!,)/);
-    // adoptDeviceOnlyLocal is used only by that handler (import + one call); adoptLocal only by local-claim.ts, on the two device-only stores.
+    // adoptDeviceOnlyLocal is used only by that handler (import + one call); adoptLocal only by local-claim.ts, on the device-only stores
+    // (days, moments and, BL-2377, the rescue folder).
     expect(refs('adoptDeviceOnlyLocal', [join('lib', 'auth', 'local-claim.ts')])).toEqual({ [provider]: 2 });
     expect(handlerText).toMatch(/adoptDeviceOnlyLocal\(/);
-    expect(refs('adoptLocal')).toEqual({ [join('lib', 'auth', 'local-claim.ts')]: 2, [join('lib', 'days', 'index.ts')]: 1, [join('lib', 'moments', 'store.ts')]: 1 });
+    expect(refs('adoptLocal')).toEqual({ [join('lib', 'auth', 'local-claim.ts')]: 3, [join('lib', 'days', 'index.ts')]: 1, [join('lib', 'moments', 'store.ts')]: 1, [join('lib', 'rescue', 'index.ts')]: 1 });
     // (a) keepLettersHere: the interface line and the handler in the provider, one use in the claim sheet; no effect, alias or pass-through.
     expect(refs('keepLettersHere')).toEqual({ [provider]: 2, [consent]: 1 });
     expect(code(join(src, consent))).toMatch(/onPress=\{\(\) => \{\s*haptic\('tap'\);\s*auth\.keepLettersHere\(\);\s*\}\}/);

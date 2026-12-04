@@ -45,6 +45,7 @@ vi.mock('../src/lib/photos/leaving', () => ({ discardPendingPhotoOnLeaving: asyn
 vi.mock('../src/lib/reminders/scheduler', () => ({ forgetReminders: async () => {} }));
 vi.mock('../src/lib/supabase/secure-storage', () => ({ secureStorage: { removeItem: async () => {} } }));
 // The store's erase runs the device-files step it is handed, as store.ts eraseEverythingLocal does after the recordings.
+vi.mock('../src/lib/rescue', () => ({ eraseRescueFolder: () => {} })); // BL-2377: the rescue folder, run in rescue-file.test.ts
 vi.mock('../src/lib/store', () => ({
   eraseEverythingLocal: (_audio: unknown, deviceFiles: () => void) => (deviceFiles(), 'erased'),
   eraseEverythingPending: () => false,

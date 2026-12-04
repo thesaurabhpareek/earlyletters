@@ -29,6 +29,7 @@ vi.mock('../src/lib/capture/recordings', () => ({
 vi.mock('../src/lib/family/pending-invite', () => ({ clearPendingInvite: async () => {} }));
 vi.mock('../src/lib/reminders/scheduler', () => ({ forgetReminders: async () => void h.calls.push('forget') }));
 vi.mock('../src/lib/supabase/secure-storage', () => ({ secureStorage: { removeItem: async () => {} } }));
+vi.mock('../src/lib/rescue', () => ({ eraseRescueFolder: () => {} })); // BL-2377: the rescue folder, run in rescue-file.test.ts
 vi.mock('../src/lib/store', () => ({
   eraseEverythingLocal: () => 'erased',
   eraseEverythingPending: () => false,

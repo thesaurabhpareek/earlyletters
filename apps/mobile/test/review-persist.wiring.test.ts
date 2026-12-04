@@ -132,7 +132,8 @@ describe('[BL-2381] a write that fails shows "Not saved yet" at once, said once,
   const hold = review.slice(review.indexOf('const holdUnsaved = useCallback('), review.indexOf('const close = () =>'));
 
   it('the writer\'s unsettled shows the line and says it, through showNotSaved, as a new thing to say', () => {
-    expect(writerArgs).toMatch(/\(\) => setNotSaved\(false\), \(\) => \{\s*notSavedSaid\.current = false;\s*showNotSaved\(\);\s*\}\),\s*\);/);
+    // BL-2377: the sixth argument hands the waiting state to the rescue file.
+    expect(writerArgs).toMatch(/\(\) => setNotSaved\(false\), \(\) => \{\s*notSavedSaid\.current = false;\s*showNotSaved\(\);\s*\}, rescue\),\s*\);/);
   });
 
   it('showNotSaved shows the line always and says it once: not again for the same thing, and not for Keep\'s own write', () => {

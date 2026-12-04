@@ -50,6 +50,7 @@ import { fileNameOf } from './capture/sweep.logic';
 import { BAKED_CACHE_FOLDER, PICKER_CACHE_FOLDER, photosDirectory, storedPhotoFile } from './photos/files';
 import { eraseDaysFile } from './days';
 import { eraseMomentsFile } from './moments';
+import { eraseRescueFolder } from './rescue';
 import { clearPendingInvite } from './family/pending-invite';
 import { discardPendingPhotoOnLeaving } from './photos/leaving';
 import { forgetReminders } from './reminders/scheduler';
@@ -90,6 +91,13 @@ const NOTHING_KEPT: KeptFiles = { recordings: [], pictures: [] };
 export function eraseDeviceFiles(kept: KeptFiles = NOTHING_KEPT): void {
   if (Platform.OS === 'web') return; // the web preview keeps no recordings or exports on disk (sweep.ts, erase.ts)
   closeBackupHandles(); // B5-4: an open backup handle closes before its file goes (below)
+  // The rescue folder (BL-2377): words a failed write kept, first and synchronously before any await, as days below.
+  let rescueLeft: unknown = null;
+  try {
+    eraseRescueFolder();
+  } catch (e) {
+    rescueLeft = e;
+  }
   // First (NS-47-R16, ADR 0032 item 3). A file that will not go must not stop the other steps: it is thrown at the end, so the mark stays.
   let daysLeft: unknown = null;
   try {
@@ -147,6 +155,7 @@ export function eraseDeviceFiles(kept: KeptFiles = NOTHING_KEPT): void {
   if (backupFailure) throw backupFailure;
   if (daysLeft) throw daysLeft;
   if (momentsLeft) throw momentsLeft;
+  if (rescueLeft) throw rescueLeft;
 }
 
 /**
