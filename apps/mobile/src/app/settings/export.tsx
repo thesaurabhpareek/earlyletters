@@ -196,7 +196,8 @@ export default function ExportScreen() {
         // Too big: exporting again would fail the same way, so the way on is to write to us (S43).
         <Button size="lg" fullWidth label={copy.settingsHome.helpValue} onPress={() => help.open(mailTarget(copy.settingsHome.helpSubject))} testID="export.writeToUs" />
       ) : (
-        <Button size="lg" fullWidth onPress={() => void start()} disabled={empty} testID="export.start">
+        // Disabled says why (BL-425, LEGAL-REQ-051): the waiting line above shows the reason, and VoiceOver hears it as the hint.
+        <Button size="lg" fullWidth onPress={() => void start()} disabled={empty} accessibilityHint={empty ? s.emptyNote : undefined} testID="export.start">
           <Text>{state.kind === 'idle' ? e.button : s.againButton}</Text>
         </Button>
       )
